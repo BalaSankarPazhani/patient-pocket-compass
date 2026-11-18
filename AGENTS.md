@@ -28,3 +28,9 @@ use the editor.
   own key and store it in Secrets.
 - **Secrets.** Lovable manages them. Do not put secret values in the repo.
 <!-- LOVABLE:END -->
+
+## Project rules
+
+- The browser talks to FHIR only through the `/api/fhir/*` server route (`src/lib/fhir-proxy.ts`), which adds the Authorization header from server env — keeps the token out of the browser.
+- The proxy rewrites absolute FHIR server URLs in responses to `/api/fhir` so paging links can be followed from the browser.
+- Patient form rules and resource building live in `src/lib/patient.ts` with tests beside them — one place to change validation.

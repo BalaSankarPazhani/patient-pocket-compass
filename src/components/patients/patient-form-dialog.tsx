@@ -52,13 +52,8 @@ export function PatientFormDialog({ open, onOpenChange, patient }: Props) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-lg">
-        {open && (
-          <PatientForm
-            key={patient?.id ?? "new"}
-            patient={patient}
-            onDone={() => onOpenChange(false)}
-          />
-        )}
+        {/* Content unmounts when the dialog closes, so each open starts fresh. */}
+        <PatientForm key={patient?.id ?? "new"} patient={patient} onDone={() => onOpenChange(false)} />
       </DialogContent>
     </Dialog>
   );
