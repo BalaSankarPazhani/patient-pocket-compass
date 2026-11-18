@@ -1,0 +1,133 @@
+import type { FhirPatient } from "./patient";
+
+/** Browser-side calls to the backend FHIR proxy. */
+const PROXY = "/api/fhir";
+const PAGE_SIZE = 50;
+
+export class FhirRequestError extends Error {
+  constructor(
+    public readonly status: number,
+    message: string,
+  ) {
+    super(message);
+    this.name = "FhirRequestError";
+  }
+}
+
+interface OperationOutcome {
+  resourceType: "OperationOutcome";
+  issue?: { severity?: string; diagnostics?: string; details?: { text?: string } }[];
+}
+
+function outcomeMessage(body: unknown): string | null {
+  if (!body || typeof body !== "object") return null;
+  const outcome = body as Partial<OperationOutcome>;
+  if (outcome.resourceType !== "OperationOutcome") return null;
+  const messages = (outcome.issue ?? [])
+    .map((i) => i.diagnostics || i.details?.text)
+    .filter((m): m is string => Boolean(m));
+  return messages.length ? messages.join(" ") : null;
+}
+
+function statusMessage(status: number): string {
+  if (status === 401 || status === 403)
+    return "The FHIR server rejected the access token. Check that FHIR_AUTH_TOKEN is valid.";
+  if (status === 404) return "The FHIR server couldn't find that resource.";
+  if (status === 400 || status === 422) return "The FHIR server rejected the request.";
+  if (status === 409 || status === 412) return "The patient was changed by someone else. Reload and try again.";
+  if (status >= 500) return "The FHIR server had a problem handling the request.";
+  return `The request failed (HTTP ${status}).`;
+}
+
+async function fhirFetch<T>(url: string, init: RequestInit = {}, allowEmpty = false): Promise<T> {
+  let response: Response;
+  try {
+    response = await fetch(url, {
+      ...init,
+      headers: { Accept: "application/fhir+json", ...(init.headers ?? {}) },
+    });
+  } catch {
+    throw new FhirRequestError(0, "Couldn't reach the server. Check your connection and try again.");
+  }
+
+  const text = await response.text();
+  let body: unknown = null;
+  if (text) {
+    try {
+      body = JSON.parse(text);
+    } catch {
+      body = null;
+    }
+  }
+
+  if (!response.ok) {
+    const detail = outcomeMessage(body);
+    const base = statusMessage(response.status);
+    throw new FhirRequestError(response.status, detail && detail !== base ? `${base} ${detail}` : base);
+  }
+  if (body === null) {
+    if (allowEmpty && !text) return null as T;
+    throw new FhirRequestError(response.status, "The FHIR server sent a response that isn't valid JSON.");
+  }
+  return body as T;
+}
+
+interface Bundle {
+  resourceType: "Bundle";
+  total?: number;
+  link?: { relation?: string; url?: string }[];
+  entry?: { resource?: { resourceType?: string } }[];
+}
+
+export interface PatientPage {
+  patients: FhirPatient[];
+  nextUrl: string | null;
+  total: number | null;
+}
+
+export function buildPatientSearchUrl(name: string): string {
+  const params = new URLSearchParams({ _count: String(PAGE_SIZE) });
+  const term = name.trim();
+  if (term) params.set("name", term);
+  return `${PROXY}/Patient?${params.toString()}`;
+}
+
+/** Searches Patient resources; `name` uses FHIR's partial (starts-with) name matching. */
+export async function searchPatients(opts: { name: string; pageUrl?: string | undefined }): Promise<PatientPage> {
+  const url = opts.pageUrl ?? buildPatientSearchUrl(opts.name);
+  const bundle = await fhirFetch<Bundle>(url, { headers: { "Cache-Control": "no-cache" } });
+  if (bundle.resourceType !== "Bundle") {
+    throw new FhirRequestError(200, "The FHIR server returned an unexpected response.");
+  }
+  const patients = (bundle.entry ?? [])
+    .map((e) => e.resource)
+    .filter((r): r is FhirPatient => r?.resourceType === "Patient");
+  const next = bundle.link?.find((l) => l.relation === "next")?.url ?? null;
+  return {
+    patients,
+    nextUrl: next && next.startsWith(PROXY) ? next : null,
+    total: typeof bundle.total === "number" ? bundle.total : null,
+  };
+}
+
+const writeHeaders = {
+  "Content-Type": "application/fhir+json",
+  Prefer: "return=representation",
+};
+
+export function createPatient(resource: FhirPatient): Promise<FhirPatient | null> {
+  const { id: _ignored, ...body } = resource;
+  return fhirFetch<FhirPatient | null>(
+    `${PROXY}/Patient`,
+    { method: "POST", headers: writeHeaders, body: JSON.stringify(body) },
+    true,
+  );
+}
+
+export function updatePatient(id: string, resource: FhirPatient): Promise<FhirPatient | null> {
+  return fhirFetch<FhirPatient | null>(
+    `${PROXY}/Patient/${encodeURIComponent(id)}`,
+    { method: "PUT", headers: writeHeaders, body: JSON.stringify({ ...resource, id }) },
+    true,
+  );
+}

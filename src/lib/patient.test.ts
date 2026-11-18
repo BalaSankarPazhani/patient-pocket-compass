@@ -1,0 +1,62 @@
+import { describe, expect, it } from "vitest";
+
+import { buildPatientResource, createPatientFormSchema, type FhirPatient } from "./patient";
+
+const schema = createPatientFormSchema("2026-11-18");
+const valid = { given: "Mary Anne", family: "Fernandes", gender: "female", birthDate: "1984-03-12" };
+
+describe("patient form validation", () => {
+  it("accepts a complete patient", () => {
+    expect(schema.safeParse(valid).success).toBe(true);
+  });
+
+  it("requires given and family names", () => {
+    expect(schema.safeParse({ ...valid, given: "  " }).success).toBe(false);
+    expect(schema.safeParse({ ...valid, family: "" }).success).toBe(false);
+  });
+
+  it("only allows the four FHIR genders", () => {
+    for (const g of ["male", "female", "other", "unknown"]) {
+      expect(schema.safeParse({ ...valid, gender: g }).success).toBe(true);
+    }
+    expect(schema.safeParse({ ...valid, gender: "" }).success).toBe(false);
+    expect(schema.safeParse({ ...valid, gender: "M" }).success).toBe(false);
+  });
+
+  it("requires a real YYYY-MM-DD birth date that is not in the future", () => {
+    expect(schema.safeParse({ ...valid, birthDate: "12/03/1984" }).success).toBe(false);
+    expect(schema.safeParse({ ...valid, birthDate: "1984-02-30" }).success).toBe(false);
+    expect(schema.safeParse({ ...valid, birthDate: "2026-11-19" }).success).toBe(false);
+    expect(schema.safeParse({ ...valid, birthDate: "2026-11-18" }).success).toBe(true);
+  });
+});
+
+describe("FHIR Patient resource", () => {
+  it("uses name[0].given array, name[0].family string, gender and birthDate", () => {
+    const r = buildPatientResource({ given: " Mary  Anne ", family: " Fernandes ", gender: "female", birthDate: "1984-03-12" });
+    expect(r.resourceType).toBe("Patient");
+    expect(r.id).toBeUndefined();
+    expect(r.name?.[0]?.given).toEqual(["Mary", "Anne"]);
+    expect(r.name?.[0]?.family).toBe("Fernandes");
+    expect(r.gender).toBe("female");
+    expect(r.birthDate).toBe("1984-03-12");
+  });
+
+  it("keeps the id and other fields when editing", () => {
+    const existing: FhirPatient = {
+      resourceType: "Patient",
+      id: "abc-123",
+      meta: { versionId: "2" },
+      telecom: [{ system: "phone", value: "555" }],
+      name: [{ use: "official", given: ["Old"], family: "Name", text: "Old Name" }],
+      gender: "male",
+      birthDate: "1970-01-01",
+    };
+    const r = buildPatientResource({ given: "New", family: "Person", gender: "other", birthDate: "1971-02-02" }, existing);
+    expect(r.id).toBe("abc-123");
+    expect(r["telecom"]).toEqual(existing["telecom"]);
+    expect(r.name?.[0]).toEqual({ use: "official", given: ["New"], family: "Person" });
+    expect(r.gender).toBe("other");
+    expect(r.birthDate).toBe("1971-02-02");
+  });
+});
