@@ -1,0 +1,142 @@
+import { useQuery } from "@tanstack/react-query";
+import { Link, createFileRoute, useNavigate } from "@tanstack/react-router";
+import { ArrowLeft, UserX } from "lucide-react";
+
+import { ConditionsTable, MedicationsTable } from "@/components/patient-details/clinical-tables";
+import { SectionError } from "@/components/patient-details/section-state";
+import type { VitalsView } from "@/components/patient-details/vital-card";
+import { VitalsSection } from "@/components/patient-details/vitals-section";
+import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
+import { FhirRequestError, getPatient } from "@/lib/fhir-client";
+import { ageInYears, formatBirthDate, patientDisplayName, patientInitials } from "@/lib/patient";
+
+export const Route = createFileRoute("/patient/$id")({
+  validateSearch: (search: Record<string, unknown>): { view?: VitalsView | undefined } =>
+    search["view"] === "table" ? { view: "table" } : {},
+  head: () => ({
+    meta: [
+      { title: "Patient details — Patient Registry" },
+      { name: "description", content: "Demographics, vital-sign trends, conditions and medications from your FHIR R4 server." },
+      { property: "og:title", content: "Patient details — Patient Registry" },
+      { property: "og:description", content: "Demographics, vital-sign trends, conditions and medications from your FHIR R4 server." },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary_large_image" },
+    ],
+  }),
+  component: PatientDetailsPage,
+});
+
+function Field({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div>
+      <dt className="eyebrow">{label}</dt>
+      <dd className="mt-1 text-lg text-foreground">{children}</dd>
+    </div>
+  );
+}
+
+function PatientDetailsPage() {
+  const { id } = Route.useParams();
+  const { view = "chart" } = Route.useSearch();
+  const navigate = useNavigate({ from: Route.fullPath });
+
+  const patientQuery = useQuery({
+    queryKey: ["patients", "detail", id],
+    queryFn: () => getPatient(id),
+    retry: false,
+    refetchOnWindowFocus: false,
+  });
+  const patient = patientQuery.data;
+  const notFound =
+    patientQuery.error instanceof FhirRequestError &&
+    (patientQuery.error.status === 404 || patientQuery.error.status === 410);
+
+  const backLink = (
+    <Button asChild variant="ghost" size="sm" className="-ml-3 text-muted-foreground">
+      <Link to="/">
+        <ArrowLeft /> All patients
+      </Link>
+    </Button>
+  );
+
+  if (notFound) {
+    return (
+      <div className="min-h-screen bg-ledger">
+        <main className="mx-auto max-w-6xl px-4 py-10 sm:px-6 sm:py-14">
+          {backLink}
+          <div className="mt-10 rounded-xl border border-border bg-card px-6 py-16 text-center shadow-card">
+            <UserX className="mx-auto h-8 w-8 text-muted-foreground" />
+            <h1 className="mt-3 font-display text-2xl font-semibold text-foreground">Patient not found</h1>
+            <p className="mt-1 text-sm text-muted-foreground">
+              There's no patient with id <span className="font-mono">{id}</span> on the FHIR server.
+            </p>
+          </div>
+        </main>
+      </div>
+    );
+  }
+
+  const age = ageInYears(patient?.birthDate);
+
+  return (
+    <div className="min-h-screen bg-ledger">
+      <main className="mx-auto max-w-6xl space-y-12 px-4 py-10 sm:px-6 sm:py-14">
+        <div>
+          {backLink}
+          <section className="mt-4 rounded-xl border border-border bg-card p-6 shadow-card sm:p-8">
+            {patientQuery.error ? (
+              <SectionError
+                title="Couldn't load this patient"
+                error={patientQuery.error}
+                onRetry={() => void patientQuery.refetch()}
+              />
+            ) : !patient ? (
+              <div className="flex items-center gap-5">
+                <Skeleton className="h-16 w-16 rounded-full" />
+                <div className="space-y-3">
+                  <Skeleton className="h-8 w-64" />
+                  <Skeleton className="h-4 w-80" />
+                </div>
+              </div>
+            ) : (
+              <div className="flex flex-col gap-6 sm:flex-row sm:items-center">
+                <span className="flex h-16 w-16 shrink-0 items-center justify-center rounded-full bg-accent font-mono text-lg font-medium text-accent-foreground">
+                  {patientInitials(patient)}
+                </span>
+                <div className="min-w-0 flex-1">
+                  <p className="eyebrow">Patient · <span className="normal-case tracking-normal">{id}</span></p>
+                  <h1 className="mt-1 font-display text-3xl font-semibold tracking-tight text-foreground sm:text-4xl">
+                    {patientDisplayName(patient)}
+                  </h1>
+                  <dl className="mt-5 grid grid-cols-2 gap-6 sm:max-w-lg">
+                    <Field label="Gender">
+                      <span className="capitalize">{patient.gender ?? "Not set"}</span>
+                    </Field>
+                    <Field label="Date of birth">
+                      {formatBirthDate(patient.birthDate)}
+                      {age !== null && <span className="ml-2 font-mono text-sm text-muted-foreground">{age}y</span>}
+                    </Field>
+                  </dl>
+                </div>
+              </div>
+            )}
+          </section>
+        </div>
+
+        <VitalsSection
+          patientId={id}
+          view={view}
+          onViewChange={(next) =>
+            void navigate({ search: (prev) => ({ ...prev, view: next === "table" ? "table" : undefined }), replace: true, resetScroll: false })
+          }
+        />
+
+        <div className="grid items-start gap-6 lg:grid-cols-2">
+          <ConditionsTable patientId={id} />
+          <MedicationsTable patientId={id} />
+        </div>
+      </main>
+    </div>
+  );
+}

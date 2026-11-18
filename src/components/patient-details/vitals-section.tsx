@@ -1,0 +1,107 @@
+import { useQuery } from "@tanstack/react-query";
+import { LineChart as LineChartIcon, Table2 } from "lucide-react";
+
+import { SectionError, TruncatedNote } from "@/components/patient-details/section-state";
+import { VitalCard, type VitalPoint, type VitalsView } from "@/components/patient-details/vital-card";
+import { Skeleton } from "@/components/ui/skeleton";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import {
+  BP_PANEL_LOINCS,
+  SINGLE_VITALS,
+  VITALS_QUERY_CODES,
+  extractVitalSeries,
+  type FhirObservation,
+} from "@/lib/clinical";
+import { buildVitalsUrl, searchAll } from "@/lib/fhir-client";
+
+interface Props {
+  patientId: string;
+  view: VitalsView;
+  onViewChange: (view: VitalsView) => void;
+}
+
+export function VitalsSection({ patientId, view, onViewChange }: Props) {
+  const query = useQuery({
+    queryKey: ["patients", "detail", patientId, "vitals"],
+    queryFn: () => searchAll<FhirObservation>(buildVitalsUrl(patientId, VITALS_QUERY_CODES)),
+    retry: false,
+    refetchOnWindowFocus: false,
+  });
+  const series = query.data ? extractVitalSeries(query.data.resources) : null;
+
+  return (
+    <section>
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+        <div>
+          <p className="eyebrow">Observations · vital signs</p>
+          <h2 className="mt-1 font-display text-2xl font-semibold text-foreground">Vitals</h2>
+        </div>
+        <ToggleGroup
+          type="single"
+          value={view}
+          onValueChange={(v) => v && onViewChange(v as VitalsView)}
+          variant="outline"
+          aria-label="Vitals view"
+          className="justify-start"
+        >
+          <ToggleGroupItem value="chart" aria-label="Chart view" className="gap-1.5 px-3">
+            <LineChartIcon className="h-4 w-4" /> Chart
+          </ToggleGroupItem>
+          <ToggleGroupItem value="table" aria-label="Table view" className="gap-1.5 px-3">
+            <Table2 className="h-4 w-4" /> Table
+          </ToggleGroupItem>
+        </ToggleGroup>
+      </div>
+
+      <div className="mt-5">
+        {query.error ? (
+          <SectionError title="Couldn't load vital signs" error={query.error} onRetry={() => void query.refetch()} />
+        ) : !series ? (
+          <div className="grid gap-5 md:grid-cols-2">
+            {Array.from({ length: 4 }).map((_, i) => (
+              <div key={i} className="rounded-xl border border-border bg-card p-5 shadow-card">
+                <Skeleton className="h-5 w-32" />
+                <Skeleton className="mt-2 h-3 w-20" />
+                <Skeleton className="mt-5 h-48 w-full" />
+              </div>
+            ))}
+          </div>
+        ) : (
+          <div className="grid gap-5 md:grid-cols-2">
+            <VitalCard
+              title="Blood pressure"
+              loinc={`${BP_PANEL_LOINCS.join(" / ")} · 8480-6, 8462-4`}
+              unit={series.bloodPressure[0]?.unit ?? "mm[Hg]"}
+              view={view}
+              points={series.bloodPressure.map<VitalPoint>((r) => ({
+                date: r.date,
+                time: r.time,
+                systolic: r.systolic,
+                diastolic: r.diastolic,
+              }))}
+              series={[
+                { key: "systolic", label: "Systolic", color: "var(--chart-1)" },
+                { key: "diastolic", label: "Diastolic", color: "var(--chart-2)" },
+              ]}
+            />
+            {SINGLE_VITALS.map((def) => {
+              const readings = series.single[def.key];
+              return (
+                <VitalCard
+                  key={def.key}
+                  title={def.label}
+                  loinc={def.loinc}
+                  unit={readings[0]?.unit ?? def.defaultUnit}
+                  view={view}
+                  points={readings.map<VitalPoint>((r) => ({ date: r.date, time: r.time, value: r.value }))}
+                  series={[{ key: "value", label: def.label, color: "var(--chart-1)" }]}
+                />
+              );
+            })}
+          </div>
+        )}
+        {query.data?.truncated && <TruncatedNote />}
+      </div>
+    </section>
+  );
+}

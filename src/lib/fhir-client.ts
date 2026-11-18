@@ -131,3 +131,49 @@ export function updatePatient(id: string, resource: FhirPatient): Promise<FhirPa
     true,
   );
 }
+
+export function getPatient(id: string): Promise<FhirPatient> {
+  return fhirFetch<FhirPatient>(`${PROXY}/Patient/${encodeURIComponent(id)}`, {
+    headers: { "Cache-Control": "no-cache" },
+  });
+}
+
+const MAX_PAGES = 25;
+const BULK_PAGE_SIZE = 200;
+
+export interface FhirSearchResult<T> {
+  resources: T[];
+  /** True when more results exist than were fetched (page limit reached). */
+  truncated: boolean;
+}
+
+/** Runs a search and follows "next" paging links so every matching resource is returned. */
+export async function searchAll<T extends { resourceType?: string }>(url: string): Promise<FhirSearchResult<T>> {
+  const resources: T[] = [];
+  let next: string | null = url;
+  let pages = 0;
+  while (next && pages < MAX_PAGES) {
+    const bundle: Bundle = await fhirFetch<Bundle>(next, { headers: { "Cache-Control": "no-cache" } });
+    if (bundle.resourceType !== "Bundle") {
+      throw new FhirRequestError(200, "The FHIR server returned an unexpected response.");
+    }
+    for (const e of bundle.entry ?? []) if (e.resource) resources.push(e.resource as T);
+    const link = bundle.link?.find((l) => l.relation === "next")?.url ?? null;
+    next = link && link.startsWith(PROXY) ? link : null;
+    pages += 1;
+  }
+  return { resources, truncated: Boolean(next) };
+}
+
+export function buildVitalsUrl(patientId: string, codes: string[]): string {
+  return `${PROXY}/Observation?subject=Patient/${encodeURIComponent(patientId)}&code=${codes.join(",")}&_count=${BULK_PAGE_SIZE}`;
+}
+
+export function buildConditionsUrl(patientId: string): string {
+  return `${PROXY}/Condition?patient=${encodeURIComponent(patientId)}&_count=${BULK_PAGE_SIZE}`;
+}
+
+/** Includes referenced Medication resources so their names can be shown. */
+export function buildMedicationsUrl(patientId: string): string {
+  return `${PROXY}/MedicationRequest?patient=${encodeURIComponent(patientId)}&_include=MedicationRequest:medication&_count=${BULK_PAGE_SIZE}`;
+}

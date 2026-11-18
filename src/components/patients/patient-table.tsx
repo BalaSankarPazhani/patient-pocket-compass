@@ -1,4 +1,5 @@
-import { AlertCircle, Pencil, RotateCw, Users } from "lucide-react";
+import { Link, useNavigate } from "@tanstack/react-router";
+import { AlertCircle, ChevronRight, Pencil, RotateCw, Users } from "lucide-react";
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -22,6 +23,7 @@ interface Props {
 }
 
 export function PatientTable({ patients, isLoading, error, searchTerm, onRetry, onEdit }: Props) {
+  const navigate = useNavigate();
   if (error && patients.length === 0) {
     return (
       <div className="p-6">
@@ -87,13 +89,30 @@ export function PatientTable({ patients, isLoading, error, searchTerm, onRetry, 
           patients.map((p, i) => {
             const age = ageInYears(p.birthDate);
             return (
-              <TableRow key={p.id ?? `row-${i}`} className="group animate-in fade-in duration-300">
+              <TableRow
+                key={p.id ?? `row-${i}`}
+                className={`group animate-in fade-in duration-300 ${p.id ? "cursor-pointer" : ""}`}
+                onClick={(e) => {
+                  if (!p.id || (e.target as HTMLElement).closest("a,button")) return;
+                  void navigate({ to: "/patient/$id", params: { id: p.id } });
+                }}
+              >
                 <TableCell className="pl-6">
                   <div className="flex items-center gap-3">
                     <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-accent font-mono text-xs font-medium text-accent-foreground">
                       {patientInitials(p)}
                     </span>
-                    <span className="font-medium text-foreground">{patientDisplayName(p)}</span>
+                    {p.id ? (
+                      <Link
+                        to="/patient/$id"
+                        params={{ id: p.id }}
+                        className="font-medium text-foreground underline-offset-4 group-hover:text-primary group-hover:underline focus-visible:underline"
+                      >
+                        {patientDisplayName(p)}
+                      </Link>
+                    ) : (
+                      <span className="font-medium text-foreground">{patientDisplayName(p)}</span>
+                    )}
                   </div>
                 </TableCell>
                 <TableCell>
@@ -118,6 +137,9 @@ export function PatientTable({ patients, isLoading, error, searchTerm, onRetry, 
                   >
                     <Pencil /> Edit
                   </Button>
+                  {p.id && (
+                    <ChevronRight className="ml-2 inline h-4 w-4 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:text-primary" />
+                  )}
                 </TableCell>
               </TableRow>
             );

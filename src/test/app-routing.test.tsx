@@ -15,3 +15,12 @@ describe("App routing", () => {
     expect(matches.at(-1)?.routeId).not.toBe(rootRouteId);
   });
 });
+
+describe("Patient details routing", () => {
+  it("matches /patient/:id to the details page", () => {
+    const router = createRouter({ routeTree, context: { queryClient: new QueryClient() } });
+    const matches = router.matchRoutes("/patient/abc-123");
+    expect(matches.at(-1)?.routeId).toBe("/patient/$id");
+    expect(matches.at(-1)?.params).toMatchObject({ id: "abc-123" });
+  });
+});

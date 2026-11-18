@@ -34,3 +34,6 @@ use the editor.
 - The browser talks to FHIR only through the `/api/fhir/*` server route (`src/lib/fhir-proxy.ts`), which adds the Authorization header from server env — keeps the token out of the browser.
 - The proxy rewrites absolute FHIR server URLs in responses to `/api/fhir` so paging links can be followed from the browser.
 - Patient form rules and resource building live in `src/lib/patient.ts` with tests beside them — one place to change validation.
+- Clinical data shaping (vitals by LOINC, conditions, medications) lives in `src/lib/clinical.ts` with tests beside it; components only render its rows.
+- Patient details fetches client-side with React Query (keys under `["patients", ...]`) because the proxy is a relative URL unavailable during SSR; saving a patient invalidates every patient query.
+- The vitals search also requests LOINC 85354-9 alongside 55284-4, since common servers (e.g. Synthea data) store blood pressure under the 85354-9 panel.
