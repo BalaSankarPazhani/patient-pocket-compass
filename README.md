@@ -46,7 +46,7 @@ Show clear error messages if a request fails
 
 This project was built with [Lovable](https://lovable.dev).
 
-**Live app**: https://patient-pocket-compass.lovable.app
+**Live app**: https://phoenix-clinic.lovable.app
 
 ## Build with Lovable
 
