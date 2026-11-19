@@ -20,6 +20,11 @@ export interface DiagnosisOption {
   code: string;
   /** What the doctor sees and what is saved as Condition.code.text. */
   label: string;
+  /**
+   * SNOMED CT's preferred term, saved as coding.display, when it differs from the label
+   * (checked on tx.fhir.org, 2026-11-19).
+   */
+  display?: string;
   /** Other words a doctor might type, e.g. "URTI", "AGE", "DM". */
   aliases?: string[];
   /** Usually a working diagnosis in OPD (e.g. dengue before the NS1 result): starts "suspected". */
@@ -29,23 +34,46 @@ export interface DiagnosisOption {
 /** About thirty diagnoses a GP in a South Indian OPD writes most days. */
 export const COMMON_DIAGNOSES: DiagnosisOption[] = [
   { code: "386661006", label: "Fever", aliases: ["pyrexia"] },
-  { code: "34014006", label: "Viral fever", aliases: ["viral infection"] },
+  {
+    code: "34014006",
+    label: "Viral fever",
+    display: "Viral disease",
+    aliases: ["viral infection"],
+  },
   {
     code: "54150009",
     label: "Upper respiratory tract infection",
+    display: "Upper respiratory infection",
     aliases: ["URTI", "URI", "cold"],
   },
   { code: "195662009", label: "Acute viral pharyngitis", aliases: ["sore throat"] },
   { code: "10509002", label: "Acute bronchitis", aliases: ["chest infection"] },
-  { code: "25374005", label: "Acute gastroenteritis", aliases: ["AGE", "loose stools"] },
-  { code: "62315008", label: "Diarrhoea", aliases: ["diarrhea"] },
-  { code: "38362002", label: "Dengue fever", aliases: ["dengue"], suspected: true },
+  {
+    code: "25374005",
+    label: "Acute gastroenteritis",
+    display: "Gastroenteritis",
+    aliases: ["AGE", "loose stools"],
+  },
+  { code: "62315008", label: "Diarrhoea", display: "Diarrhea", aliases: ["diarrhea"] },
+  {
+    code: "38362002",
+    label: "Dengue fever",
+    display: "Dengue",
+    aliases: ["dengue"],
+    suspected: true,
+  },
   { code: "4834000", label: "Typhoid fever", aliases: ["enteric fever"], suspected: true },
   { code: "61462000", label: "Malaria", suspected: true },
-  { code: "68566005", label: "Urinary tract infection", aliases: ["UTI"] },
+  {
+    code: "68566005",
+    label: "Urinary tract infection",
+    display: "Urinary tract infectious disease",
+    aliases: ["UTI"],
+  },
   {
     code: "59621000",
     label: "Hypertension",
+    display: "Essential hypertension",
     aliases: ["HTN", "high BP", "essential hypertension"],
   },
   {
@@ -53,27 +81,73 @@ export const COMMON_DIAGNOSES: DiagnosisOption[] = [
     label: "Type 2 diabetes mellitus",
     aliases: ["T2DM", "DM", "diabetes", "sugar"],
   },
-  { code: "230572002", label: "Diabetic neuropathy", aliases: ["tingling", "neuropathy"] },
-  { code: "302866003", label: "Hypoglycaemia", aliases: ["hypoglycemia", "low sugar"] },
+  {
+    code: "230572002",
+    label: "Diabetic neuropathy",
+    display: "Neuropathy due to diabetes mellitus",
+    aliases: ["tingling", "neuropathy"],
+  },
+  {
+    code: "302866003",
+    label: "Hypoglycaemia",
+    display: "Hypoglycemia",
+    aliases: ["hypoglycemia", "low sugar"],
+  },
   { code: "40930008", label: "Hypothyroidism", aliases: ["thyroid"] },
-  { code: "55822004", label: "Hyperlipidaemia", aliases: ["hyperlipidemia", "cholesterol"] },
-  { code: "281239006", label: "Asthma exacerbation", aliases: ["wheeze", "asthma"] },
-  { code: "195951007", label: "COPD exacerbation", aliases: ["AECOPD", "COPD"] },
+  {
+    code: "55822004",
+    label: "Hyperlipidaemia",
+    display: "Hyperlipidemia",
+    aliases: ["hyperlipidemia", "cholesterol"],
+  },
+  {
+    code: "281239006",
+    label: "Asthma exacerbation",
+    display: "Acute asthma",
+    aliases: ["wheeze", "asthma"],
+  },
+  {
+    code: "195951007",
+    label: "COPD exacerbation",
+    display: "Acute exacerbation of chronic obstructive pulmonary disease",
+    aliases: ["AECOPD", "COPD"],
+  },
   { code: "61582004", label: "Allergic rhinitis", aliases: ["sneezing"] },
   { code: "279039007", label: "Low back pain", aliases: ["LBP", "backache"] },
   { code: "239873007", label: "Osteoarthritis of knee", aliases: ["OA knee", "knee pain"] },
-  { code: "87522002", label: "Iron deficiency anaemia", aliases: ["anemia", "IDA"] },
+  {
+    code: "87522002",
+    label: "Iron deficiency anaemia",
+    display: "Iron deficiency anemia",
+    aliases: ["anemia", "IDA"],
+  },
   { code: "34713006", label: "Vitamin D deficiency" },
   { code: "37796009", label: "Migraine" },
   { code: "25064002", label: "Headache" },
   { code: "404640003", label: "Dizziness", aliases: ["giddiness", "vertigo"] },
   { code: "4556007", label: "Gastritis", aliases: ["acidity", "dyspepsia"] },
-  { code: "235595009", label: "Gastro-oesophageal reflux disease", aliases: ["GERD", "GORD"] },
+  {
+    code: "235595009",
+    label: "Gastro-oesophageal reflux disease",
+    display: "Gastroesophageal reflux disease",
+    aliases: ["GERD", "GORD"],
+  },
   { code: "9826008", label: "Conjunctivitis", aliases: ["red eye", "madras eye"] },
-  { code: "128869009", label: "Scabies" },
-  { code: "47382004", label: "Fungal skin infection", aliases: ["tinea", "ringworm"] },
+  { code: "128869009", label: "Scabies", display: "Infestation by Sarcoptes scabiei var hominis" },
+  {
+    code: "47382004",
+    label: "Fungal skin infection",
+    display: "Dermatophytosis",
+    aliases: ["tinea", "ringworm"],
+  },
   { code: "197480006", label: "Anxiety disorder", aliases: ["anxiety"] },
 ];
+
+/** SNOMED's preferred term for a picked diagnosis (the label for one not on the list). */
+function snomedDisplay(d: DiagnosisEntry): string {
+  const option = COMMON_DIAGNOSES.find((o) => o.code === d.code);
+  return option?.display ?? option?.label ?? d.label;
+}
 
 const normalise = (s: string) =>
   s
@@ -452,7 +526,7 @@ export function buildFinishVisitTransaction(input: FinishVisitInput): FinishVisi
         },
       ],
       code: d.code
-        ? { coding: [{ system: SNOMED, code: d.code, display: d.label }], text: d.label }
+        ? { coding: [{ system: SNOMED, code: d.code, display: snomedDisplay(d) }], text: d.label }
         : { text: d.label },
       subject: patient,
       encounter: encounterRef,

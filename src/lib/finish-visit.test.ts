@@ -194,6 +194,8 @@ describe("the finish-visit transaction", () => {
       recorder: { reference: "Practitioner/anu" },
       onsetDateTime: "2026-11-22",
     });
+    // coding.display is SNOMED's preferred term ("Dengue"); the doctor's label stays the text.
+    expect((dengue!.code as { coding: { display: string }[] }).coding[0]!.display).toBe("Dengue");
     expect(ache!.code).toEqual({ text: "Body ache" });
     expect(ache!.verificationStatus.coding[0]!.code).toBe("confirmed");
   });
