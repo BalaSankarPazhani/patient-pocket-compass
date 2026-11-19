@@ -19,6 +19,8 @@ import { ageInYears, formatBirthDate, patientDisplayName } from "@/lib/patient";
 interface PatientSearch {
   view?: VitalsView | undefined;
   from?: "patients" | "appointments" | undefined;
+  /** Appointment id of the visit the doctor is seeing (shows the "Finish visit" bar). */
+  visit?: string | undefined;
 }
 
 const BACK_LINKS = {
@@ -32,6 +34,9 @@ export const Route = createFileRoute("/patient/$id")({
     ...(search["view"] === "table" ? { view: "table" as const } : {}),
     ...(search["from"] === "patients" || search["from"] === "appointments"
       ? { from: search["from"] }
+      : {}),
+    ...(typeof search["visit"] === "string" && /^[A-Za-z0-9\-.]{1,64}$/.test(search["visit"])
+      ? { visit: search["visit"] }
       : {}),
   }),
   head: () => ({
