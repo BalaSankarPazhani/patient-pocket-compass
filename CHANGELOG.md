@@ -5,6 +5,8 @@ Versions are per stage (0.x while in the challenge). Dates are IST.
 
 ## [Unreleased]
 
+## [0.8.0] — 2026-11-20 — The front-desk loop
+
 ### Added
 - **No duplicate patients** (spec 05 A): the patient form takes an optional **mobile** (+91, 10 digits) and
   **email**, and a new patient (Book → New patient, Patients → New patient) shows up to five **possible existing
