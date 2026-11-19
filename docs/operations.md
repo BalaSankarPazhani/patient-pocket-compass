@@ -41,10 +41,10 @@ tenant is shared with production: everything they write is live.
 |---|---|---|
 | `node scripts/seed-clinic.mjs` | Creates Swasthya Clinic, OPD, Dr. Anu Darshini, Mr. Sheikh Rahman (+ roles) by conditional create | Yes (`exists` on re-run) |
 | `node scripts/seed-photos.mjs [--apply]` | Points `Patient.photo` at `/photos/<file>` per `public/photos/manifest.json`; dry run without `--apply` | Yes |
-| `node scripts/seed-demo-patients.mjs` | Creates / updates the ten clinic demo patients (`scripts/demo-patients.json`) with history, labs and past visits, tagged `demo-cast` | Yes (second run: all `unchanged`) |
+| `node scripts/seed-demo-patients.mjs` | Creates / updates the ten clinic demo patients (`scripts/demo-patients.json`) with history, labs and past visits, tagged `demo-cast`. Two have `@example.com` emails (reserved domain); none has a mobile number (India has no fictional range) | Yes (second run: all `unchanged`) |
 | `node scripts/seed-demo-patients.mjs --clear` | Deletes only `demo-cast`-tagged resources (clear demo days that use the cast first) | — |
 | `node scripts/seed-demo-day.mjs [YYYY-MM-DD]` | Builds a realistic clinic morning (default today, IST) from the demo cast, with today's vitals, tagged `demo`; does nothing if the day already has appointments | Yes |
-| `node scripts/seed-demo-day.mjs [YYYY-MM-DD] --clear` | Deletes only that day's `demo`-tagged resources (Observations, Encounters, Appointments). Records the app wrote on that day's visits are **not** tagged — vitals recorded or corrected at the desk, and a finished visit's DocumentReference, Conditions and MedicationRequests — and they reference the day's Encounters, so HAPI refuses to delete those Encounters until they are removed first | — |
+| `node scripts/seed-demo-day.mjs [YYYY-MM-DD] --clear` | Deletes that day's `demo`-tagged Appointments and Encounters **and everything that references them, tagged or not**: Encounters created at check-in, vitals recorded or corrected at the desk, visit notes (DocumentReference), diagnoses, medicines, Invoices (linked by extension) and the doctor's follow-up Appointments — with any visit made from such a follow-up on a later day. Children are deleted first. Anything not linked to one of that day's demo-tagged visits (e.g. a walk-in booked through the app) is not found and not touched; patients are never deleted | — |
 
 Photos must be published to production **before** `seed-photos.mjs --apply` (their URLs point at the live site).
 

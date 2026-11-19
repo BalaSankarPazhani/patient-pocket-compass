@@ -14,8 +14,8 @@ desk). All patients and records are synthetic.
 
 | Role | Does | Device |
 |---|---|---|
-| Front desk (Mr. Sheikh Rahman) | Registers patients, books appointments and walk-ins, checks patients in, takes vitals, sends them to the doctor | Desktop or tablet at the desk |
-| Doctor (Dr. Anu Darshini) | Sees the queue, calls patients in, reviews history and today's vitals, finishes visits | Desktop or tablet in the room |
+| Front desk (Mr. Sheikh Rahman) | Registers patients (without duplicates), books appointments and walk-ins, checks patients in, takes vitals, sends them to the doctor; checks patients out (prescription slip, follow-up booking, payment if the clinic records it) | Desktop or tablet at the desk |
+| Doctor (Dr. Anu Darshini) | Sees the queue, calls patients in, reviews history and today's vitals, finishes visits (notes, diagnoses, medicines, follow-up) | Desktop or tablet in the room |
 | Patient | Waits; sees their token called (planned waiting-room screen) | TV in the waiting room |
 | Operator (Bala) | Seeds the clinic and demo data, deploys | CT110 / Lovable |
 
@@ -50,16 +50,22 @@ accessible · visual design and UX · business use case. Submission includes a d
 | CL-8 | Clinic's own demo patients with realistic local histories | Done (unreleased) | 02b |
 | CL-9 | Front desk records vitals as FHIR Observations linked to the visit | Done (unreleased) | 03 |
 | CL-10 | Doctor's at-a-glance view: today's vitals vs last visit, flags, problems, medications | Done (unreleased): visit header, today-vs-last tiles, labs panel, recent visits | 03, 04 |
-| CL-11 | Waiting-room token screen | Planned | 05 |
+| CL-11 | Waiting-room token screen | Planned (Stage 6) | — |
 | CL-12 | Optional AI "check during this visit" suggestions (MedGemma), each linked to its source record, off by default | Planned | 06 |
 | CL-13 | "Check during this visit": deterministic rule-based reminders (R1–R9), each linked to its source records, labelled illustrative | Done (unreleased) | 04 |
-| CL-14 | Finish a visit with notes, diagnoses and medicines saved as FHIR (DocumentReference, Condition, MedicationRequest) in one transaction; front desk can correct vitals before call-in | Done (unreleased) | 04 |
+| CL-14 | Finish a visit with notes, diagnoses and medicines saved as FHIR (DocumentReference, Condition, MedicationRequest) in one transaction; front desk can correct vitals before call-in | Done (0.7.0) | 04 |
+| CL-15 | Register without duplicates: possible existing patients by given-name prefix, mobile or email (a shared mobile/email is a hint, never an identity); optional mobile and email; Age only when the date of birth isn't known | Done (unreleased) | 05 |
+| CL-16 | Checkout at the front desk: the visit is done only when checked out (summary, slip, follow-up, payment) in one transaction | Done (unreleased) | 05 |
+| CL-17 | The doctor sets a follow-up; the desk books it in the requested window (at checkout or from "To book") | Done (unreleased) | 05 |
+| CL-18 | A5 prescription slip printed by the front desk | Done (unreleased) | 05 |
+| CL-19 | Payment recording is a clinic setting, off by default (off / paid flag / amounts) | Done (unreleased) | 05 |
+| CL-20 | Dictation for the doctor's notes (browser speech service, level 1) | Done (unreleased) | 05 |
 
 ## 5. Non-functional requirements
 
 | ID | Requirement |
 |---|---|
-| NF-1 | Performance: each screen loads with the fewest FHIR requests (queue: 1; patient details: 8, in parallel, plus the shared queue query); no duplicate requests; perceived instant navigation (prefetch, caching, optimistic updates) |
+| NF-1 | Performance: each screen loads with the fewest FHIR requests (queue: 1 — the front desk adds the clinic settings, and in "Record amounts" mode today's Invoices; patient details: 8, in parallel, plus the shared queue query; checkout and the prescription slip: 1 batch); no duplicate requests; perceived instant navigation (prefetch, caching, optimistic updates) |
 | NF-2 | Usability: body text ≥ 16 px, touch targets ≥ 44 px, contrast ≥ 4.5:1, works at 375 px wide with no sideways scroll |
 | NF-3 | Availability: the judged app (Lovable) never depends on the homelab |
 | NF-4 | Data integrity: no blind overwrites (`If-Match`), never save partial resources, server-side filtering |
@@ -68,8 +74,17 @@ accessible · visual design and UX · business use case. Submission includes a d
 
 ## 6. Out of scope (for the challenge)
 
-Real authentication and authorisation, billing, lab ordering, e-prescription printing, multi-clinic, offline mode,
-Tamil and other localisation (planned later; the UI font already supports Tamil).
+Real authentication and authorisation, billing beyond an optional "paid" / amount record (no receipts, GST,
+partial payments or refunds), lab ordering, electronic prescriptions (the slip is printed), SMS/WhatsApp reminders,
+multi-clinic, offline mode, Tamil and other localisation (planned later; the UI font already supports Tamil).
+
+### Known limitations
+
+- **No household linking.** Families often share one mobile or email; the duplicate check shows such matches as
+  hints only. Phoenix does not link family members (`RelatedPerson`) or run a master patient index, so the desk
+  decides. (Backlog: roadmap.md.)
+- **Approximate ages** are stored as a year (`birthDate` YYYY, flagged estimated); the age shown can be a year off
+  around the birthday.
 
 ## 7. Original Week 1 brief (as given to Lovable)
 

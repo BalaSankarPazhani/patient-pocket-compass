@@ -5,6 +5,41 @@ Versions are per stage (0.x while in the challenge). Dates are IST.
 
 ## [Unreleased]
 
+### Added
+- **No duplicate patients** (spec 05 A): the patient form takes an optional **mobile** (+91, 10 digits) and
+  **email**, and a new patient (Book → New patient, Patients → New patient) shows up to five **possible existing
+  patients** as the name, mobile or email is typed — photo, age · sex, masked mobile, last visit, **Use this
+  patient**. A shared mobile or email is labelled as a hint ("may be a family member's"), never selected for you.
+- **Age only**: when the date of birth isn't known, the form stores the year (`birthDate` YYYY) with an "estimated"
+  flag; ages show as **~75 y** and "Born about 1951" everywhere.
+- **Follow-up** in Finish visit: None · 3 days · 1 week · 2 weeks · 1 month · 3 months, and what it is for, saved in
+  the same transaction as a proposed Appointment with the requested window.
+- **Checkout** (front desk): a finished visit waits at **Checkout** until the desk completes it — visit summary,
+  **Print prescription**, book the doctor's follow-up in its window, payment if the clinic records it — in one
+  transaction. "Follow-ups to book: N" on the queue; a **To book** list on Appointments.
+- **Prescription slip** (`/visit/<id>/print`): A5, black on white — clinic and doctor (Reg. No. DEMO-0001),
+  patient, today's vitals, diagnosis, ℞, advice, follow-up. One FHIR batch request.
+- **Settings** (gear in the top bar): payment recording **Off by default**, "Mark as paid only" or "Record amounts"
+  with a default fee; in amounts mode the desk sees "Collected today ₹N".
+- **Dictation** for Complaint, Findings and Plan (browser speech recognition, Indian English); hidden where the
+  browser has none.
+- Demo cast: two patients have `example.com` emails.
+
+### Changed
+- Finish visit no longer marks the Appointment fulfilled; checkout does. "With front desk" is now **Waiting for
+  vitals**; the Done tile shows "N at checkout".
+- The doctor's **Finish visit** on a queue row opens the patient page with the Finish panel (no more finishing
+  without a note).
+- The queue's one request also brings the follow-ups requested on today's visits. A follow-up booked at checkout
+  gets its token on the day, at check-in.
+- Diagnoses save SNOMED CT's preferred term as `coding.display` (all 33 codes checked on tx.fhir.org).
+- `seed-demo-day.mjs --clear` deletes everything that references the day's demo visits, so a rehearsal day can
+  always be reset.
+
+### Fixed
+- The patient page started the allergies search only after the patient arrived (~0.8 s later); it now starts with
+  the other searches.
+
 ## [0.7.0] — 2026-11-19 — The doctor’s view
 
 ### Added

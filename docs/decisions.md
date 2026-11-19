@@ -107,3 +107,27 @@ POST of the same searches. Without that connection cap (as on Lovable's HTTP/2),
 same total time in production, but the header and tiles render as soon as their own search returns instead of
 waiting for the slowest; each query keeps its own cache entry, error state, retry and hover prefetch; GETs stay
 visible one per resource in the network tab. Revisit if the deployment ever serves HTTP/1.1.
+
+## D-022 — The doctor's follow-up is a proposed Appointment (2026-11-19)
+The doctor knows *roughly when* ("in about 2 weeks", "BP review"); the desk knows the diary. **Decision:** Finish
+visit adds an `Appointment` with `status: proposed`, `appointmentType` FOLLOWUP, a `requestedPeriod` window (± 2
+days, ± 1 for 3 days), the reason, both participants `needs-action` and `supportingInformation` → the Encounter, in
+the same transaction. The desk turns it into `booked` (start/end) at checkout or from "To book"; the token is given
+on the day, at check-in, like every visit. **Consequence:** standard FHIR, no custom task list; the queue's one
+request picks follow-ups up with `_revinclude:iterate=Appointment:supporting-info`; unbooked follow-ups are one
+search (`status=proposed&appointment-type=FOLLOWUP`).
+
+## D-023 — Payment recording is off by default (2026-11-19)
+Practitioners in India are often reluctant to let software know their income. **Decision:** a clinic setting on the
+`Organization` (`payment-recording`: off · paid-flag · amounts; `default-fee`), Off when absent. Off records nothing;
+paid-flag records an `Invoice` with no amount; amounts adds `totalGross` and Cash/UPI. The Invoice links to the
+visit with an extension (`invoice-encounter`), since R4 Invoice has no encounter element. **Consequence:** the
+clinic decides what Phoenix knows; "Collected today" exists only in amounts mode and only for the front desk.
+
+## D-024 — A visit is done at checkout, not when the doctor finishes (2026-11-19)
+The doctor's time is for patients; the slip, the follow-up booking and payment happen at the desk afterwards.
+**Decision:** Finish visit sets the Encounter `finished` and leaves the Appointment `arrived` (stage **Checkout**);
+**Complete checkout** sets it `fulfilled`, in one transaction with the follow-up booking and the Invoice. The queue
+row's quick "Finish visit" now opens the Finish panel. **Consequence:** the queue shows who still needs the desk;
+"Done" means the patient has left with their slip. Visits finished before this change were already `fulfilled` and
+read as Done.

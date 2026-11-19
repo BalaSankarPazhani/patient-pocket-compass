@@ -28,11 +28,11 @@ flowchart LR
 
 | Layer | Where | Responsibility |
 |---|---|---|
-| Routes (pages) | `src/routes/` | `/` Queue · `/patients` · `/appointments` · `/patient/$id` · `api/fhir/$` (proxy) |
-| Shell | `src/components/app-shell.tsx` | Top bar, navigation, role switcher, kolam strip |
+| Routes (pages) | `src/routes/` | `/` Queue · `/patients` · `/appointments` · `/patient/$id` · `/settings` · `/visit/$encounterId/print` (A5 slip, no shell) · `api/fhir/$` (proxy) |
+| Shell | `src/components/app-shell.tsx` | Top bar, navigation, role switcher, settings gear, kolam strip |
 | Components | `src/components/patients`, `patient-details`, … | Render rows prepared by the lib layer |
 | FHIR client | `src/lib/fhir-client.ts` | Every URL the browser builds; fetch wrapper; error mapping (`FhirRequestError`, version conflicts) |
-| Domain logic | `src/lib/patient.ts`, `clinical.ts`, `visits.ts`, `vitals-entry.ts`, `reminders.ts`, `finish-visit.ts`, `clinic-time.ts` | Pure functions with tests: validation, resource building, vitals by LOINC, clinical ranges and flags, problem/finding grouping, labs grouping, today-vs-last tiles, visit transitions, vitals entry and correction (limits, °F→°C, BMI, the transaction Bundles), the "Check during this visit" rules, the finish-visit transaction, clinic-local time |
+| Domain logic | `src/lib/patient.ts`, `patient-match.ts`, `clinical.ts`, `visits.ts`, `vitals-entry.ts`, `reminders.ts`, `finish-visit.ts`, `checkout.ts`, `clinic-settings.ts`, `visit-record.ts`, `dictation.ts`, `clinic-time.ts` | Pure functions with tests: validation (incl. mobile, email, partial and estimated birth dates), resource building, duplicate-check ranking, vitals by LOINC, clinical ranges and flags, problem/finding grouping, labs grouping, today-vs-last tiles, visit transitions and stages, vitals entry and correction (limits, °F→°C, BMI, the transaction Bundles), the "Check during this visit" rules, the finish-visit transaction (with the follow-up), checkout (slots, booking a follow-up, Invoice, the transaction), clinic settings on the Organization, the visit record for checkout and the slip, clinic-local time |
 | Query layer | `src/lib/patient-queries.ts`, `visit-queries.ts` | React Query option factories (shared keys), mutations, optimistic updates, prefetch |
 | Proxy | `src/lib/fhir-proxy.ts` | Forwards to `FHIR_BASE_URL`, adds `Authorization`, forwards selected headers (`If-Match`, `ETag`, …), rewrites absolute server URLs in responses to `/api/fhir` |
 | Operator scripts | `scripts/*.mjs` | Seeding and demo data; Node built-ins only |
@@ -46,8 +46,10 @@ render. All query keys sit under `["patients", …]` or the visit/day keys so sa
 - **Defaults**: data is fresh for 60 s; no refetch on window focus; no silent retries. Clinic resources are cached
   for the session.
 - **Queue**: one search — today's Appointments with `_include=Appointment:patient`,
-  `_revinclude=Encounter:appointment` and `_revinclude:iterate=Observation:encounter` (the visit's vitals), trimmed
-  with type-qualified `_elements` — refetched every 15 s while visible.
+  `_revinclude=Encounter:appointment`, `_revinclude:iterate=Observation:encounter` (the visit's vitals) and
+  `_revinclude:iterate=Appointment:supporting-info` (follow-ups asked for today), trimmed with type-qualified
+  `_elements` — refetched every 15 s while visible. The front desk also reads the clinic settings (cached 5 min) and,
+  in "Record amounts" mode, today's Invoices.
 - **Recording vitals**: one `POST /api/fhir` transaction (Observations + Encounter update); the row moves
   optimistically, the day is refetched once, and the patient's vitals query is invalidated (refetched only when the
   details page is shown).
@@ -56,8 +58,14 @@ render. All query keys sit under `["patients", …]` or the visit/day keys so sa
   queue query, shared with the queue, to find today's visit. History views and a finished visit's note load only on
   demand. The reminders panel derives everything from these (no request). Parallel GETs rather than one FHIR `batch`:
   see decisions.md D-021.
-- **Finishing a visit**: one `POST /api/fhir` transaction (note, diagnoses, medicines, Encounter, Appointment); the
-  saved note goes straight into the cache, and the patient's lists are marked stale (refetched when next shown).
+- **Finishing a visit**: one `POST /api/fhir` transaction (note, diagnoses, medicines, the follow-up request,
+  Encounter); the saved note goes straight into the cache, and the patient's lists are marked stale (refetched when
+  next shown). The visit then waits at **Checkout**.
+- **Checkout**: the panel reads the visit with one FHIR `batch` (six searches); "Complete checkout" is one
+  transaction (Appointment fulfilled, follow-up booked, Invoice), optimistic. The prescription slip, a one-shot page
+  in its own tab, reads the same batch.
+- **Registering**: the duplicate check runs up to three small searches in parallel (given-name prefix, mobile, email),
+  debounced 300 ms and cached per term, then one search for the matches' last visits.
 - **Perceived speed**: details (all eight queries) prefetched on row hover (150 ms dwell) or keyboard focus; optimistic status changes
   with rollback; skeletons only when nothing is cached.
 - **Writes**: PUT with `If-Match: W/"<versionId>"` (or `request.ifMatch` inside a transaction); HAPI returns 409 on a
