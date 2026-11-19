@@ -1,0 +1,401 @@
+/**
+ * Finishing a visit (spec 04 E): the short list of common OPD diagnoses, the form's rules and the
+ * one FHIR transaction that leaves the visit's record behind. Pure functions, tested beside this
+ * file. No network here (see visit-queries.ts).
+ */
+import { clinicDate, toClinicIso } from "./clinic-time";
+import { OUTPATIENT_NOTE_LOINC } from "./fhir-client";
+import {
+  transitionAppointment,
+  transitionEncounter,
+  type FhirAppointment,
+  type FhirEncounter,
+  type Reference,
+} from "./visits";
+
+const SNOMED = "http://snomed.info/sct";
+const LOINC = "http://loinc.org";
+const UCUM = "http://unitsofmeasure.org";
+
+// ---------------------------------------------------------------------------------------------
+// Diagnoses
+
+export interface DiagnosisOption {
+  /** SNOMED CT concept id. */
+  code: string;
+  /** What the doctor sees and what is saved as Condition.code.text. */
+  label: string;
+  /** Other words a doctor might type, e.g. "URTI", "AGE", "DM". */
+  aliases?: string[];
+  /** Usually a working diagnosis in OPD (e.g. dengue before the NS1 result): starts "suspected". */
+  suspected?: boolean;
+}
+
+/** About thirty diagnoses a GP in a South Indian OPD writes most days. */
+export const COMMON_DIAGNOSES: DiagnosisOption[] = [
+  { code: "386661006", label: "Fever", aliases: ["pyrexia"] },
+  { code: "34014006", label: "Viral fever", aliases: ["viral infection"] },
+  {
+    code: "54150009",
+    label: "Upper respiratory tract infection",
+    aliases: ["URTI", "URI", "cold"],
+  },
+  { code: "195662009", label: "Acute viral pharyngitis", aliases: ["sore throat"] },
+  { code: "10509002", label: "Acute bronchitis", aliases: ["chest infection"] },
+  { code: "25374005", label: "Acute gastroenteritis", aliases: ["AGE", "loose stools"] },
+  { code: "62315008", label: "Diarrhoea", aliases: ["diarrhea"] },
+  { code: "38362002", label: "Dengue fever", aliases: ["dengue"], suspected: true },
+  { code: "4834000", label: "Typhoid fever", aliases: ["enteric fever"], suspected: true },
+  { code: "61462000", label: "Malaria", suspected: true },
+  { code: "68566005", label: "Urinary tract infection", aliases: ["UTI"] },
+  {
+    code: "59621000",
+    label: "Hypertension",
+    aliases: ["HTN", "high BP", "essential hypertension"],
+  },
+  {
+    code: "44054006",
+    label: "Type 2 diabetes mellitus",
+    aliases: ["T2DM", "DM", "diabetes", "sugar"],
+  },
+  { code: "230572002", label: "Diabetic neuropathy", aliases: ["tingling", "neuropathy"] },
+  { code: "302866003", label: "Hypoglycaemia", aliases: ["hypoglycemia", "low sugar"] },
+  { code: "40930008", label: "Hypothyroidism", aliases: ["thyroid"] },
+  { code: "55822004", label: "Hyperlipidaemia", aliases: ["hyperlipidemia", "cholesterol"] },
+  { code: "281239006", label: "Asthma exacerbation", aliases: ["wheeze", "asthma"] },
+  { code: "195951007", label: "COPD exacerbation", aliases: ["AECOPD", "COPD"] },
+  { code: "61582004", label: "Allergic rhinitis", aliases: ["sneezing"] },
+  { code: "279039007", label: "Low back pain", aliases: ["LBP", "backache"] },
+  { code: "239873007", label: "Osteoarthritis of knee", aliases: ["OA knee", "knee pain"] },
+  { code: "87522002", label: "Iron deficiency anaemia", aliases: ["anemia", "IDA"] },
+  { code: "34713006", label: "Vitamin D deficiency" },
+  { code: "37796009", label: "Migraine" },
+  { code: "25064002", label: "Headache" },
+  { code: "404640003", label: "Dizziness", aliases: ["giddiness", "vertigo"] },
+  { code: "4556007", label: "Gastritis", aliases: ["acidity", "dyspepsia"] },
+  { code: "235595009", label: "Gastro-oesophageal reflux disease", aliases: ["GERD", "GORD"] },
+  { code: "9826008", label: "Conjunctivitis", aliases: ["red eye", "madras eye"] },
+  { code: "128869009", label: "Scabies" },
+  { code: "47382004", label: "Fungal skin infection", aliases: ["tinea", "ringworm"] },
+  { code: "197480006", label: "Anxiety disorder", aliases: ["anxiety"] },
+];
+
+const normalise = (s: string) =>
+  s
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+
+/**
+ * Diagnoses matching what the doctor typed: label or alias words starting with each typed
+ * word. Label-start matches first. Empty query: nothing.
+ */
+export function searchDiagnoses(query: string, limit = 8): DiagnosisOption[] {
+  const words = normalise(query).split(" ").filter(Boolean);
+  if (words.length === 0) return [];
+  const score = (d: DiagnosisOption): number => {
+    const names = [d.label, ...(d.aliases ?? [])].map(normalise);
+    let best = -1;
+    names.forEach((name, i) => {
+      const nameWords = name.split(" ");
+      const all = words.every((w) => nameWords.some((nw) => nw.startsWith(w)));
+      if (!all) return;
+      const s = (name.startsWith(words[0]!) ? 2 : 1) + (i === 0 ? 1 : 0);
+      best = Math.max(best, s);
+    });
+    return best;
+  };
+  return COMMON_DIAGNOSES.map((d) => ({ d, s: score(d) }))
+    .filter((x) => x.s >= 0)
+    .sort((a, b) => b.s - a.s || a.d.label.localeCompare(b.d.label))
+    .slice(0, limit)
+    .map((x) => x.d);
+}
+
+// ---------------------------------------------------------------------------------------------
+// The form
+
+export interface DiagnosisEntry {
+  label: string;
+  /** SNOMED code from the list; null for free text. */
+  code: string | null;
+  suspected: boolean;
+}
+
+export interface MedicineDraft {
+  drug: string;
+  /** 1-0-1 style, free text. */
+  dosage: string;
+  /** Whole days, optional. */
+  days: string;
+}
+
+export interface FinishVisitDraft {
+  complaint: string;
+  findings: string;
+  plan: string;
+  diagnoses: DiagnosisEntry[];
+  /** Names of already-active problems the doctor confirmed are still active. */
+  stillActive: string[];
+  medicines: MedicineDraft[];
+}
+
+export const emptyMedicine = (): MedicineDraft => ({ drug: "", dosage: "", days: "" });
+
+export const NOTE_MAX = 4000;
+export const DIAGNOSIS_MAX = 200;
+const DRUG_MAX = 200;
+const DOSAGE_MAX = 200;
+
+export interface Medicine {
+  drug: string;
+  dosage: string;
+  days: number | null;
+}
+
+export interface FinishVisitValues {
+  complaint: string;
+  findings: string;
+  plan: string;
+  diagnoses: DiagnosisEntry[];
+  stillActive: string[];
+  medicines: Medicine[];
+}
+
+export interface FinishVisitCheck {
+  values: FinishVisitValues | null;
+  /** Keys: "complaint" | "findings" | "plan" | `diagnosis-${i}` | `drug-${i}` | `dosage-${i}` | `days-${i}`. */
+  errors: Record<string, string>;
+}
+
+/**
+ * Checks the panel. Everything is optional; a medicine row that is entirely empty is ignored,
+ * otherwise it needs the drug and the dosage, and days (if given) must be a whole 1–365.
+ */
+export function checkFinishVisit(draft: FinishVisitDraft): FinishVisitCheck {
+  const errors: Record<string, string> = {};
+  const notes = {
+    complaint: draft.complaint.trim(),
+    findings: draft.findings.trim(),
+    plan: draft.plan.trim(),
+  };
+  for (const [key, text] of Object.entries(notes)) {
+    if (text.length > NOTE_MAX) errors[key] = `Keep this under ${NOTE_MAX} characters.`;
+  }
+  const diagnoses: DiagnosisEntry[] = [];
+  draft.diagnoses.forEach((d, i) => {
+    const label = d.label.trim();
+    if (!label) return;
+    if (label.length > DIAGNOSIS_MAX) {
+      errors[`diagnosis-${i}`] = `Keep a diagnosis under ${DIAGNOSIS_MAX} characters.`;
+    }
+    diagnoses.push({ ...d, label });
+  });
+  const medicines: Medicine[] = [];
+  draft.medicines.forEach((m, i) => {
+    const drug = m.drug.trim();
+    const dosage = m.dosage.trim();
+    const days = m.days.trim();
+    if (!drug && !dosage && !days) return;
+    if (!drug) errors[`drug-${i}`] = "Enter the medicine.";
+    else if (drug.length > DRUG_MAX)
+      errors[`drug-${i}`] = `Keep this under ${DRUG_MAX} characters.`;
+    if (!dosage) errors[`dosage-${i}`] = "Enter the dosage, e.g. 1-0-1.";
+    else if (dosage.length > DOSAGE_MAX) {
+      errors[`dosage-${i}`] = `Keep this under ${DOSAGE_MAX} characters.`;
+    }
+    let n: number | null = null;
+    if (days) {
+      n = /^\d+$/.test(days) ? Number(days) : NaN;
+      if (!Number.isInteger(n) || n < 1 || n > 365) {
+        errors[`days-${i}`] = "Days must be a whole number from 1 to 365.";
+      }
+    }
+    medicines.push({ drug, dosage, days: n });
+  });
+  return {
+    values: Object.keys(errors).length
+      ? null
+      : { ...notes, diagnoses, stillActive: draft.stillActive, medicines },
+    errors,
+  };
+}
+
+/** The visit note as plain text: the three notes plus the problems reviewed as still active. */
+export function visitNoteText(values: FinishVisitValues): string {
+  const lines: string[] = [];
+  const section = (title: string, text: string) => {
+    if (text) lines.push(`${title}:\n${text}`);
+  };
+  section("Complaint", values.complaint);
+  section("Findings", values.findings);
+  section("Plan / advice", values.plan);
+  if (values.stillActive.length) {
+    lines.push(`Reviewed, still active: ${values.stillActive.join("; ")}`);
+  }
+  return lines.join("\n\n");
+}
+
+/** UTF-8 text as base64 (FHIR Attachment.data). */
+export function toBase64(text: string): string {
+  const bytes = new TextEncoder().encode(text);
+  let binary = "";
+  for (const b of bytes) binary += String.fromCharCode(b);
+  return btoa(binary);
+}
+
+/** Decodes Attachment.data written by toBase64 (or any UTF-8 base64). */
+export function fromBase64(data: string): string {
+  const binary = atob(data);
+  const bytes = Uint8Array.from(binary, (c) => c.charCodeAt(0));
+  return new TextDecoder().decode(bytes);
+}
+
+// ---------------------------------------------------------------------------------------------
+// The transaction
+
+type Resource = { resourceType: string; id?: string; [key: string]: unknown };
+
+export interface FinishVisitBundle {
+  resourceType: "Bundle";
+  type: "transaction";
+  entry: {
+    fullUrl: string;
+    resource: Resource;
+    request: { method: "POST" | "PUT"; url: string; ifMatch?: string };
+  }[];
+}
+
+export interface FinishVisitInput {
+  values: FinishVisitValues;
+  patient: Reference;
+  /** Today's Encounter and Appointment as read from the server (their versions become ifMatch). */
+  encounter: FhirEncounter & { id: string };
+  appointment: FhirAppointment & { id: string };
+  doctor: Reference;
+  now: Date;
+  /** urn:uuid generator; injectable for tests. */
+  uuid?: () => string;
+}
+
+const ifMatch = (r: { meta?: { versionId?: string } }) =>
+  r.meta?.versionId ? { ifMatch: `W/"${r.meta.versionId}"` } : {};
+
+/**
+ * One atomic FHIR transaction for "Finish visit": the outpatient note (DocumentReference, LOINC
+ * 34108-1) when anything was written, a Condition per diagnosis made today, a MedicationRequest
+ * per medicine, and the Encounter (finished) and Appointment (fulfilled) with their versions as
+ * ifMatch. If anything fails, or either changed meanwhile, the server saves nothing.
+ */
+export function buildFinishVisitTransaction(input: FinishVisitInput): FinishVisitBundle {
+  const { values, patient, encounter, appointment, doctor, now } = input;
+  const uuid = input.uuid ?? (() => crypto.randomUUID());
+  const at = toClinicIso(now);
+  const encounterRef = { reference: `Encounter/${encounter.id}` };
+  const entries: FinishVisitBundle["entry"] = [];
+  const post = (resource: Resource) =>
+    entries.push({
+      fullUrl: `urn:uuid:${uuid()}`,
+      resource,
+      request: { method: "POST", url: resource.resourceType },
+    });
+
+  const note = visitNoteText(values);
+  if (note) {
+    post({
+      resourceType: "DocumentReference",
+      status: "current",
+      type: {
+        coding: [{ system: LOINC, code: OUTPATIENT_NOTE_LOINC, display: "Outpatient Note" }],
+        text: "Outpatient note",
+      },
+      subject: patient,
+      date: at,
+      author: [doctor],
+      context: { encounter: [encounterRef], period: { start: at } },
+      content: [
+        {
+          attachment: {
+            contentType: "text/plain",
+            data: toBase64(note),
+            title: "Outpatient note",
+            creation: at,
+          },
+        },
+      ],
+    });
+  }
+
+  for (const d of values.diagnoses) {
+    post({
+      resourceType: "Condition",
+      clinicalStatus: {
+        coding: [
+          { system: "http://terminology.hl7.org/CodeSystem/condition-clinical", code: "active" },
+        ],
+      },
+      verificationStatus: {
+        coding: [
+          {
+            system: "http://terminology.hl7.org/CodeSystem/condition-ver-status",
+            code: d.suspected ? "provisional" : "confirmed",
+          },
+        ],
+      },
+      category: [
+        {
+          coding: [
+            {
+              system: "http://terminology.hl7.org/CodeSystem/condition-category",
+              code: "encounter-diagnosis",
+              display: "Encounter Diagnosis",
+            },
+          ],
+        },
+      ],
+      code: d.code
+        ? { coding: [{ system: SNOMED, code: d.code, display: d.label }], text: d.label }
+        : { text: d.label },
+      subject: patient,
+      encounter: encounterRef,
+      onsetDateTime: clinicDate(now),
+      recordedDate: at,
+      recorder: doctor,
+    });
+  }
+
+  for (const m of values.medicines) {
+    post({
+      resourceType: "MedicationRequest",
+      status: "active",
+      intent: "order",
+      medicationCodeableConcept: { text: m.drug },
+      subject: patient,
+      encounter: encounterRef,
+      authoredOn: at,
+      requester: doctor,
+      dosageInstruction: [{ text: m.dosage }],
+      ...(m.days !== null
+        ? {
+            dispenseRequest: {
+              expectedSupplyDuration: { value: m.days, unit: "days", system: UCUM, code: "d" },
+            },
+          }
+        : {}),
+    });
+  }
+
+  entries.push({
+    fullUrl: `Encounter/${encounter.id}`,
+    resource: transitionEncounter(encounter, "finished", now),
+    request: { method: "PUT", url: `Encounter/${encounter.id}`, ...ifMatch(encounter) },
+  });
+  if (appointment.status !== "fulfilled") {
+    entries.push({
+      fullUrl: `Appointment/${appointment.id}`,
+      resource: transitionAppointment(appointment, "fulfilled"),
+      request: { method: "PUT", url: `Appointment/${appointment.id}`, ...ifMatch(appointment) },
+    });
+  }
+  return { resourceType: "Bundle", type: "transaction", entry: entries };
+}

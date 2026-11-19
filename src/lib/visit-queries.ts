@@ -16,7 +16,7 @@ import {
 } from "@tanstack/react-query";
 import { toast } from "sonner";
 
-import type { FhirObservation } from "./clinical";
+import type { FhirObservation, FhirResource } from "./clinical";
 import { clinicDate, clinicDayBounds } from "./clinic-time";
 import {
   buildClinicUrl,
@@ -28,7 +28,8 @@ import {
   updateResource,
   type DayVisitsResult,
 } from "./fhir-client";
-import { latestHeightQuery, vitalsKey } from "./patient-queries";
+import { buildFinishVisitTransaction, type FinishVisitValues } from "./finish-visit";
+import { latestHeightQuery, patientDetailKey, visitNoteQuery, vitalsKey } from "./patient-queries";
 import {
   buildVitalsCorrection,
   buildVitalsTransaction,
@@ -534,6 +535,74 @@ export function useCorrectVitals() {
         void queryClient.invalidateQueries({ queryKey: vitalsKey(visit.patientId) });
       const who = visit.patient ? patientDisplayName(visit.patient) : "Patient";
       toast.success(`Vitals corrected: ${who}`);
+    },
+    onSettled: (_data, _error, { visit }) =>
+      queryClient.invalidateQueries({ queryKey: dayVisitsKey(visitDate(visit)) }),
+  });
+}
+
+// ---------------------------------------------------------------------------------------------
+// Finishing a visit (spec 04 E)
+
+export interface FinishVisitInput {
+  visit: Visit;
+  values: FinishVisitValues;
+}
+
+/**
+ * Finishes a visit in ONE transaction: the outpatient note, today's diagnoses and medicines, the
+ * Encounter finished and the Appointment fulfilled (both If-Match). All or nothing; the caller
+ * keeps the panel open with everything typed if it fails.
+ */
+export function useFinishVisit() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationKey: VISIT_MUTATION,
+    mutationFn: async ({ visit, values }: FinishVisitInput) => {
+      const { encounter, appointment } = visit;
+      if (!encounter?.id || !visit.patientId) throw new Error("Check the patient in first.");
+      if (encounter.status !== "in-progress") {
+        throw new Error("Call the patient in before finishing the visit.");
+      }
+      const clinic = await queryClient.fetchQuery(clinicQuery);
+      const bundle = buildFinishVisitTransaction({
+        values,
+        patient: {
+          reference: `Patient/${visit.patientId}`,
+          ...(visit.patient ? { display: patientDisplayName(visit.patient) } : {}),
+        },
+        encounter: { ...encounter, id: encounter.id },
+        appointment: { ...appointment, id: visit.id },
+        doctor: clinic.doctor,
+        now: new Date(),
+      });
+      const response = await postTransaction(bundle);
+      const saved = (response.entry ?? []).flatMap((e) => (e.resource ? [e.resource] : []));
+      return {
+        encounter: saved.find((r) => r.resourceType === "Encounter") as FhirEncounter | undefined,
+        appointment: saved.find((r) => r.resourceType === "Appointment") as
+          FhirAppointment | undefined,
+        note: saved.filter((r) => r.resourceType === "DocumentReference") as FhirResource[],
+      };
+    },
+    onSuccess: ({ encounter, appointment, note }, { visit }) => {
+      patchDay(queryClient, visitDate(visit), {
+        ...(encounter ? { encounter } : {}),
+        ...(appointment ? { appointment } : {}),
+      });
+      const patientId = visit.patientId!;
+      if (visit.encounter?.id) {
+        queryClient.setQueryData(visitNoteQuery(patientId, visit.encounter.id).queryKey, note);
+      }
+      // New diagnoses, medicines and the finished visit show when the patient is next opened.
+      for (const part of ["conditions", "medications", "encounters"]) {
+        void queryClient.invalidateQueries({
+          queryKey: [...patientDetailKey(patientId), part],
+          refetchType: "none",
+        });
+      }
+      const who = visit.patient ? patientDisplayName(visit.patient) : "Patient";
+      toast.success(`Visit finished: ${who}`);
     },
     onSettled: (_data, _error, { visit }) =>
       queryClient.invalidateQueries({ queryKey: dayVisitsKey(visitDate(visit)) }),
