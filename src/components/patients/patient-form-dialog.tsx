@@ -191,6 +191,8 @@ function PatientForm({
 
   const onSubmit = (event: FormEvent) => {
     event.preventDefault();
+    // After a version conflict, only Reload (which restarts the form) can make Save usable again.
+    if (conflict) return;
     const result = createPatientFormSchema().safeParse(draft);
     if (!result.success) {
       const next: Partial<Record<FieldName, string>> = {};
@@ -313,7 +315,7 @@ function PatientForm({
         <Button type="button" variant="ghost" onClick={onDone} disabled={mutation.isPending}>
           Cancel
         </Button>
-        <Button type="submit" disabled={mutation.isPending || reloading}>
+        <Button type="submit" disabled={mutation.isPending || reloading || conflict}>
           {mutation.isPending && <Loader2 className="animate-spin" />}
           {isEdit ? "Save changes" : "Create patient"}
         </Button>
