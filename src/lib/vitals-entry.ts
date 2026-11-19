@@ -361,6 +361,207 @@ export function buildVitalsTransaction(input: VitalsTransactionInput): Transacti
 }
 
 // ---------------------------------------------------------------------------------------------
+// Correcting vitals before the doctor calls the patient in (spec 04 F)
+
+/** Today's latest recorded Observation per vital, as read from the server. */
+export interface RecordedVitals {
+  bloodPressure?: FhirObservation;
+  single: Partial<Record<SingleVitalKey, FhirObservation>>;
+}
+
+const loincOf = (obs: FhirObservation) =>
+  obs.code?.coding?.find((c) => c.system === LOINC || !c.system)?.code;
+
+/** The latest live (not entered-in-error) Observation of each vital among a visit's Observations. */
+export function recordedVitals(observations: FhirObservation[]): RecordedVitals {
+  const out: RecordedVitals = { single: {} };
+  const newer = (a: FhirObservation | undefined, b: FhirObservation) =>
+    !a || (b.effectiveDateTime ?? "") >= (a.effectiveDateTime ?? "");
+  for (const obs of observations) {
+    if (obs.status === "entered-in-error" || obs.status === "cancelled") continue;
+    const loinc = loincOf(obs);
+    if (!loinc) continue;
+    if (BP_PANEL_LOINCS.includes(loinc)) {
+      if (newer(out.bloodPressure, obs)) out.bloodPressure = obs;
+      continue;
+    }
+    const def = SINGLE_VITALS.find((v) => v.loinc === loinc);
+    if (def && newer(out.single[def.key], obs)) out.single[def.key] = obs;
+  }
+  return out;
+}
+
+function bpParts(obs: FhirObservation | undefined): { systolic?: number; diastolic?: number } {
+  const part = (loinc: string) =>
+    obs?.component?.find((c) => c.code?.coding?.some((x) => x.code === loinc))?.valueQuantity
+      ?.value;
+  const systolic = part(SYSTOLIC_LOINC);
+  const diastolic = part(DIASTOLIC_LOINC);
+  return {
+    ...(typeof systolic === "number" ? { systolic } : {}),
+    ...(typeof diastolic === "number" ? { diastolic } : {}),
+  };
+}
+
+/** The vitals form filled with what was recorded (temperature in the device's unit). */
+export function draftFromRecorded(recorded: RecordedVitals, tempUnit: TempUnit): VitalsDraft {
+  const draft = emptyVitalsDraft(tempUnit);
+  const { systolic, diastolic } = bpParts(recorded.bloodPressure);
+  if (systolic !== undefined && diastolic !== undefined) {
+    draft.systolic = String(systolic);
+    draft.diastolic = String(diastolic);
+  }
+  for (const field of VITAL_FIELDS) {
+    if (field === "systolic" || field === "diastolic") continue;
+    const value = recorded.single[field]?.valueQuantity?.value;
+    if (typeof value !== "number") continue;
+    draft[field] = String(
+      field === "temperature" && tempUnit === "F" ? celsiusToFahrenheit(value) : value,
+    );
+  }
+  return draft;
+}
+
+const same = (a: number | undefined, b: number | undefined) =>
+  a === b || (a !== undefined && b !== undefined && Math.abs(a - b) < 1e-9);
+
+export interface VitalsCorrectionInput {
+  /** The corrected values in stored units (from checkVitals); absent means cleared. */
+  values: VitalsValues;
+  recorded: RecordedVitals;
+  patient: Reference;
+  /** Today's Encounter as read from the server: sent unchanged with ifMatch, so the correction
+   * fails if the doctor has called the patient in meanwhile. */
+  encounter: FhirEncounter & { id: string };
+  performer: Reference;
+  now: Date;
+  uuid?: () => string;
+}
+
+/**
+ * One atomic transaction correcting a visit's vitals: a changed value updates its Observation
+ * (status amended, If-Match), a newly typed one is a new Observation, a cleared one is marked
+ * entered-in-error. BMI follows height and weight. The Encounter is sent unchanged with If-Match.
+ * Returns null when nothing changed.
+ */
+export function buildVitalsCorrection(input: VitalsCorrectionInput): TransactionBundle | null {
+  const { values, recorded, patient, encounter, performer, now } = input;
+  const uuid = input.uuid ?? (() => crypto.randomUUID());
+  const entries: TransactionBundle["entry"] = [];
+  const base = {
+    resourceType: "Observation" as const,
+    status: "final",
+    category: [CATEGORY],
+    subject: patient,
+    encounter: { reference: `Encounter/${encounter.id}` },
+    effectiveDateTime: toClinicIso(now),
+    performer: [performer],
+  };
+  const put = (obs: FhirObservation & { id: string }) => {
+    const versionId = (obs["meta"] as { versionId?: string } | undefined)?.versionId;
+    entries.push({
+      fullUrl: `Observation/${obs.id}`,
+      resource: obs,
+      request: {
+        method: "PUT",
+        url: `Observation/${obs.id}`,
+        ...(versionId ? { ifMatch: `W/"${versionId}"` } : {}),
+      },
+    });
+    return `Observation/${obs.id}`;
+  };
+  const post = (obs: FhirObservation) => {
+    const fullUrl = `urn:uuid:${uuid()}`;
+    entries.push({ fullUrl, resource: obs, request: { method: "POST", url: "Observation" } });
+    return fullUrl;
+  };
+  /** Applies one vital: amend, add, mark entered-in-error, or nothing. Returns its reference. */
+  const apply = (
+    old: FhirObservation | undefined,
+    changed: boolean,
+    present: boolean,
+    content: Partial<FhirObservation>,
+  ): string | null => {
+    if (old?.id) {
+      if (!present) {
+        put({ ...old, id: old.id, status: "entered-in-error" });
+        return null;
+      }
+      if (!changed) return `Observation/${old.id}`;
+      const { interpretation: _i, ...rest } = old;
+      return put({ ...rest, ...content, id: old.id, status: "amended" });
+    }
+    return present ? post({ ...base, ...content }) : null;
+  };
+
+  // Blood pressure
+  const oldBp = bpParts(recorded.bloodPressure);
+  const bpPresent = values.systolic !== undefined && values.diastolic !== undefined;
+  const component = (loinc: string, key: "systolic" | "diastolic", value: number) => {
+    const interp = interpretation(vitalFlag(key, value));
+    return {
+      code: code(loinc, key === "systolic" ? "Systolic" : "Diastolic"),
+      valueQuantity: quantity(value, "mm[Hg]"),
+      ...(interp ? { interpretation: interp } : {}),
+    };
+  };
+  apply(
+    recorded.bloodPressure,
+    !same(oldBp.systolic, values.systolic) || !same(oldBp.diastolic, values.diastolic),
+    bpPresent,
+    bpPresent
+      ? {
+          code: recorded.bloodPressure?.code ?? code(BP_PANEL_LOINCS[1]!, "Blood pressure"),
+          component: [
+            component(SYSTOLIC_LOINC, "systolic", values.systolic!),
+            component(DIASTOLIC_LOINC, "diastolic", values.diastolic!),
+          ],
+        }
+      : {},
+  );
+
+  // Single vitals; BMI last so it can cite this bundle's height and weight.
+  const refs: Partial<Record<SingleVitalKey, string | null>> = {};
+  for (const key of SINGLE_KEYS) {
+    const def = SINGLE_VITALS.find((v) => v.key === key)!;
+    const old = recorded.single[key];
+    const value = values[key];
+    const oldValue = old?.valueQuantity?.value;
+    const interp = value !== undefined ? interpretation(vitalFlag(key, value)) : undefined;
+    const derivedFrom =
+      key === "bmi" && refs.height && refs.weight
+        ? { derivedFrom: [{ reference: refs.height }, { reference: refs.weight }] }
+        : {};
+    refs[key] = apply(
+      old,
+      !same(typeof oldValue === "number" ? oldValue : undefined, value),
+      value !== undefined,
+      value !== undefined
+        ? {
+            code: old?.code ?? code(def.loinc, def.label),
+            valueQuantity: quantity(value, def.defaultUnit),
+            ...(interp ? { interpretation: interp } : {}),
+            ...derivedFrom,
+          }
+        : {},
+    );
+  }
+
+  if (entries.length === 0) return null;
+  const versionId = encounter.meta?.versionId;
+  entries.push({
+    fullUrl: `Encounter/${encounter.id}`,
+    resource: encounter,
+    request: {
+      method: "PUT",
+      url: `Encounter/${encounter.id}`,
+      ...(versionId ? { ifMatch: `W/"${versionId}"` } : {}),
+    },
+  });
+  return { resourceType: "Bundle", type: "transaction", entry: entries };
+}
+
+// ---------------------------------------------------------------------------------------------
 // The queue's compact vitals line
 
 export interface VitalsLineItem {

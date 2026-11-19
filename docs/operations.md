@@ -44,7 +44,7 @@ tenant is shared with production: everything they write is live.
 | `node scripts/seed-demo-patients.mjs` | Creates / updates the ten clinic demo patients (`scripts/demo-patients.json`) with history, labs and past visits, tagged `demo-cast` | Yes (second run: all `unchanged`) |
 | `node scripts/seed-demo-patients.mjs --clear` | Deletes only `demo-cast`-tagged resources (clear demo days that use the cast first) | — |
 | `node scripts/seed-demo-day.mjs [YYYY-MM-DD]` | Builds a realistic clinic morning (default today, IST) from the demo cast, with today's vitals, tagged `demo`; does nothing if the day already has appointments | Yes |
-| `node scripts/seed-demo-day.mjs [YYYY-MM-DD] --clear` | Deletes only that day's `demo`-tagged resources (Observations, Encounters, Appointments) | — |
+| `node scripts/seed-demo-day.mjs [YYYY-MM-DD] --clear` | Deletes only that day's `demo`-tagged resources (Observations, Encounters, Appointments). Records the app wrote on that day's visits are **not** tagged — vitals recorded or corrected at the desk, and a finished visit's DocumentReference, Conditions and MedicationRequests — and they reference the day's Encounters, so HAPI refuses to delete those Encounters until they are removed first | — |
 
 Photos must be published to production **before** `seed-photos.mjs --apply` (their URLs point at the live site).
 

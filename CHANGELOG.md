@@ -5,6 +5,35 @@ Versions are per stage (0.x while in the challenge). Dates are IST.
 
 ## [Unreleased]
 
+### Added
+- **The doctor's view** (spec 04): opening a patient with a visit today shows a **visit header** — photo, name,
+  age · sex, token, reason for visit, arrival and wait, status, and **Call in** for the doctor. Every patient page
+  shows an **allergies line** ("No known allergies recorded" when none) and, when recorded, tobacco status.
+- **Today vs last visit**: eight compact tiles (BP, HR, temperature in the device's unit, RR, SpO₂, weight, BMI,
+  height) with today's value and flag, the last reading and date, and the change ▲/▼. "Not taken today" when absent.
+- **Labs panel**: one row per test with latest value, unit, flag, date ("14 months ago" when older than six months)
+  and a sparkline; HbA1c, glucose, kidney, blood count, thyroid, LDL, ALT, vitamin D first. Click a row for every value.
+- **Check during this visit**: rule-based reminders R1–R9 (HbA1c due or rising, kidney function due, BP above
+  target, low SpO₂, fever on an NSAID, hypoglycaemia risk on a sulfonylurea, smoker, foot and eye check), at most
+  five, safety first, each with its values and links that scroll to the source record. Labelled as illustrative.
+- **Finish visit**: a sticky bar for the doctor opens a panel for notes (complaint prefilled), today's diagnoses
+  (search over ~30 common OPD diagnoses with SNOMED codes, free text, "suspected"; problems already on the list
+  confirmed as still active) and medicines (1-0-1 dosage, days). Saved as **one FHIR transaction**: a
+  DocumentReference (Outpatient Note), Conditions, MedicationRequests, the Encounter finished and the Appointment
+  fulfilled. A version conflict saves nothing and keeps everything typed. A finished visit shows **Today's note**.
+- **Edit vitals** at the front desk while the patient is Ready for doctor: corrections saved in one transaction
+  (amended / added / entered-in-error), refused once the doctor has called the patient in.
+- **Recent visits**: the last five Encounters at any facility, Swasthya Clinic in bold.
+
+### Changed
+- The patient page loads eight searches in parallel (adding labs, allergies, smoking status and recent visits);
+  hovering a patient prefetches all eight. Measured against one FHIR batch: equal in production (D-021).
+- Vital-sign charts are collapsed by default at phone width ("Show charts"). Medication rows show their dosage.
+- Avatar initials use Mukta Malar instead of monospace.
+
+### Removed
+- The pinned visit bar at the top of the patient page (replaced by the visit header and the bottom Finish visit bar).
+
 ## [0.6.0] — 2026-11-19 — Vitals at the front desk
 
 ### Added

@@ -40,6 +40,7 @@ and what is knowingly not — so nobody mistakes the prototype for a production 
 | Shared tenant between dev and prod | Test data visible to judges | `ZZTest` naming, demo tags, cleanup before demo | Separate tenants per environment |
 | No audit trail of who did what | Cannot attribute changes | Single-user demo | `AuditEvent` / `Provenance` on writes |
 | No consent model | — | Synthetic data | `Consent` resources, purpose-of-use |
+| Clinical free text: visit notes, free-text diagnoses and medicines are stored as typed | Real patient details could be typed into a shared, unauthenticated tenant | Synthetic data only — never type real patients' details, in testing or in the demo | Authenticated, audited writes; a real tenant per clinic |
 | Patient photos are public files | Anyone can fetch them | AI-generated faces of non-existent people | Store as `Binary`/`DocumentReference` behind auth |
 
 ## 4. If something goes wrong

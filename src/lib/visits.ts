@@ -500,3 +500,30 @@ export function canCheckIn(visit: Visit, now: Date): boolean {
   if (clinicDate(visit.start) !== clinicDate(now)) return false;
   return visit.stage === "booked" || visit.appointment.status === "arrived";
 }
+
+const OPEN_FIRST: Stage[] = ["with-doctor", "ready", "front-desk", "done"];
+
+/**
+ * The patient's checked-in visit today, for the patient page's visit header: `preferId` (the
+ * appointment the page was opened for) when it is one of them, else the most current one (with
+ * the doctor, ready, at the front desk, then done). Visits without an Encounter (booked, no-show)
+ * and cancelled ones don't count.
+ */
+export function patientVisitToday(
+  visits: Visit[],
+  patientId: string,
+  preferId?: string,
+): Visit | null {
+  const mine = visits.filter(
+    (v) => v.patientId === patientId && v.encounter && OPEN_FIRST.includes(v.stage),
+  );
+  return (
+    mine.find((v) => v.id === preferId) ??
+    [...mine].sort(
+      (a, b) =>
+        OPEN_FIRST.indexOf(a.stage) - OPEN_FIRST.indexOf(b.stage) ||
+        time(b.arrivedAt) - time(a.arrivedAt),
+    )[0] ??
+    null
+  );
+}

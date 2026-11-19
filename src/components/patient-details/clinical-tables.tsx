@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ChevronRight } from "lucide-react";
 
+import { sourceAnchor } from "@/components/patient-details/reveal";
 import { SectionError, TruncatedNote } from "@/components/patient-details/section-state";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -179,7 +180,7 @@ function ConditionRows({ rows }: { rows: ConditionRow[] }) {
   return (
     <>
       {rows.map((r) => (
-        <TableRow key={r.id}>
+        <TableRow key={r.id} id={sourceAnchor("condition", r.id)} className="scroll-mt-24">
           <TableCell className="pl-6 font-medium text-foreground">{r.name}</TableCell>
           <TableCell className="whitespace-nowrap pr-6 text-muted-foreground">
             {formatFhirDate(r.onset)}
@@ -293,9 +294,16 @@ function MedicationRows({ rows, muted = false }: { rows: MedicationRow[]; muted?
   return (
     <>
       {rows.map((r) => (
-        <TableRow key={r.id} className={cn(muted && "text-muted-foreground")}>
+        <TableRow
+          key={r.id}
+          {...(muted ? {} : { id: sourceAnchor("medication", r.id) })}
+          className={cn("scroll-mt-24", muted && "text-muted-foreground")}
+        >
           <TableCell className={cn("pl-6", !muted && "font-medium text-foreground")}>
             {r.name}
+            {r.dosage && !muted && (
+              <span className="block text-sm font-normal text-muted-foreground">{r.dosage}</span>
+            )}
           </TableCell>
           <TableCell className="pr-6">
             <StatusPill status={r.status} className={muted ? undefined : STATUS_STYLES[r.status]} />

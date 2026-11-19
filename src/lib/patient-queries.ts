@@ -7,9 +7,14 @@ import { queryOptions, type QueryClient } from "@tanstack/react-query";
 
 import { VITALS_QUERY_CODES, type FhirObservation, type FhirResource } from "./clinical";
 import {
+  buildAllergiesUrl,
   buildConditionsUrl,
+  buildLabsUrl,
   buildLatestObservationUrl,
   buildMedicationsUrl,
+  buildRecentEncountersUrl,
+  buildSmokingStatusUrl,
+  buildVisitNoteUrl,
   buildVitalsUrl,
   getPatient,
   searchAll,
@@ -54,16 +59,60 @@ export function medicationsQuery(id: string, includeHistory = false) {
   });
 }
 
+/** Lab results, newest first (one page of 100). */
+export function labsQuery(id: string) {
+  return queryOptions({
+    queryKey: [...patientDetailKey(id), "labs"],
+    queryFn: () => searchBundleResources(buildLabsUrl(id)) as Promise<FhirResource[]>,
+  });
+}
+
+/** Active allergies. */
+export function allergiesQuery(id: string) {
+  return queryOptions({
+    queryKey: [...patientDetailKey(id), "allergies"],
+    queryFn: () => searchBundleResources(buildAllergiesUrl(id)) as Promise<FhirResource[]>,
+  });
+}
+
+/** The five most recent Encounters ("Recent visits"). */
+export function recentEncountersQuery(id: string) {
+  return queryOptions({
+    queryKey: [...patientDetailKey(id), "encounters"],
+    queryFn: () => searchBundleResources(buildRecentEncountersUrl(id)) as Promise<FhirResource[]>,
+  });
+}
+
+/** The latest smoking status Observation (for the R8 reminder and the header). */
+export function smokingStatusQuery(id: string) {
+  return queryOptions({
+    queryKey: [...patientDetailKey(id), "smoking"],
+    queryFn: () => searchBundleResources(buildSmokingStatusUrl(id)) as Promise<FhirResource[]>,
+  });
+}
+
+/** The outpatient note saved when a visit (Encounter) was finished. */
+export function visitNoteQuery(patientId: string, encounterId: string) {
+  return queryOptions({
+    queryKey: [...patientDetailKey(patientId), "note", encounterId],
+    queryFn: () => searchBundleResources(buildVisitNoteUrl(encounterId)) as Promise<FhirResource[]>,
+  });
+}
+
 /**
- * Warms the cache with the four queries the details page starts with (history views load
- * only when asked). Fresh cached queries are not refetched. prefetchQuery never throws; a
- * failed prefetch leaves the page to fetch again and show the error.
+ * Warms the cache with every query the details page starts with (history views and a finished
+ * visit's note load only when needed). Fresh cached queries are not refetched. prefetchQuery
+ * never throws; a failed prefetch leaves the page to fetch again and show the error.
  */
 export function prefetchPatientDetails(queryClient: QueryClient, id: string): void {
   void queryClient.prefetchQuery(patientQuery(id));
   void queryClient.prefetchQuery(vitalsQuery(id));
   void queryClient.prefetchQuery(conditionsQuery(id));
   void queryClient.prefetchQuery(medicationsQuery(id));
+  void queryClient.prefetchQuery(labsQuery(id));
+  void queryClient.prefetchQuery(allergiesQuery(id));
+  void queryClient.prefetchQuery(recentEncountersQuery(id));
+  void queryClient.prefetchQuery(smokingStatusQuery(id));
 }
 
 const HEIGHT_LOINC = "8302-2";

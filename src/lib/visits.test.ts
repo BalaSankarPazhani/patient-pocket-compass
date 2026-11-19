@@ -9,6 +9,7 @@ import {
   canMarkNoShow,
   nextToCall,
   nextToken,
+  patientVisitToday,
   queueStats,
   sortQueue,
   toVisits,
@@ -320,5 +321,39 @@ describe("the queue", () => {
     });
     expect(v?.patient?.name?.[0]?.given).toEqual(["Asha"]);
     expect(v?.patientId).toBe("p-a");
+  });
+});
+
+describe("the patient's visit today", () => {
+  const same = {
+    participant: [{ actor: { reference: "Patient/p1" }, status: "accepted" as const }],
+  };
+  const visits = toVisits({
+    appointments: [
+      appt("earlier", 1, { status: "fulfilled", ...same }),
+      appt("now", 2, { status: "arrived", ...same }),
+      appt("booked", 3, same),
+      appt("other", 4, { status: "arrived" }),
+    ],
+    encounters: [
+      enc("earlier", [
+        ["arrived", "09:00"],
+        ["in-progress", "09:10"],
+        ["finished", "09:20"],
+      ]),
+      enc("now", [
+        ["arrived", "10:00"],
+        ["triaged", "10:05"],
+      ]),
+      enc("other", [["arrived", "10:00"]]),
+    ],
+    patients: [],
+  });
+
+  it("picks the open visit over a finished one, and ignores visits without an Encounter", () => {
+    expect(patientVisitToday(visits, "p1")?.id).toBe("now");
+    expect(patientVisitToday(visits, "p1", "earlier")?.id).toBe("earlier");
+    expect(patientVisitToday(visits, "p1", "booked")?.id).toBe("now");
+    expect(patientVisitToday(visits, "nobody")).toBeNull();
   });
 });

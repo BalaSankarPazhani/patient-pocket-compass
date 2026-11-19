@@ -3,12 +3,15 @@ import { describe, expect, it } from "vitest";
 import type { FhirObservation } from "./clinical";
 import {
   bmiCategory,
+  buildVitalsCorrection,
   buildVitalsTransaction,
   celsiusToFahrenheit,
   checkVitals,
   computeBmi,
+  draftFromRecorded,
   emptyVitalsDraft,
   fahrenheitToCelsius,
+  recordedVitals,
   vitalsLine,
   type VitalsDraft,
 } from "./vitals-entry";
@@ -325,5 +328,118 @@ describe("the queue's vitals line", () => {
 
   it("is empty with no vitals", () => {
     expect(vitalsLine([], "F")).toEqual([]);
+  });
+});
+
+describe("correcting vitals", () => {
+  const encounter: FhirEncounter & { id: string } = {
+    resourceType: "Encounter",
+    id: "e1",
+    meta: { versionId: "5" },
+    status: "triaged",
+    subject: { reference: "Patient/p1" },
+  };
+  // What the front desk saved: BP 148/92, HR 72, 37 °C, height 154, weight 72.4, BMI 30.5.
+  let i = 0;
+  const saved = buildVitalsTransaction({
+    values: {
+      systolic: 148,
+      diastolic: 92,
+      heartRate: 72,
+      temperature: 37,
+      height: 154,
+      weight: 72.4,
+      bmi: 30.5,
+    },
+    patient: { reference: "Patient/p1" },
+    encounter: { ...encounter, status: "arrived" },
+    performer: { reference: "Practitioner/sheikh" },
+    now: new Date("2026-11-22T05:00:00Z"),
+    uuid: () => `s${++i}`,
+  })
+    .entry.filter((e) => e.resource.resourceType === "Observation")
+    .map((e, k) => ({ ...(e.resource as FhirObservation), id: `o${k}`, meta: { versionId: "1" } }));
+  const recorded = recordedVitals(saved);
+  let n = 0;
+  const correct = (fields: Partial<VitalsDraft>) => {
+    const check = checkVitals({ ...draftFromRecorded(recorded, "C"), ...fields });
+    expect(check.errors).toEqual({});
+    return buildVitalsCorrection({
+      values: check.values!,
+      recorded,
+      patient: { reference: "Patient/p1" },
+      encounter,
+      performer: { reference: "Practitioner/sheikh" },
+      now: new Date("2026-11-22T05:10:00Z"),
+      uuid: () => `u${++n}`,
+    });
+  };
+
+  it("prefills the form from what was recorded, temperature in the device's unit", () => {
+    expect(draftFromRecorded(recorded, "F")).toMatchObject({
+      systolic: "148",
+      diastolic: "92",
+      heartRate: "72",
+      temperature: "98.6",
+      height: "154",
+      weight: "72.4",
+      respiratoryRate: "",
+      tempUnit: "F",
+    });
+  });
+
+  it("changes nothing when nothing changed", () => {
+    expect(correct({})).toBeNull();
+  });
+
+  it("amends a changed value with If-Match and sends the Encounter unchanged with If-Match", () => {
+    const bundle = correct({ heartRate: "78" })!;
+    expect(
+      bundle.entry.map((e) => `${e.request.method} ${e.request.url} ${e.request.ifMatch}`),
+    ).toEqual(['PUT Observation/o1 W/"1"', 'PUT Encounter/e1 W/"5"']);
+    expect(bundle.entry[0]!.resource).toMatchObject({
+      status: "amended",
+      valueQuantity: { value: 78 },
+    });
+    expect(bundle.entry[1]!.resource).toEqual(encounter);
+  });
+
+  it("adds a newly typed vital and marks a cleared one entered-in-error", () => {
+    const bundle = correct({ respiratoryRate: "18", temperature: "" })!;
+    const summary = bundle.entry.map((e) => [e.request.method, e.request.url, e.resource.status]);
+    expect(summary).toEqual([
+      ["PUT", "Observation/o2", "entered-in-error"],
+      ["POST", "Observation", "final"],
+      ["PUT", "Encounter/e1", "triaged"],
+    ]);
+  });
+
+  it("amends BMI with the weight, citing the height and weight", () => {
+    const bundle = correct({ weight: "70" })!;
+    const bmi = bundle.entry.find((e) => e.request.url === "Observation/o5")!.resource;
+    expect(bmi).toMatchObject({
+      status: "amended",
+      valueQuantity: { value: 29.5 },
+      derivedFrom: [{ reference: "Observation/o3" }, { reference: "Observation/o4" }],
+    });
+    // A cleared weight takes BMI with it.
+    const cleared = correct({ weight: "" })!;
+    expect(
+      cleared.entry
+        .filter((e) => e.resource.status === "entered-in-error")
+        .map((e) => e.request.url),
+    ).toEqual(["Observation/o4", "Observation/o5"]);
+  });
+
+  it("amends blood pressure as one panel with fresh flags", () => {
+    const bundle = correct({ systolic: "128", diastolic: "78" })!;
+    expect(bundle.entry[0]!.request.url).toBe("Observation/o0");
+    expect(bundle.entry[0]!.resource).toMatchObject({
+      status: "amended",
+      component: [{ valueQuantity: { value: 128 } }, { valueQuantity: { value: 78 } }],
+    });
+    expect(
+      (bundle.entry[0]!.resource as FhirObservation).component?.some((c) => c.interpretation),
+    ).toBe(false);
   });
 });

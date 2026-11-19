@@ -2,6 +2,7 @@ import { useState } from "react";
 import {
   Activity,
   Ban,
+  PencilLine,
   DoorOpen,
   Loader2,
   LogIn,
@@ -38,8 +39,9 @@ type Actions = ReturnType<typeof useVisitActions>;
 
 /**
  * The buttons a row offers the current role. Front desk: Check in, Record vitals (which also
- * sends the patient to the doctor) or, for urgent cases, Send without vitals, and No-show /
- * Cancel for booked visits. Doctor: Call in (opens the patient) and Finish visit.
+ * sends the patient to the doctor) or, for urgent cases, Send without vitals, Edit vitals while
+ * the patient is ready for the doctor, and No-show / Cancel for booked visits. Doctor: Call in
+ * (opens the patient) and Finish visit.
  */
 export function VisitActions({
   visit,
@@ -54,6 +56,7 @@ export function VisitActions({
 }) {
   const openVisit = useOpenVisit();
   const [vitalsOpen, setVitalsOpen] = useState(false);
+  const [editOpen, setEditOpen] = useState(false);
   const [confirmSend, setConfirmSend] = useState(false);
   const pending = actions.pendingIds.has(visit.id);
   const who = visit.patient ? patientDisplayName(visit.patient) : "patient";
@@ -101,6 +104,26 @@ export function VisitActions({
         {/* Mounted while open even if the row moves on, so a failed save keeps its values. */}
         {(vitalsOpen || (visit.stage === "front-desk" && visit.encounter)) && (
           <RecordVitalsDialog visit={visit} open={vitalsOpen} onOpenChange={setVitalsOpen} />
+        )}
+        {/* Correcting vitals: only until the doctor calls the patient in. */}
+        {visit.stage === "ready" && visit.encounter && visit.observations.length > 0 && (
+          <Button
+            variant="outline"
+            className={big}
+            disabled={pending}
+            onClick={() => setEditOpen(true)}
+            aria-label={`Edit vitals for ${who}`}
+          >
+            {spinner ?? <PencilLine />} Edit vitals
+          </Button>
+        )}
+        {(editOpen || (visit.stage === "ready" && visit.encounter)) && (
+          <RecordVitalsDialog
+            visit={visit}
+            open={editOpen}
+            onOpenChange={setEditOpen}
+            mode="edit"
+          />
         )}
         <AlertDialog open={confirmSend} onOpenChange={setConfirmSend}>
           <AlertDialogContent>

@@ -358,6 +358,8 @@ export interface MedicationRow {
   id: string;
   name: string;
   status: string;
+  /** dosageInstruction[0].text, e.g. "1-0-1 after food"; null when not recorded. */
+  dosage: string | null;
 }
 
 const STATUS_ORDER = ["active", "on-hold", "draft", "unknown", "completed", "stopped", "cancelled", "entered-in-error"];
@@ -390,6 +392,8 @@ export function toMedicationRows(resources: FhirResource[]): MedicationRow[] {
         id: r.id ?? `medication-${i}`,
         name: name ?? "Unnamed medication",
         status: typeof r["status"] === "string" ? (r["status"] as string) : "unknown",
+        dosage:
+          (r["dosageInstruction"] as { text?: string }[] | undefined)?.[0]?.text?.trim() || null,
       };
     })
     .sort((a, b) => rank(a.status) - rank(b.status) || a.name.localeCompare(b.name));
@@ -419,4 +423,363 @@ export function formatFhirTime(value: string | null | undefined): string {
 export function formatUnit(unit: string): string {
   const map: Record<string, string> = { Cel: "°C", "[degF]": "°F", "mm[Hg]": "mmHg", "kg/m2": "kg/m²", "/min": "/min" };
   return map[unit] ?? unit;
+}
+/** Calendar months from `from` (a FHIR date or dateTime) to `today` (YYYY-MM-DD), whole months. */
+export function monthsBetween(from: string, today: string): number | null {
+  const a = /^(\d{4})-(\d{2})(?:-(\d{2}))?/.exec(from);
+  const b = /^(\d{4})-(\d{2})-(\d{2})/.exec(today);
+  if (!a || !b) return null;
+  let months = (Number(b[1]) - Number(a[1])) * 12 + (Number(b[2]) - Number(a[2]));
+  if (Number(b[3]) < Number(a[3] ?? 1)) months -= 1;
+  return months;
+}
+
+/** "14 months ago" / "3 years ago" when the date is more than six months before today, else null. */
+export function agoText(date: string, today: string): string | null {
+  const months = monthsBetween(date, today);
+  if (months === null || months <= 6) return null;
+  if (months < 24) return `${months} months ago`;
+  return `${Math.floor(months / 12)} years ago`;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Labs (spec 04 C)
+
+/**
+ * The tests a GP looks at first, in this order; each with the LOINC codes servers use for it
+ * (e.g. Synthea records creatinine as 38483-4, Indian labs usually as 2160-0).
+ */
+export const LAB_GROUPS = {
+  hba1c: { name: "HbA1c", codes: ["4548-4", "17856-6"] },
+  fastingGlucose: { name: "Fasting glucose", codes: ["1558-6"] },
+  creatinine: { name: "Creatinine", codes: ["2160-0", "38483-4"] },
+  egfr: { name: "eGFR", codes: ["33914-3", "62238-1", "98979-8", "48642-3", "48643-1", "77147-7"] },
+  haemoglobin: { name: "Haemoglobin", codes: ["718-7"] },
+  ferritin: { name: "Ferritin", codes: ["2276-4"] },
+  tsh: { name: "TSH", codes: ["3016-3", "11580-8"] },
+  ldl: { name: "LDL cholesterol", codes: ["18262-6", "13457-7", "2089-1"] },
+  alt: { name: "ALT", codes: ["1742-6", "1743-4"] },
+  vitaminD: { name: "Vitamin D (25-OH)", codes: ["1989-3", "62292-8"] },
+  platelets: { name: "Platelets", codes: ["777-3", "26515-7"] },
+} as const;
+export type LabGroup = keyof typeof LAB_GROUPS;
+const LAB_GROUP_ORDER = Object.keys(LAB_GROUPS) as LabGroup[];
+
+export function labGroupOf(code: string | null): LabGroup | null {
+  if (!code) return null;
+  return (
+    LAB_GROUP_ORDER.find((g) => (LAB_GROUPS[g].codes as readonly string[]).includes(code)) ?? null
+  );
+}
+
+export type LabFlag = "H" | "L" | "A";
+
+export interface LabValue {
+  id: string;
+  /** The date/time as recorded on the server. */
+  date: string;
+  time: number;
+  /** The number, for quantities; null for coded or text results. */
+  value: number | null;
+  /** The result as shown, e.g. "8.6" or "Negative". */
+  text: string;
+  unit: string;
+  flag: LabFlag | null;
+}
+
+export interface LabRow {
+  /** LOINC code, or the test name when the result has no code. */
+  key: string;
+  code: string | null;
+  group: LabGroup | null;
+  name: string;
+  /** Newest first. */
+  values: LabValue[];
+  latest: LabValue;
+}
+
+const HIGH_CODES = new Set(["H", "HH", "HU", ">"]);
+const LOW_CODES = new Set(["L", "LL", "LU", "<"]);
+const ABNORMAL_CODES = new Set(["A", "AA", "ABN", "POS", "DET", "R"]);
+
+function labFlag(obs: FhirResource, value: number | null): LabFlag | null {
+  const interpretation = obs["interpretation"] as FhirCodeableConcept[] | undefined;
+  for (const concept of interpretation ?? []) {
+    for (const c of concept.coding ?? []) {
+      const code = c.code?.toUpperCase() ?? "";
+      if (HIGH_CODES.has(code)) return "H";
+      if (LOW_CODES.has(code)) return "L";
+      if (ABNORMAL_CODES.has(code)) return "A";
+    }
+  }
+  const range = (
+    obs["referenceRange"] as { low?: FhirQuantity; high?: FhirQuantity }[] | undefined
+  )?.[0];
+  if (value !== null && range) {
+    const high = quantityValue(range.high);
+    const low = quantityValue(range.low);
+    if (high !== null && value > high) return "H";
+    if (low !== null && value < low) return "L";
+  }
+  return null;
+}
+
+/** A lab name without LOINC's bracketed property, e.g. "Glucose [Mass/volume] in Blood" → "Glucose in Blood". */
+function shortLabName(name: string): string {
+  return (
+    name
+      .replace(/\s*\[[^\]]*\]/g, "")
+      .replace(/\s+/g, " ")
+      .trim() || name
+  );
+}
+
+/** Formats a lab number without float noise, e.g. 8.600000001 → "8.6". */
+export function formatLabNumber(value: number): string {
+  return String(Math.round(value * 100) / 100);
+}
+
+/**
+ * Groups laboratory Observations into one row per test (LOINC code), newest value first. Rows are
+ * ordered HbA1c, fasting glucose, creatinine, eGFR, haemoglobin, ferritin, TSH, LDL, ALT,
+ * vitamin D, platelets, then everything else alphabetically.
+ */
+export function groupLabs(observations: FhirResource[]): LabRow[] {
+  const rows = new Map<string, Omit<LabRow, "latest">>();
+  for (const obs of observations) {
+    if (obs.resourceType !== "Observation") continue;
+    const status = obs["status"] as string | undefined;
+    if (status && EXCLUDED_STATUSES.has(status)) continue;
+    const date = observationDate(obs as FhirObservation);
+    const time = date ? Date.parse(date) : NaN;
+    if (!date || Number.isNaN(time)) continue;
+
+    const concept = obs["code"] as FhirCodeableConcept | undefined;
+    const code =
+      concept?.coding?.find((c) => c.system === "http://loinc.org" && c.code)?.code ??
+      concept?.coding?.find((c) => c.code)?.code ??
+      null;
+    const name = conceptName(concept);
+    const key = code ?? name;
+    if (!key) continue;
+
+    const q = obs["valueQuantity"] as FhirQuantity | undefined;
+    const value = quantityValue(q);
+    const text =
+      value !== null
+        ? formatLabNumber(value)
+        : (conceptName(obs["valueCodeableConcept"] as FhirCodeableConcept | undefined) ??
+          (typeof obs["valueString"] === "string" ? (obs["valueString"] as string) : null));
+    if (text === null) continue;
+
+    let row = rows.get(key);
+    if (!row) {
+      const group = labGroupOf(code);
+      row = {
+        key,
+        code,
+        group,
+        name: group ? LAB_GROUPS[group].name : shortLabName(name ?? key),
+        values: [],
+      };
+      rows.set(key, row);
+    }
+    row.values.push({
+      id: obs.id ?? `${key}-${row.values.length}`,
+      date,
+      time,
+      value,
+      text,
+      unit: q?.unit ?? q?.code ?? "",
+      flag: labFlag(obs, value),
+    });
+  }
+
+  const rank = (r: Omit<LabRow, "latest">) =>
+    r.group ? LAB_GROUP_ORDER.indexOf(r.group) : LAB_GROUP_ORDER.length;
+  return [...rows.values()]
+    .map((r) => {
+      const values = [...r.values].sort((a, b) => b.time - a.time);
+      return { ...r, values, latest: values[0]! };
+    })
+    .sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name));
+}
+
+/** The newest value of any test in the group (e.g. creatinine on either LOINC code). */
+export function latestLab(rows: LabRow[], group: LabGroup): (LabValue & { row: LabRow }) | null {
+  let best: (LabValue & { row: LabRow }) | null = null;
+  for (const row of rows) {
+    if (row.group !== group) continue;
+    if (!best || row.latest.time > best.time) best = { ...row.latest, row };
+  }
+  return best;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Today vs last visit (spec 04 B)
+
+export type TileKey = "bloodPressure" | SingleVitalKey;
+
+/** The eight tiles in the order the doctor reads them. */
+export const TILE_KEYS: TileKey[] = [
+  "bloodPressure",
+  "heartRate",
+  "temperature",
+  "respiratoryRate",
+  "oxygenSaturation",
+  "weight",
+  "bmi",
+  "height",
+];
+
+export interface TileReading {
+  date: string;
+  time: number;
+  /** One value, or systolic and diastolic for blood pressure. */
+  values: number[];
+  unit: string;
+}
+
+export interface VitalTile {
+  key: TileKey;
+  today: TileReading | null;
+  /** The latest reading before today. */
+  last: TileReading | null;
+}
+
+/**
+ * Each vital's latest reading taken today (clinic date, by `dayOf`) and the latest one before
+ * today. A blood-pressure reading needs both numbers.
+ */
+export function vitalTiles(
+  series: VitalSeries,
+  today: string,
+  dayOf: (time: number) => string,
+): VitalTile[] {
+  const pick = (readings: TileReading[]) => {
+    let todays: TileReading | null = null;
+    let last: TileReading | null = null;
+    for (const r of readings) {
+      if (dayOf(r.time) === today) {
+        if (!todays || r.time >= todays.time) todays = r;
+      } else if (dayOf(r.time) < today && (!last || r.time >= last.time)) {
+        last = r;
+      }
+    }
+    return { today: todays, last };
+  };
+  return TILE_KEYS.map((key) => {
+    const readings: TileReading[] =
+      key === "bloodPressure"
+        ? series.bloodPressure.flatMap((r) =>
+            r.systolic !== null && r.diastolic !== null
+              ? [{ date: r.date, time: r.time, values: [r.systolic, r.diastolic], unit: r.unit }]
+              : [],
+          )
+        : series.single[key].map((r) => ({
+            date: r.date,
+            time: r.time,
+            values: [r.value],
+            unit: r.unit,
+          }));
+    return { key, ...pick(readings) };
+  });
+}
+
+// ---------------------------------------------------------------------------------------------
+// Allergies, smoking status and recent visits (spec 04 A, D, G)
+
+export interface AllergyRow {
+  id: string;
+  name: string;
+  /** "high" criticality, shown beside the name. */
+  critical: boolean;
+  /** Reaction manifestations, e.g. "Hives". */
+  reactions: string[];
+}
+
+export function toAllergyRows(resources: FhirResource[]): AllergyRow[] {
+  return resources
+    .filter((r) => r.resourceType === "AllergyIntolerance")
+    .map((r, i) => {
+      const reactions =
+        (r["reaction"] as { manifestation?: FhirCodeableConcept[] }[] | undefined) ?? [];
+      return {
+        id: r.id ?? `allergy-${i}`,
+        name: conceptName(r["code"] as FhirCodeableConcept | undefined) ?? "Unnamed allergy",
+        critical: r["criticality"] === "high",
+        reactions: reactions
+          .flatMap((x) => x.manifestation ?? [])
+          .map((m) => conceptName(m))
+          .filter((m): m is string => Boolean(m)),
+      };
+    })
+    .sort((a, b) => Number(b.critical) - Number(a.critical) || a.name.localeCompare(b.name));
+}
+
+/** SNOMED CT codes for a current smoker (every day, some days, heavy/light, unknown amount). */
+const CURRENT_SMOKER_CODES = new Set([
+  "449868002",
+  "428041000124106",
+  "77176002",
+  "65568007",
+  "428071000124103",
+  "428061000124105",
+]);
+
+export interface SmokingStatus {
+  id: string;
+  text: string;
+  current: boolean;
+}
+
+/** The latest tobacco smoking status (LOINC 72166-2) Observation, read for "current smoker". */
+export function toSmokingStatus(resources: FhirResource[]): SmokingStatus | null {
+  const obs = resources.find((r) => r.resourceType === "Observation");
+  if (!obs) return null;
+  const value = obs["valueCodeableConcept"] as FhirCodeableConcept | undefined;
+  const text = conceptName(value);
+  if (!text) return null;
+  const coded = value?.coding?.some((c) => c.code && CURRENT_SMOKER_CODES.has(c.code)) ?? false;
+  const current =
+    coded || (/\bcurrent\b|^smoker\b/i.test(text) && !/\b(former|ex-|never|non)/i.test(text));
+  return { id: obs.id ?? "smoking", text: text.replace(/\s*\((finding)\)$/, ""), current };
+}
+
+export interface RecentVisitRow {
+  id: string;
+  date: string | null;
+  place: string;
+  /** True for a visit at our own clinic. */
+  ours: boolean;
+  type: string;
+  practitioner: string | null;
+}
+
+/** Recent Encounters for the "Recent visits" list, newest first. */
+export function toRecentVisitRows(resources: FhirResource[], clinicName: string): RecentVisitRow[] {
+  return resources
+    .filter((r) => r.resourceType === "Encounter")
+    .map((r, i) => {
+      const period = r["period"] as { start?: string } | undefined;
+      const provider = r["serviceProvider"] as FhirReference | undefined;
+      const place = provider?.display?.trim() || "Unknown facility";
+      const types = r["type"] as FhirCodeableConcept[] | undefined;
+      const cls = r["class"] as FhirCoding | undefined;
+      const type = (
+        conceptName(types?.[0]) ??
+        (cls?.code === "AMB" ? "Outpatient visit" : cls?.display) ??
+        "Visit"
+      ).replace(/\s*\((procedure|finding)\)$/, "");
+      const participants = r["participant"] as { individual?: FhirReference }[] | undefined;
+      return {
+        id: r.id ?? `encounter-${i}`,
+        date: period?.start ?? null,
+        place,
+        ours: place === clinicName,
+        type,
+        practitioner: participants?.find((p) => p.individual?.display)?.individual?.display ?? null,
+      };
+    })
+    .sort((a, b) => (b.date ?? "").localeCompare(a.date ?? ""));
 }

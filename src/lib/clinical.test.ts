@@ -2,7 +2,13 @@ import { describe, expect, it } from "vitest";
 
 import {
   VITALS_QUERY_CODES,
+  agoText,
   axisTicks,
+  groupLabs,
+  toAllergyRows,
+  toRecentVisitRows,
+  toSmokingStatus,
+  vitalTiles,
   vitalAxisDomain,
   vitalFlag,
   extractVitalSeries,
@@ -182,8 +188,8 @@ describe("medications", () => {
       { resourceType: "Medication", id: "x1", code: { text: "Sodium fluoride gel" } },
     ]);
     expect(rows).toEqual([
-      { id: "m2", name: "Simvastatin 20 MG Oral Tablet", status: "active" },
-      { id: "m1", name: "Sodium fluoride gel", status: "completed" },
+      { id: "m2", name: "Simvastatin 20 MG Oral Tablet", status: "active", dosage: null },
+      { id: "m1", name: "Sodium fluoride gel", status: "completed", dosage: null },
     ]);
   });
 
@@ -264,5 +270,206 @@ describe("axis ticks", () => {
     expect(axisTicks(40, 160)).toEqual([40, 60, 80, 100, 120, 140, 160]);
     expect(axisTicks(80, 100)).toEqual([80, 85, 90, 95, 100]);
     expect(axisTicks(156, 176)).toEqual([160, 165, 170, 175]);
+  });
+});
+
+describe("labs", () => {
+  const lab = (id: string, code: string, value: number, date: string, extra: object = {}) => ({
+    resourceType: "Observation",
+    id,
+    status: "final",
+    code: { coding: [{ system: "http://loinc.org", code }], text: `Test ${code}` },
+    effectiveDateTime: date,
+    valueQuantity: { value, unit: "u" },
+    ...extra,
+  });
+
+  it("groups by LOINC, newest first, in the GP's order then alphabetically", () => {
+    const rows = groupLabs([
+      lab("a", "777-3", 188, "2024-10-14"),
+      lab("b", "2093-3", 190, "2024-01-01", {
+        code: { text: "Cholesterol [Mass/volume] in Serum" },
+      }),
+      lab("c", "4548-4", 7.6, "2025-11-12"),
+      lab("d", "4548-4", 8.6, "2026-08-21"),
+      lab("e", "38483-4", 0.9, "2025-01-01"),
+      lab("f", "1742-6", 68, "2025-10-08"),
+    ]);
+    expect(rows.map((r) => r.name)).toEqual([
+      "HbA1c",
+      "Creatinine",
+      "ALT",
+      "Platelets",
+      "Cholesterol in Serum",
+    ]);
+    expect(rows[0]!.values.map((v) => v.value)).toEqual([8.6, 7.6]);
+    expect(rows[0]!.latest.date).toBe("2026-08-21");
+  });
+
+  it("flags from interpretation, else from the reference range; skips entered-in-error", () => {
+    const rows = groupLabs([
+      lab("a", "718-7", 9.2, "2025-09-15", {
+        interpretation: [{ coding: [{ code: "L" }] }],
+      }),
+      lab("b", "2276-4", 400, "2025-09-15", {
+        referenceRange: [{ low: { value: 15 }, high: { value: 150 } }],
+      }),
+      lab("c", "3016-3", 2.1, "2026-02-27", { status: "entered-in-error" }),
+    ]);
+    expect(rows.map((r) => [r.name, r.latest.flag])).toEqual([
+      ["Haemoglobin", "L"],
+      ["Ferritin", "H"],
+    ]);
+  });
+
+  it("keeps coded and text results", () => {
+    const rows = groupLabs([
+      {
+        resourceType: "Observation",
+        id: "k",
+        code: { coding: [{ code: "2514-8" }], text: "Ketones [Presence] in Urine" },
+        effectiveDateTime: "2024-01-01",
+        valueCodeableConcept: { text: "Negative" },
+      },
+    ]);
+    expect(rows[0]).toMatchObject({
+      name: "Ketones in Urine",
+      latest: { value: null, text: "Negative" },
+    });
+  });
+
+  it("says how long ago only past six months", () => {
+    expect(agoText("2025-09-20", "2026-11-22")).toBe("14 months ago");
+    expect(agoText("2026-05-23", "2026-11-22")).toBeNull();
+    expect(agoText("2023-02-18", "2026-11-22")).toBe("3 years ago");
+  });
+});
+
+describe("today vs last tiles", () => {
+  it("splits each vital into today's latest and the latest before today", () => {
+    const series = extractVitalSeries([
+      {
+        resourceType: "Observation",
+        code: loinc("8867-4"),
+        effectiveDateTime: "2026-08-21T10:00:00+05:30",
+        valueQuantity: qty(82, "/min"),
+      },
+      {
+        resourceType: "Observation",
+        code: loinc("8867-4"),
+        effectiveDateTime: "2026-11-22T10:00:00+05:30",
+        valueQuantity: qty(84, "/min"),
+      },
+      {
+        resourceType: "Observation",
+        code: loinc("85354-9"),
+        effectiveDateTime: "2026-05-08T10:00:00+05:30",
+        component: [
+          { code: loinc("8480-6"), valueQuantity: qty(136, "mm[Hg]") },
+          { code: loinc("8462-4"), valueQuantity: qty(84, "mm[Hg]") },
+        ],
+      },
+    ]);
+    const tiles = vitalTiles(series, "2026-11-22", (t) =>
+      new Date(t + 5.5 * 3600_000).toISOString().slice(0, 10),
+    );
+    expect(tiles.map((t) => t.key)).toEqual([
+      "bloodPressure",
+      "heartRate",
+      "temperature",
+      "respiratoryRate",
+      "oxygenSaturation",
+      "weight",
+      "bmi",
+      "height",
+    ]);
+    const hr = tiles.find((t) => t.key === "heartRate")!;
+    expect(hr.today?.values).toEqual([84]);
+    expect(hr.last?.values).toEqual([82]);
+    const bp = tiles.find((t) => t.key === "bloodPressure")!;
+    expect(bp.today).toBeNull();
+    expect(bp.last?.values).toEqual([136, 84]);
+  });
+});
+
+describe("allergies, smoking and recent visits", () => {
+  it("lists allergies, high criticality first", () => {
+    const rows = toAllergyRows([
+      { resourceType: "AllergyIntolerance", id: "a", code: { text: "Peanut" } },
+      {
+        resourceType: "AllergyIntolerance",
+        id: "b",
+        code: { text: "Penicillin" },
+        criticality: "high",
+        reaction: [{ manifestation: [{ text: "Hives" }] }],
+      },
+    ]);
+    expect(rows).toEqual([
+      { id: "b", name: "Penicillin", critical: true, reactions: ["Hives"] },
+      { id: "a", name: "Peanut", critical: false, reactions: [] },
+    ]);
+  });
+
+  it("reads current smokers from the SNOMED code or the text", () => {
+    const obs = (value: object) => [
+      { resourceType: "Observation", id: "s", valueCodeableConcept: value },
+    ];
+    expect(toSmokingStatus(obs({ text: "Current every day smoker" }))?.current).toBe(true);
+    expect(toSmokingStatus(obs({ text: "Former smoker" }))?.current).toBe(false);
+    expect(
+      toSmokingStatus(
+        obs({
+          coding: [{ code: "8517006", display: "Ex-smoker (finding)" }],
+          text: "Ex-smoker (finding)",
+        }),
+      ),
+    ).toEqual({ id: "s", text: "Ex-smoker", current: false });
+    expect(
+      toSmokingStatus(obs({ coding: [{ code: "449868002" }], text: "Smokes tobacco daily" }))
+        ?.current,
+    ).toBe(true);
+    expect(toSmokingStatus([])).toBeNull();
+  });
+
+  it("shapes recent visits and marks our clinic's", () => {
+    const rows = toRecentVisitRows(
+      [
+        {
+          resourceType: "Encounter",
+          id: "old",
+          period: { start: "2025-02-06T15:33:43+05:30" },
+          type: [{ text: "General examination of patient (procedure)" }],
+          serviceProvider: { display: "VA Boston Healthcare System" },
+          participant: [{ individual: { display: "Dr. Sal Lehner" } }],
+        },
+        {
+          resourceType: "Encounter",
+          id: "new",
+          class: { code: "AMB", display: "ambulatory" },
+          period: { start: "2026-08-21T10:00:00+05:30" },
+          serviceProvider: { display: "Swasthya Clinic" },
+          participant: [{ individual: { display: "Dr. Anu Darshini" } }],
+        },
+      ],
+      "Swasthya Clinic",
+    );
+    expect(rows).toEqual([
+      {
+        id: "new",
+        date: "2026-08-21T10:00:00+05:30",
+        place: "Swasthya Clinic",
+        ours: true,
+        type: "Outpatient visit",
+        practitioner: "Dr. Anu Darshini",
+      },
+      {
+        id: "old",
+        date: "2025-02-06T15:33:43+05:30",
+        place: "VA Boston Healthcare System",
+        ours: false,
+        type: "General examination of patient",
+        practitioner: "Dr. Sal Lehner",
+      },
+    ]);
   });
 });
