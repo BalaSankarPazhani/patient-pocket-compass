@@ -41,8 +41,10 @@ tenant is shared with production: everything they write is live.
 |---|---|---|
 | `node scripts/seed-clinic.mjs` | Creates Swasthya Clinic, OPD, Dr. Anu Darshini, Mr. Sheikh Rahman (+ roles) by conditional create | Yes (`exists` on re-run) |
 | `node scripts/seed-photos.mjs [--apply]` | Points `Patient.photo` at `/photos/<file>` per `public/photos/manifest.json`; dry run without `--apply` | Yes |
-| `node scripts/seed-demo-day.mjs [YYYY-MM-DD]` | Builds a realistic clinic morning (default today, IST) tagged `demo`; does nothing if the day already has appointments | Yes |
-| `node scripts/seed-demo-day.mjs [YYYY-MM-DD] --clear` | Deletes only that day's `demo`-tagged resources | — |
+| `node scripts/seed-demo-patients.mjs` | Creates / updates the ten clinic demo patients (`scripts/demo-patients.json`) with history, labs and past visits, tagged `demo-cast` | Yes (second run: all `unchanged`) |
+| `node scripts/seed-demo-patients.mjs --clear` | Deletes only `demo-cast`-tagged resources (clear demo days that use the cast first) | — |
+| `node scripts/seed-demo-day.mjs [YYYY-MM-DD]` | Builds a realistic clinic morning (default today, IST) from the demo cast, with today's vitals, tagged `demo`; does nothing if the day already has appointments | Yes |
+| `node scripts/seed-demo-day.mjs [YYYY-MM-DD] --clear` | Deletes only that day's `demo`-tagged resources (Observations, Encounters, Appointments) | — |
 
 Photos must be published to production **before** `seed-photos.mjs --apply` (their URLs point at the live site).
 
@@ -52,7 +54,8 @@ Photos must be published to production **before** `seed-photos.mjs --apply` (the
 - **T-1 (Dec 1):** record the demo video; README and docs final; clean the tenant (no `ZZTest`, no stale demo
   days); no publishing after this until after the demo.
 - **Dec 2 evening:** submit the form (hard deadline Dec 3, 10:29 IST).
-- **Demo day, morning:** `seed-demo-day.mjs --clear` for any stale day, then `seed-demo-day.mjs` for today; open the
+- **Demo day, morning:** check the cast is there (`seed-demo-patients.mjs` reports all `unchanged`);
+  `seed-demo-day.mjs --clear` for any stale day, then `seed-demo-day.mjs` for today; open the
   live app on two devices (Doctor and Front desk); check the queue and three patient pages.
 - **T-3h:** re-check the live URL, console and request counts; have the video ready as a fallback.
 
@@ -60,6 +63,7 @@ Photos must be published to production **before** `seed-photos.mjs --apply` (the
 
 - **Bad publish:** Lovable → version history → restore the previous version; then `git revert -m 1 <merge>` on `main`
   so GitHub matches.
-- **Bad data:** `--clear` the demo tags; re-run the seeds.
+- **Bad data:** `--clear` the demo tags (demo days before the cast); re-run the seeds. Cast patient ids change after
+  a `--clear` + re-seed.
 - **CT110 broken:** `pct rollback 110 clean-base` on the Proxmox host (deploy keys and `.env.local` are inside the
   snapshot only if they were created before it).
