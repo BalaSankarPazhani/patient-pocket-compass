@@ -28,6 +28,8 @@ interface PatientSearch {
   from?: "patients" | "appointments" | undefined;
   /** Appointment id of the visit the page was opened for (preferred for the visit header). */
   visit?: string | undefined;
+  /** Open the Finish visit panel at once (the queue row's Finish visit). */
+  finish?: boolean | undefined;
 }
 
 const BACK_LINKS = {
@@ -45,6 +47,7 @@ export const Route = createFileRoute("/patient/$id")({
     ...(typeof search["visit"] === "string" && /^[A-Za-z0-9\-.]{1,64}$/.test(search["visit"])
       ? { visit: search["visit"] }
       : {}),
+    ...(search["finish"] === true || search["finish"] === "true" ? { finish: true } : {}),
   }),
   head: () => ({
     meta: [
@@ -77,7 +80,7 @@ const LAYOUT =
 
 function PatientDetailsPage() {
   const { id } = Route.useParams();
-  const { view = "chart", from, visit: visitParam } = Route.useSearch();
+  const { view = "chart", from, visit: visitParam, finish: finishParam } = Route.useSearch();
   const back = BACK_LINKS[from ?? "queue"];
   const navigate = useNavigate({ from: Route.fullPath });
   const [role] = useRole();
@@ -94,7 +97,20 @@ function PatientDetailsPage() {
 
   const { visit, now } = useTodaysVisit(id, visitParam);
   const withDoctor = role === "doctor" && visit?.stage === "with-doctor";
-  const finishedEncounterId = visit?.stage === "done" ? visit.encounter?.id : undefined;
+  const finishedEncounterId =
+    visit?.stage === "done" || visit?.stage === "checkout" ? visit.encounter?.id : undefined;
+
+  // Opened from the queue row's "Finish visit": open the panel once the visit is known, then drop
+  // the flag so going back and forth doesn't reopen it.
+  useEffect(() => {
+    if (!finishParam || !visit) return;
+    if (withDoctor) setFinishing(true);
+    void navigate({
+      search: (prev) => ({ ...prev, finish: undefined }),
+      replace: true,
+      resetScroll: false,
+    });
+  }, [finishParam, visit, withDoctor, navigate]);
 
   const notFound =
     patientQuery.error instanceof FhirRequestError &&

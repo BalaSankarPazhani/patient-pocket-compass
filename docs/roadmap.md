@@ -14,7 +14,7 @@ Plan to the Medblocks FHIR challenge: demo-ready **Nov 25 (T-7)**, video **Dec 1
 | 2b | Demo cast (10 Pondicherry patients), Indian names, demo day | 0.5.0 | ✅ live Nov 19 |
 | **3** | **Vitals entry (one transaction), honest charts, clinic clock, sorted list** | 0.6.0 | 📝 spec ready |
 | 4 | Doctor's view: today vs last visit, labs panel (HbA1c, eGFR trends), compact problems/meds, finish-visit note, correct vitals | 0.7.0 | ⏳ planned Nov 21–22 |
-| 5 | Waiting-room token screen (TV) from the live queue | 0.8.0 | ⏳ planned Nov 23 |
+| 5 | Front-desk loop: no duplicates, checkout, follow-up, A5 Rx slip, payment setting (off by default), dictation | 0.8.0 | 📝 implemented, in review |
 | 6 | MedGemma "check during this visit" — optional, off by default, each suggestion linked to its source; video-first | 0.9.0 | ⏳ timebox Nov 24–27; slide if not working by Nov 27 |
 | H | Hardening: accessibility pass, performance audit on the live app, empty/error states, tenant clean, docs final | 1.0.0 | ⏳ Nov 28–30 |
 | V | Demo video (≈3 min, one clinic evening), README final, submission | — | ⏳ Dec 1–2 |
@@ -70,6 +70,7 @@ audit trail.
 
 ## Backlog (not scheduled)
 
-Tamil localisation (font ready); blood glucose at the desk; prescription printing (A5 Rx slip); lab ordering;
+Tamil localisation (font ready); blood glucose at the desk; household linking (`RelatedPerson`) and a master
+patient index for shared mobiles/emails; waiting-room token screen (TV); lab ordering;
 SMS/WhatsApp token updates; offline-tolerant front desk; separate dev tenant; SMART on FHIR login; `AuditEvent` /
 `Provenance` on writes; proxy allow-list.

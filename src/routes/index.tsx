@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { createFileRoute } from "@tanstack/react-router";
+import { Link, createFileRoute } from "@tanstack/react-router";
 import { ChevronDown, DoorOpen, Loader2, Plus, Sun } from "lucide-react";
 
 import { AppShell } from "@/components/app-shell";
@@ -17,7 +17,13 @@ import { useOpenVisit } from "@/hooks/use-open-visit";
 import { useRole } from "@/hooks/use-role";
 import { clinicDate, formatDuration } from "@/lib/clinic-time";
 import { patientDisplayName } from "@/lib/patient";
-import { dayVisitsQuery, useVisitActions } from "@/lib/visit-queries";
+import { formatRupees } from "@/lib/checkout";
+import {
+  collectedTodayQuery,
+  dayVisitsQuery,
+  useClinicSettings,
+  useVisitActions,
+} from "@/lib/visit-queries";
 import { nextToCall, queueStats, sortQueue, toVisits, waitingMinutes } from "@/lib/visits";
 
 export const Route = createFileRoute("/")({
@@ -52,11 +58,17 @@ function QueuePage() {
   const openVisit = useOpenVisit();
 
   const query = useQuery(dayVisitsQuery(today, queryClient, true));
+  // "Collected today": only when the clinic records amounts, only for the front desk.
+  const { settings } = useClinicSettings(role === "front-desk");
+  const showCollected = role === "front-desk" && settings.paymentMode === "amounts";
+  const collected = useQuery({ ...collectedTodayQuery(today), enabled: showCollected });
   const visits = useMemo(() => (query.data ? sortQueue(toVisits(query.data)) : []), [query.data]);
   const stats = query.data ? queueStats(visits, now) : null;
   const next = role === "doctor" ? nextToCall(visits) : null;
 
   const open = visits.filter((v) => v.stage !== "no-show" && v.stage !== "cancelled");
+  // Follow-ups the doctor asked for today that the desk hasn't booked yet.
+  const followUpsToBook = visits.filter((v) => v.followUp?.status === "proposed").length;
   const closed = visits.filter((v) => v.stage === "no-show" || v.stage === "cancelled");
 
   return (
@@ -101,7 +113,27 @@ function QueuePage() {
           )}
         </header>
 
-        <QueueTiles stats={stats} />
+        <QueueTiles
+          stats={stats}
+          extra={
+            <>
+              {role === "front-desk" && followUpsToBook > 0 && (
+                <Link to="/appointments" className="underline-offset-4 hover:underline">
+                  Follow-ups to book:{" "}
+                  <span className="font-medium text-foreground">{followUpsToBook}</span>
+                </Link>
+              )}
+              {showCollected && collected.data !== undefined && (
+                <span>
+                  Collected today{" "}
+                  <span className="font-medium text-foreground">
+                    {formatRupees(collected.data)}
+                  </span>
+                </span>
+              )}
+            </>
+          }
+        />
 
         <section className="overflow-hidden rounded-xl border border-border bg-card shadow-card">
           <div className="flex items-center justify-between gap-3 border-b border-border px-4 py-3 sm:px-6">

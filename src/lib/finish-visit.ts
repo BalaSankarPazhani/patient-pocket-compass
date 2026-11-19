@@ -3,17 +3,12 @@
  * one FHIR transaction that leaves the visit's record behind. Pure functions, tested beside this
  * file. No network here (see visit-queries.ts).
  */
-import { clinicDate, toClinicIso } from "./clinic-time";
+import { addDays, clinicDate, toClinicIso } from "./clinic-time";
 import { OUTPATIENT_NOTE_LOINC } from "./fhir-client";
-import {
-  transitionAppointment,
-  transitionEncounter,
-  type FhirAppointment,
-  type FhirEncounter,
-  type Reference,
-} from "./visits";
+import { transitionEncounter, type FhirEncounter, type Reference } from "./visits";
 
 const SNOMED = "http://snomed.info/sct";
+const APPOINTMENT_TYPE_SYSTEM = "http://terminology.hl7.org/CodeSystem/v2-0276";
 const LOINC = "http://loinc.org";
 const UCUM = "http://unitsofmeasure.org";
 
@@ -25,6 +20,11 @@ export interface DiagnosisOption {
   code: string;
   /** What the doctor sees and what is saved as Condition.code.text. */
   label: string;
+  /**
+   * SNOMED CT's preferred term, saved as coding.display, when it differs from the label
+   * (checked on tx.fhir.org, 2026-11-19).
+   */
+  display?: string;
   /** Other words a doctor might type, e.g. "URTI", "AGE", "DM". */
   aliases?: string[];
   /** Usually a working diagnosis in OPD (e.g. dengue before the NS1 result): starts "suspected". */
@@ -34,23 +34,46 @@ export interface DiagnosisOption {
 /** About thirty diagnoses a GP in a South Indian OPD writes most days. */
 export const COMMON_DIAGNOSES: DiagnosisOption[] = [
   { code: "386661006", label: "Fever", aliases: ["pyrexia"] },
-  { code: "34014006", label: "Viral fever", aliases: ["viral infection"] },
+  {
+    code: "34014006",
+    label: "Viral fever",
+    display: "Viral disease",
+    aliases: ["viral infection"],
+  },
   {
     code: "54150009",
     label: "Upper respiratory tract infection",
+    display: "Upper respiratory infection",
     aliases: ["URTI", "URI", "cold"],
   },
   { code: "195662009", label: "Acute viral pharyngitis", aliases: ["sore throat"] },
   { code: "10509002", label: "Acute bronchitis", aliases: ["chest infection"] },
-  { code: "25374005", label: "Acute gastroenteritis", aliases: ["AGE", "loose stools"] },
-  { code: "62315008", label: "Diarrhoea", aliases: ["diarrhea"] },
-  { code: "38362002", label: "Dengue fever", aliases: ["dengue"], suspected: true },
+  {
+    code: "25374005",
+    label: "Acute gastroenteritis",
+    display: "Gastroenteritis",
+    aliases: ["AGE", "loose stools"],
+  },
+  { code: "62315008", label: "Diarrhoea", display: "Diarrhea", aliases: ["diarrhea"] },
+  {
+    code: "38362002",
+    label: "Dengue fever",
+    display: "Dengue",
+    aliases: ["dengue"],
+    suspected: true,
+  },
   { code: "4834000", label: "Typhoid fever", aliases: ["enteric fever"], suspected: true },
   { code: "61462000", label: "Malaria", suspected: true },
-  { code: "68566005", label: "Urinary tract infection", aliases: ["UTI"] },
+  {
+    code: "68566005",
+    label: "Urinary tract infection",
+    display: "Urinary tract infectious disease",
+    aliases: ["UTI"],
+  },
   {
     code: "59621000",
     label: "Hypertension",
+    display: "Essential hypertension",
     aliases: ["HTN", "high BP", "essential hypertension"],
   },
   {
@@ -58,27 +81,73 @@ export const COMMON_DIAGNOSES: DiagnosisOption[] = [
     label: "Type 2 diabetes mellitus",
     aliases: ["T2DM", "DM", "diabetes", "sugar"],
   },
-  { code: "230572002", label: "Diabetic neuropathy", aliases: ["tingling", "neuropathy"] },
-  { code: "302866003", label: "Hypoglycaemia", aliases: ["hypoglycemia", "low sugar"] },
+  {
+    code: "230572002",
+    label: "Diabetic neuropathy",
+    display: "Neuropathy due to diabetes mellitus",
+    aliases: ["tingling", "neuropathy"],
+  },
+  {
+    code: "302866003",
+    label: "Hypoglycaemia",
+    display: "Hypoglycemia",
+    aliases: ["hypoglycemia", "low sugar"],
+  },
   { code: "40930008", label: "Hypothyroidism", aliases: ["thyroid"] },
-  { code: "55822004", label: "Hyperlipidaemia", aliases: ["hyperlipidemia", "cholesterol"] },
-  { code: "281239006", label: "Asthma exacerbation", aliases: ["wheeze", "asthma"] },
-  { code: "195951007", label: "COPD exacerbation", aliases: ["AECOPD", "COPD"] },
+  {
+    code: "55822004",
+    label: "Hyperlipidaemia",
+    display: "Hyperlipidemia",
+    aliases: ["hyperlipidemia", "cholesterol"],
+  },
+  {
+    code: "281239006",
+    label: "Asthma exacerbation",
+    display: "Acute asthma",
+    aliases: ["wheeze", "asthma"],
+  },
+  {
+    code: "195951007",
+    label: "COPD exacerbation",
+    display: "Acute exacerbation of chronic obstructive pulmonary disease",
+    aliases: ["AECOPD", "COPD"],
+  },
   { code: "61582004", label: "Allergic rhinitis", aliases: ["sneezing"] },
   { code: "279039007", label: "Low back pain", aliases: ["LBP", "backache"] },
   { code: "239873007", label: "Osteoarthritis of knee", aliases: ["OA knee", "knee pain"] },
-  { code: "87522002", label: "Iron deficiency anaemia", aliases: ["anemia", "IDA"] },
+  {
+    code: "87522002",
+    label: "Iron deficiency anaemia",
+    display: "Iron deficiency anemia",
+    aliases: ["anemia", "IDA"],
+  },
   { code: "34713006", label: "Vitamin D deficiency" },
   { code: "37796009", label: "Migraine" },
   { code: "25064002", label: "Headache" },
   { code: "404640003", label: "Dizziness", aliases: ["giddiness", "vertigo"] },
   { code: "4556007", label: "Gastritis", aliases: ["acidity", "dyspepsia"] },
-  { code: "235595009", label: "Gastro-oesophageal reflux disease", aliases: ["GERD", "GORD"] },
+  {
+    code: "235595009",
+    label: "Gastro-oesophageal reflux disease",
+    display: "Gastroesophageal reflux disease",
+    aliases: ["GERD", "GORD"],
+  },
   { code: "9826008", label: "Conjunctivitis", aliases: ["red eye", "madras eye"] },
-  { code: "128869009", label: "Scabies" },
-  { code: "47382004", label: "Fungal skin infection", aliases: ["tinea", "ringworm"] },
+  { code: "128869009", label: "Scabies", display: "Infestation by Sarcoptes scabiei var hominis" },
+  {
+    code: "47382004",
+    label: "Fungal skin infection",
+    display: "Dermatophytosis",
+    aliases: ["tinea", "ringworm"],
+  },
   { code: "197480006", label: "Anxiety disorder", aliases: ["anxiety"] },
 ];
+
+/** SNOMED's preferred term for a picked diagnosis (the label for one not on the list). */
+function snomedDisplay(d: DiagnosisEntry): string {
+  const option = COMMON_DIAGNOSES.find((o) => o.code === d.code);
+  return option?.display ?? option?.label ?? d.label;
+}
 
 const normalise = (s: string) =>
   s
@@ -130,6 +199,51 @@ export interface MedicineDraft {
   days: string;
 }
 
+// ---------------------------------------------------------------------------------------------
+// Follow-up (spec 05 B)
+
+export type FollowUpKey = "none" | "3d" | "1w" | "2w" | "1m" | "3m";
+
+export interface FollowUpOption {
+  key: FollowUpKey;
+  label: string;
+  /** Days from today to the middle of the requested window. */
+  days: number;
+  /** Days either side of the middle: ±1 for 3 days, ±2 otherwise. */
+  window: number;
+}
+
+/** The doctor's chips. A month counts as 30 days and three months as 90. */
+export const FOLLOW_UP_OPTIONS: FollowUpOption[] = [
+  { key: "3d", label: "3 days", days: 3, window: 1 },
+  { key: "1w", label: "1 week", days: 7, window: 2 },
+  { key: "2w", label: "2 weeks", days: 14, window: 2 },
+  { key: "1m", label: "1 month", days: 30, window: 2 },
+  { key: "3m", label: "3 months", days: 90, window: 2 },
+];
+
+export const FOLLOW_UP_FOR_MAX = 200;
+
+export interface FollowUp {
+  option: FollowUpOption;
+  /** What the follow-up is for, e.g. "BP review"; "" when not given. */
+  reason: string;
+}
+
+/** The requested window as clinic dates [start, end], inclusive. */
+export function followUpWindow(
+  option: FollowUpOption,
+  today: string,
+): { start: string; end: string } {
+  return {
+    start: addDays(today, option.days - option.window),
+    end: addDays(today, option.days + option.window),
+  };
+}
+
+/** "Follow-up in about 2 weeks": stored as the proposed Appointment's description. */
+export const followUpDescription = (option: FollowUpOption) => `Follow-up in about ${option.label}`;
+
 export interface FinishVisitDraft {
   complaint: string;
   findings: string;
@@ -138,6 +252,8 @@ export interface FinishVisitDraft {
   /** Names of already-active problems the doctor confirmed are still active. */
   stillActive: string[];
   medicines: MedicineDraft[];
+  followUp: FollowUpKey;
+  followUpFor: string;
 }
 
 export const emptyMedicine = (): MedicineDraft => ({ drug: "", dosage: "", days: "" });
@@ -160,11 +276,16 @@ export interface FinishVisitValues {
   diagnoses: DiagnosisEntry[];
   stillActive: string[];
   medicines: Medicine[];
+  /** Null when the doctor chose None. */
+  followUp?: FollowUp | null;
 }
 
 export interface FinishVisitCheck {
   values: FinishVisitValues | null;
-  /** Keys: "complaint" | "findings" | "plan" | `diagnosis-${i}` | `drug-${i}` | `dosage-${i}` | `days-${i}`. */
+  /**
+   * Keys: "complaint" | "findings" | "plan" | "followUpFor" | `diagnosis-${i}` | `drug-${i}` |
+   * `dosage-${i}` | `days-${i}`.
+   */
   errors: Record<string, string>;
 }
 
@@ -213,10 +334,21 @@ export function checkFinishVisit(draft: FinishVisitDraft): FinishVisitCheck {
     }
     medicines.push({ drug, dosage, days: n });
   });
+  const option = FOLLOW_UP_OPTIONS.find((o) => o.key === draft.followUp) ?? null;
+  const followUpFor = draft.followUpFor.trim();
+  if (option && followUpFor.length > FOLLOW_UP_FOR_MAX) {
+    errors["followUpFor"] = `Keep this under ${FOLLOW_UP_FOR_MAX} characters.`;
+  }
   return {
     values: Object.keys(errors).length
       ? null
-      : { ...notes, diagnoses, stillActive: draft.stillActive, medicines },
+      : {
+          ...notes,
+          diagnoses,
+          stillActive: draft.stillActive,
+          medicines,
+          followUp: option ? { option, reason: followUpFor } : null,
+        },
     errors,
   };
 }
@@ -269,9 +401,8 @@ export interface FinishVisitBundle {
 export interface FinishVisitInput {
   values: FinishVisitValues;
   patient: Reference;
-  /** Today's Encounter and Appointment as read from the server (their versions become ifMatch). */
+  /** Today's Encounter as read from the server (its version becomes ifMatch). */
   encounter: FhirEncounter & { id: string };
-  appointment: FhirAppointment & { id: string };
   doctor: Reference;
   now: Date;
   /** urn:uuid generator; injectable for tests. */
@@ -282,13 +413,54 @@ const ifMatch = (r: { meta?: { versionId?: string } }) =>
   r.meta?.versionId ? { ifMatch: `W/"${r.meta.versionId}"` } : {};
 
 /**
+ * The doctor's follow-up request: a `proposed` Appointment with the requested window, the reason,
+ * Patient and Dr. Anu as participants (needs-action) and the visit's Encounter as supporting
+ * information. No start time and no token: the front desk books it at checkout (a token is
+ * given on the day, at check-in).
+ */
+export function buildFollowUpAppointment(input: {
+  followUp: FollowUp;
+  patient: Reference;
+  doctor: Reference;
+  encounterId: string;
+  now: Date;
+}): Resource {
+  const { followUp, patient, doctor, encounterId, now } = input;
+  const window = followUpWindow(followUp.option, clinicDate(now));
+  return {
+    resourceType: "Appointment",
+    status: "proposed",
+    appointmentType: {
+      coding: [
+        {
+          system: APPOINTMENT_TYPE_SYSTEM,
+          code: "FOLLOWUP",
+          display: "A follow up visit from a previous appointment",
+        },
+      ],
+    },
+    reasonCode: [{ text: followUp.reason || "Follow-up" }],
+    description: followUpDescription(followUp.option),
+    requestedPeriod: [window],
+    created: toClinicIso(now),
+    supportingInformation: [{ reference: `Encounter/${encounterId}` }],
+    participant: [
+      { actor: patient, required: "required", status: "needs-action" },
+      { actor: doctor, required: "required", status: "needs-action" },
+    ],
+  };
+}
+
+/**
  * One atomic FHIR transaction for "Finish visit": the outpatient note (DocumentReference, LOINC
  * 34108-1) when anything was written, a Condition per diagnosis made today, a MedicationRequest
- * per medicine, and the Encounter (finished) and Appointment (fulfilled) with their versions as
- * ifMatch. If anything fails, or either changed meanwhile, the server saves nothing.
+ * per medicine, the follow-up request (a proposed Appointment) when one was set, and the
+ * Encounter (finished) with its version as ifMatch. The visit's Appointment stays `arrived`: it
+ * becomes `fulfilled` at checkout (spec 05 C). If anything fails, or the Encounter changed
+ * meanwhile, the server saves nothing.
  */
 export function buildFinishVisitTransaction(input: FinishVisitInput): FinishVisitBundle {
-  const { values, patient, encounter, appointment, doctor, now } = input;
+  const { values, patient, encounter, doctor, now } = input;
   const uuid = input.uuid ?? (() => crypto.randomUUID());
   const at = toClinicIso(now);
   const encounterRef = { reference: `Encounter/${encounter.id}` };
@@ -354,7 +526,7 @@ export function buildFinishVisitTransaction(input: FinishVisitInput): FinishVisi
         },
       ],
       code: d.code
-        ? { coding: [{ system: SNOMED, code: d.code, display: d.label }], text: d.label }
+        ? { coding: [{ system: SNOMED, code: d.code, display: snomedDisplay(d) }], text: d.label }
         : { text: d.label },
       subject: patient,
       encounter: encounterRef,
@@ -385,17 +557,22 @@ export function buildFinishVisitTransaction(input: FinishVisitInput): FinishVisi
     });
   }
 
+  if (values.followUp) {
+    post(
+      buildFollowUpAppointment({
+        followUp: values.followUp,
+        patient,
+        doctor,
+        encounterId: encounter.id,
+        now,
+      }),
+    );
+  }
+
   entries.push({
     fullUrl: `Encounter/${encounter.id}`,
     resource: transitionEncounter(encounter, "finished", now),
     request: { method: "PUT", url: `Encounter/${encounter.id}`, ...ifMatch(encounter) },
   });
-  if (appointment.status !== "fulfilled") {
-    entries.push({
-      fullUrl: `Appointment/${appointment.id}`,
-      resource: transitionAppointment(appointment, "fulfilled"),
-      request: { method: "PUT", url: `Appointment/${appointment.id}`, ...ifMatch(appointment) },
-    });
-  }
   return { resourceType: "Bundle", type: "transaction", entry: entries };
 }

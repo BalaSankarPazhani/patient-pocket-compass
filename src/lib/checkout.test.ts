@@ -1,0 +1,195 @@
+import { describe, expect, it } from "vitest";
+
+import {
+  INVOICE_ENCOUNTER_URL,
+  bookFollowUp,
+  buildCheckoutTransaction,
+  buildInvoice,
+  checkPayment,
+  collectedTotal,
+  followUpRequest,
+  followUpSlots,
+  formatRupees,
+  windowText,
+} from "./checkout";
+import type { FhirAppointment } from "./visits";
+
+const proposed: FhirAppointment & { id: string } = {
+  resourceType: "Appointment",
+  id: "fu1",
+  meta: { versionId: "1" },
+  status: "proposed",
+  appointmentType: { coding: [{ code: "FOLLOWUP" }] },
+  reasonCode: [{ text: "BP review" }],
+  description: "Follow-up in about 2 weeks",
+  requestedPeriod: [{ start: "2026-12-04", end: "2026-12-08" }],
+  supportingInformation: [{ reference: "Encounter/e1" }],
+  participant: [
+    { actor: { reference: "Patient/p1" }, required: "required", status: "needs-action" },
+    { actor: { reference: "Practitioner/anu" }, required: "required", status: "needs-action" },
+  ],
+};
+const clinic = {
+  location: { reference: "Location/opd", display: "Swasthya Clinic OPD" },
+  frontDesk: { reference: "Practitioner/sheikh", display: "Mr. Sheikh Rahman" },
+  organization: { reference: "Organization/clinic", display: "Swasthya Clinic" },
+};
+
+describe("the follow-up request", () => {
+  it("reads the window, reason and 'in about …' from the proposal", () => {
+    expect(followUpRequest(proposed)).toEqual({
+      start: "2026-12-04",
+      end: "2026-12-08",
+      reason: "BP review",
+      when: "in about 2 weeks",
+    });
+    expect(windowText(followUpRequest(proposed)!)).toBe("Fri 4 Dec – Tue 8 Dec");
+  });
+
+  it("offers the window's days that haven't passed, each with the clinic's slots", () => {
+    // 5 Dec 18:50 IST: the 4th is past, the 5th has 19:00–19:45 left.
+    const now = new Date("2026-12-05T13:20:00Z");
+    const days = followUpSlots(followUpRequest(proposed)!, now);
+    expect(days.map((d) => d.date)).toEqual([
+      "2026-12-05",
+      "2026-12-06",
+      "2026-12-07",
+      "2026-12-08",
+    ]);
+    expect(days[0]!.times).toEqual(["19:00", "19:15", "19:30", "19:45"]);
+    expect(days[1]!.times[0]).toBe("09:00");
+    expect(days[1]!.times).toContain("12:45");
+    expect(days[1]!.times).not.toContain("13:00");
+  });
+
+  it("books it: booked, start/end, participants accepted, the OPD added, no token", () => {
+    const booked = bookFollowUp(proposed, "2026-12-06", "10:15", clinic);
+    expect(booked).toMatchObject({
+      status: "booked",
+      start: "2026-12-06T10:15:00+05:30",
+      end: "2026-12-06T10:30:00+05:30",
+      minutesDuration: 15,
+    });
+    expect(booked.participant?.map((p) => [p.actor?.reference, p.status])).toEqual([
+      ["Patient/p1", "accepted"],
+      ["Practitioner/anu", "accepted"],
+      ["Location/opd", "accepted"],
+    ]);
+    expect(booked.identifier).toBeUndefined();
+    expect(booked.requestedPeriod).toEqual(proposed.requestedPeriod);
+  });
+});
+
+describe("payment", () => {
+  const draft = { paid: true, fee: "300", method: "upi" as const };
+
+  it("records nothing when off, or when not marked paid", () => {
+    expect(checkPayment("off", draft)).toEqual({ payment: null, error: null });
+    expect(checkPayment("amounts", { ...draft, paid: false })).toEqual({
+      payment: null,
+      error: null,
+    });
+  });
+
+  it("records only 'paid' in Mark as paid mode, and the amount and method in amounts mode", () => {
+    expect(checkPayment("paid-flag", draft).payment).toEqual({ amount: null, method: null });
+    expect(checkPayment("amounts", draft).payment).toEqual({ amount: 300, method: "upi" });
+    expect(checkPayment("amounts", { ...draft, fee: "" }).error).toMatch(/whole rupees/);
+    expect(checkPayment("amounts", { ...draft, fee: "12.5" }).error).toMatch(/whole rupees/);
+    expect(checkPayment("amounts", { ...draft, fee: "0" }).error).toMatch(/whole rupees/);
+  });
+
+  it("an amounts-mode Invoice: balanced, totalGross INR, method as a note, linked to the visit", () => {
+    const invoice = buildInvoice({
+      payment: { amount: 300, method: "upi" },
+      patient: { reference: "Patient/p1", display: "P. Shruthi" },
+      encounterId: "e1",
+      clinic,
+      now: new Date("2026-11-22T05:15:00Z"),
+    });
+    expect(invoice).toMatchObject({
+      resourceType: "Invoice",
+      status: "balanced",
+      subject: { reference: "Patient/p1" },
+      participant: [{ actor: { reference: "Practitioner/sheikh" } }],
+      issuer: { reference: "Organization/clinic" },
+      date: "2026-11-22T10:45:00+05:30",
+      totalGross: { value: 300, currency: "INR" },
+      note: [{ text: "Paid by UPI" }],
+      extension: [{ url: INVOICE_ENCOUNTER_URL, valueReference: { reference: "Encounter/e1" } }],
+    });
+    expect(invoice["lineItem"]).toEqual([
+      {
+        sequence: 1,
+        chargeItemCodeableConcept: { text: "Consultation" },
+        priceComponent: [{ type: "base", amount: { value: 300, currency: "INR" } }],
+      },
+    ]);
+  });
+
+  it("a Mark-as-paid Invoice has no amount at all", () => {
+    const invoice = buildInvoice({
+      payment: { amount: null, method: null },
+      patient: { reference: "Patient/p1" },
+      encounterId: "e1",
+      clinic,
+      now: new Date(),
+    });
+    expect(invoice["totalGross"]).toBeUndefined();
+    expect(JSON.stringify(invoice)).not.toContain("priceComponent");
+    expect(invoice["note"]).toEqual([{ text: "Paid" }]);
+  });
+
+  it("sums the day's collected amounts", () => {
+    expect(
+      collectedTotal([
+        { status: "balanced", totalGross: { value: 300, currency: "INR" } },
+        { status: "balanced", totalGross: { value: 250 } },
+        { status: "balanced" },
+        { status: "cancelled", totalGross: { value: 999, currency: "INR" } },
+      ]),
+    ).toBe(550);
+    expect(formatRupees(125000)).toBe("₹1,25,000");
+  });
+});
+
+describe("the checkout transaction", () => {
+  const visit: FhirAppointment & { id: string } = {
+    resourceType: "Appointment",
+    id: "a1",
+    meta: { versionId: "3" },
+    status: "arrived",
+  };
+
+  it("fulfils the visit's Appointment with If-Match; nothing else when nothing else was chosen", () => {
+    const bundle = buildCheckoutTransaction({ appointment: visit });
+    expect(bundle.type).toBe("transaction");
+    expect(bundle.entry).toHaveLength(1);
+    expect(bundle.entry[0]!.request).toEqual({
+      method: "PUT",
+      url: "Appointment/a1",
+      ifMatch: 'W/"3"',
+    });
+    expect(bundle.entry[0]!.resource["status"]).toBe("fulfilled");
+  });
+
+  it("adds the booked follow-up (If-Match on the proposal) and the Invoice", () => {
+    const booked = { ...bookFollowUp(proposed, "2026-12-06", "10:15", clinic), id: "fu1" };
+    const bundle = buildCheckoutTransaction({
+      appointment: visit,
+      followUp: booked,
+      invoice: { resourceType: "Invoice", status: "balanced" },
+      uuid: () => "u1",
+    });
+    expect(
+      bundle.entry.map((e) => `${e.request.method} ${e.request.url} ${e.request.ifMatch ?? ""}`),
+    ).toEqual(['PUT Appointment/a1 W/"3"', 'PUT Appointment/fu1 W/"1"', "POST Invoice "]);
+    expect(bundle.entry[2]!.fullUrl).toBe("urn:uuid:u1");
+  });
+
+  it("refuses to check out a visit that isn't arrived", () => {
+    expect(() =>
+      buildCheckoutTransaction({ appointment: { ...visit, status: "fulfilled" } }),
+    ).toThrow();
+  });
+});

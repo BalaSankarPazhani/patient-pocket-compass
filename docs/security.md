@@ -30,6 +30,10 @@ and what is knowingly not — so nobody mistakes the prototype for a production 
 - **Git hygiene.** No force-push, rebase or amend of pushed `main` (it would rewrite Lovable's history); all changes
   arrive through reviewed branches.
 - **XSS.** React escapes rendered values; no `dangerouslySetInnerHTML` on FHIR content.
+- **Data minimisation.** Payment recording is **off by default** (the clinic chooses "paid" only or amounts); the
+  day's total is shown to the front desk only, never on the doctor's view. In "possible existing patients" lists
+  the mobile is **masked** except its last four digits; the full number shows only on the patient's own page and
+  the printed slip. Demo emails use the reserved `example.com` domain and the demo cast has no mobile numbers.
 
 ## 3. Known gaps (accepted for the challenge)
 
@@ -42,6 +46,9 @@ and what is knowingly not — so nobody mistakes the prototype for a production 
 | No consent model | — | Synthetic data | `Consent` resources, purpose-of-use |
 | Clinical free text: visit notes, free-text diagnoses and medicines are stored as typed | Real patient details could be typed into a shared, unauthenticated tenant | Synthetic data only — never type real patients' details, in testing or in the demo | Authenticated, audited writes; a real tenant per clinic |
 | Patient photos are public files | Anyone can fetch them | AI-generated faces of non-existent people | Store as `Binary`/`DocumentReference` behind auth |
+| **Dictation audio** goes to the browser vendor's speech service (Chrome/Edge: Google/Microsoft) when the doctor taps the mic | Spoken clinical details leave the clinic, outside Phoenix's control | Demo data only — never dictate real patients; the button says so in its tooltip and is hidden where the browser has no speech recognition | On-device or self-hosted speech recognition under a data-processing agreement |
+| **Settings without authentication**: anyone with the URL can open `/settings` and change payment recording | A stranger could turn on payment recording or change the default fee | Same as "No authentication"; changes use `If-Match`, and Off is the default | Settings restricted to an admin role |
+| Duplicate check reveals that a name, mobile or email is registered (with age, sex, masked mobile, last visit) | Enumeration of patients by anyone using the form | Synthetic data; no authentication anyway | Behind login; rate-limited |
 
 ## 4. If something goes wrong
 

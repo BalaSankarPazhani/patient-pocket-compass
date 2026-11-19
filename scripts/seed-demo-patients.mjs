@@ -82,6 +82,8 @@ function patientResource(p, clinic) {
     birthDate: p.birthDate,
     address: [{ text: p.address, city: "Puducherry", state: "Puducherry", country: "IN" }],
     photo: [{ url: `${PHOTO_ORIGIN}/photos/${p.photo}`, contentType: "image/webp" }],
+    // Emails only on the reserved example.com domain; no mobiles (India has no fictional range).
+    ...(p.email ? { telecom: [{ system: "email", value: p.email }] } : {}),
     generalPractitioner: [clinic.doctor],
     managingOrganization: clinic.organization,
   };

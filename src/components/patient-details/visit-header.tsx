@@ -10,7 +10,16 @@ import { StageChip } from "@/components/visits/stage-chip";
 import { useRole } from "@/hooks/use-role";
 import { formatClinicTime, formatDuration, minutesBetween } from "@/lib/clinic-time";
 import { toAllergyRows, toSmokingStatus } from "@/lib/clinical";
-import { ageInYears, formatBirthDate, patientDisplayName, type FhirPatient } from "@/lib/patient";
+import {
+  formatBirthDate,
+  formatMobile,
+  isBirthDateEstimated,
+  patientAgeText,
+  patientDisplayName,
+  patientEmail,
+  patientMobile,
+  type FhirPatient,
+} from "@/lib/patient";
 import {
   allergiesQuery,
   patientQuery as patientQueryOptions,
@@ -23,7 +32,7 @@ import { cn } from "@/lib/utils";
 const SEX = { male: "Male", female: "Female", other: "Other", unknown: "Unknown" } as const;
 
 function ageSex(patient: FhirPatient): string {
-  const age = ageInYears(patient.birthDate);
+  const age = patientAgeText(patient);
   const sex = patient.gender ? SEX[patient.gender as keyof typeof SEX] : null;
   return [age !== null ? `${age} y` : null, sex].filter(Boolean).join(" · ");
 }
@@ -110,6 +119,9 @@ export function PatientHeader({ patientId, visit, now }: HeaderProps) {
   const actions = useVisitActions();
   const query = useQuery(patientQueryOptions(patientId));
   const patient = query.data;
+  // Start the allergies search with the rest of the page, not after the Patient arrives (the
+  // allergies line only mounts then); the line's own useQuery shares this request.
+  useQuery(allergiesQuery(patientId));
 
   if (query.error) {
     return (
@@ -141,7 +153,9 @@ export function PatientHeader({ patientId, visit, now }: HeaderProps) {
     role === "doctor" && visit && (visit.stage === "ready" || visit.stage === "front-desk");
   const pending = visit ? actions.pendingIds.has(visit.id) : false;
   const wait = visit ? waitText(visit, now) : null;
-  const age = ageInYears(patient.birthDate);
+  const age = patientAgeText(patient);
+  const mobile = patientMobile(patient);
+  const email = patientEmail(patient);
 
   return (
     <section
@@ -165,6 +179,11 @@ export function PatientHeader({ patientId, visit, now }: HeaderProps) {
           {visit && (
             <p className="mt-1 text-base text-muted-foreground">
               {ageSex(patient) || "Age and sex not recorded"}
+            </p>
+          )}
+          {visit && (mobile || email) && (
+            <p className="mt-0.5 break-words text-base text-muted-foreground">
+              {[mobile ? formatMobile(mobile) : null, email].filter(Boolean).join(" · ")}
             </p>
           )}
         </div>
@@ -214,10 +233,22 @@ export function PatientHeader({ patientId, visit, now }: HeaderProps) {
           <div>
             <dt className="eyebrow">Date of birth</dt>
             <dd className="mt-1 text-lg text-foreground">
-              {formatBirthDate(patient.birthDate)}
+              {formatBirthDate(patient.birthDate, isBirthDateEstimated(patient))}
               {age !== null && <span className="ml-2 text-sm text-muted-foreground">{age}y</span>}
             </dd>
           </div>
+          {mobile && (
+            <div>
+              <dt className="eyebrow">Mobile</dt>
+              <dd className="mt-1 text-lg text-foreground">{formatMobile(mobile)}</dd>
+            </div>
+          )}
+          {email && (
+            <div className="min-w-0">
+              <dt className="eyebrow">Email</dt>
+              <dd className="mt-1 break-words text-lg text-foreground">{email}</dd>
+            </div>
+          )}
         </dl>
       )}
 

@@ -1,6 +1,6 @@
 import type { FhirObservation } from "./clinical";
 import { isSubsetted, patientVersionId, type FhirPatient } from "./patient";
-import type { FhirAppointment, FhirEncounter } from "./visits";
+import { isFollowUp, type FhirAppointment, type FhirEncounter } from "./visits";
 
 /** Browser-side calls to the backend FHIR proxy. */
 const PROXY = "/api/fhir";
@@ -85,9 +85,14 @@ async function fhirRequest<T>(
 
 interface Bundle {
   resourceType: "Bundle";
+  type?: string;
   total?: number;
   link?: { relation?: string; url?: string }[];
-  entry?: { resource?: { resourceType?: string } }[];
+  entry?: {
+    resource?: { resourceType?: string };
+    search?: { mode?: string };
+    response?: { status?: string };
+  }[];
 }
 
 export interface PatientPage {
@@ -122,6 +127,37 @@ export async function searchPatients(opts: { name: string; pageUrl?: string | un
     nextUrl: next && next.startsWith(PROXY) ? next : null,
     total: typeof bundle.total === "number" ? bundle.total : null,
   };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Duplicate check while registering (spec 05 A)
+
+/** Fields a possible-match row shows. Results are SUBSETTED and never saved. */
+const MATCH_ELEMENTS = "name,gender,birthDate,photo,telecom";
+const MATCH_PAGE_SIZE = 20;
+
+/**
+ * One duplicate-check search: `given` (HAPI matches the start of a given name, case-insensitive),
+ * `phone` (+91… exactly) or `email` (exactly; Phoenix stores emails lower-cased).
+ */
+export function buildPatientMatchUrl(by: "given" | "phone" | "email", value: string): string {
+  const params = new URLSearchParams({
+    [by]: value,
+    _count: String(MATCH_PAGE_SIZE),
+    _elements: MATCH_ELEMENTS,
+  });
+  return `${PROXY}/Patient?${params.toString()}`;
+}
+
+/** The newest Encounters (50) of a few patients, for each one's "last visit" date. */
+export function buildLastVisitsUrl(patientIds: string[]): string {
+  const params = new URLSearchParams({
+    patient: patientIds.join(","),
+    _sort: "-date",
+    _count: "50",
+    _elements: "subject,period",
+  });
+  return `${PROXY}/Encounter?${params.toString()}`;
 }
 
 const writeHeaders = {
@@ -272,7 +308,8 @@ const DAY_PAGE_SIZE = 200;
 /**
  * One request for a clinic day: its Appointments, their Patients (subsetted), the Encounters
  * that point at them and (`:iterate`) the Observations recorded on those Encounters — the vitals
- * the queue shows. `start`/`end` are the day's bounds as instants.
+ * the queue shows — and the follow-up Appointments the doctor requested on them (checkout).
+ * `start`/`end` are the day's bounds as instants.
  */
 export function buildDayVisitsUrl(start: string, end: string): string {
   const params = new URLSearchParams();
@@ -281,6 +318,7 @@ export function buildDayVisitsUrl(start: string, end: string): string {
   params.append("_include", "Appointment:patient");
   params.append("_revinclude", "Encounter:appointment");
   params.append("_revinclude:iterate", "Observation:encounter");
+  params.append("_revinclude:iterate", "Appointment:supporting-info");
   params.append("_elements", DAY_PATIENT_ELEMENTS);
   params.append("_count", String(DAY_PAGE_SIZE));
   return `${PROXY}/Appointment?${params.toString()}`;
@@ -292,6 +330,8 @@ export interface DayVisitsResult {
   patients: FhirPatient[];
   /** Observations (vitals) recorded on the day's Encounters. */
   observations: FhirObservation[];
+  /** Follow-ups requested on the day's Encounters, found by the include (not on this day). */
+  followUps: FhirAppointment[];
   /** True when the day has more appointments than one page holds. */
   truncated: boolean;
 }
@@ -308,12 +348,18 @@ export async function getDayVisits(start: string, end: string): Promise<DayVisit
     encounters: [],
     patients: [],
     observations: [],
+    followUps: [],
     truncated: Boolean(bundle.link?.some((l) => l.relation === "next")),
   };
   for (const e of bundle.entry ?? []) {
     const r = e.resource;
-    if (r?.resourceType === "Appointment") result.appointments.push(r as FhirAppointment);
-    else if (r?.resourceType === "Encounter") result.encounters.push(r as FhirEncounter);
+    if (r?.resourceType === "Appointment") {
+      const appointment = r as FhirAppointment;
+      // Included (not matched by date): a follow-up requested today, proposed or booked later.
+      if (e.search?.mode === "include" && isFollowUp(appointment)) {
+        result.followUps.push(appointment);
+      } else result.appointments.push(appointment);
+    } else if (r?.resourceType === "Encounter") result.encounters.push(r as FhirEncounter);
     else if (r?.resourceType === "Patient") result.patients.push(r as FhirPatient);
     else if (r?.resourceType === "Observation") result.observations.push(r as FhirObservation);
   }
@@ -408,4 +454,90 @@ export async function postTransaction(bundle: {
     throw new FhirRequestError(200, "The FHIR server returned an unexpected response.");
   }
   return response;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Checkout, follow-ups, settings and the prescription slip (spec 05)
+
+/** The clinic's Organization (whole: its extensions hold the settings), found by identifier. */
+export function buildClinicOrganizationUrl(identifierSystem: string): string {
+  const params = new URLSearchParams({ identifier: `${identifierSystem}|swasthya-clinic` });
+  return `${PROXY}/Organization?${params.toString()}`;
+}
+
+/** Follow-ups the doctor asked for and the desk hasn't booked yet, with their Patients. */
+export function buildFollowUpsToBookUrl(): string {
+  const params = new URLSearchParams();
+  params.append("status", "proposed");
+  params.append("appointment-type", "FOLLOWUP");
+  params.append("_include", "Appointment:patient");
+  params.append("_elements", DAY_PATIENT_ELEMENTS);
+  params.append("_count", "100");
+  return `${PROXY}/Appointment?${params.toString()}`;
+}
+
+/** The day's balanced Invoices, amounts only ("Collected today"). */
+export function buildInvoicesUrl(start: string, end: string): string {
+  const params = new URLSearchParams();
+  params.append("date", `ge${start}`);
+  params.append("date", `lt${end}`);
+  params.append("status", "balanced");
+  params.append("_elements", "status,totalGross");
+  params.append("_count", "200");
+  return `${PROXY}/Invoice?${params.toString()}`;
+}
+
+export interface BatchRequestBundle {
+  resourceType: "Bundle";
+  type: "batch";
+  entry: { request: { method: "GET"; url: string } }[];
+}
+
+/**
+ * Everything about one finished visit in ONE request (a FHIR `batch` of searches): the Encounter
+ * with its Patient and Appointment, the visit note, today's diagnoses and medicines, the vitals
+ * taken at the desk, and the follow-up requested on it. Used by checkout and the Rx slip.
+ */
+export function buildVisitRecordBatch(encounterId: string): BatchRequestBundle {
+  const id = encodeURIComponent(encounterId);
+  const urls = [
+    `Encounter?_id=${id}&_include=Encounter:patient&_include=Encounter:appointment`,
+    `DocumentReference?encounter=${id}&type=${OUTPATIENT_NOTE_LOINC}`,
+    `Condition?encounter=${id}`,
+    `MedicationRequest?encounter=${id}`,
+    `Observation?encounter=${id}&category=vital-signs`,
+    `Appointment?supporting-info=Encounter/${id}`,
+  ];
+  return {
+    resourceType: "Bundle",
+    type: "batch",
+    entry: urls.map((url) => ({ request: { method: "GET", url } })),
+  };
+}
+
+/**
+ * Posts a FHIR batch to the server base and returns each entry's resources (each search's
+ * matches and includes), in request order. A failed entry throws.
+ */
+export async function postBatch(
+  bundle: BatchRequestBundle,
+): Promise<{ resourceType?: string; [key: string]: unknown }[][]> {
+  const response = await fhirFetch<Bundle>(PROXY, {
+    method: "POST",
+    headers: { "Content-Type": "application/fhir+json" },
+    body: JSON.stringify(bundle),
+  });
+  if (response.resourceType !== "Bundle") {
+    throw new FhirRequestError(200, "The FHIR server returned an unexpected response.");
+  }
+  return (response.entry ?? []).map((e) => {
+    const status = Number.parseInt(e.response?.status ?? "200", 10);
+    if (status >= 400) {
+      throw new FhirRequestError(status, statusMessage(status));
+    }
+    const inner = e.resource as Bundle | undefined;
+    return (inner?.entry ?? []).flatMap((x) =>
+      x.resource ? [x.resource as { resourceType?: string; [key: string]: unknown }] : [],
+    );
+  });
 }

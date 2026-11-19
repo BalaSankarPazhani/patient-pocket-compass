@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { AlertCircle, Loader2, Plus, Search, X } from "lucide-react";
 
@@ -39,6 +39,7 @@ function PatientsPage() {
   const term = useDebouncedValue(search.trim());
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
+  const navigate = useNavigate();
 
   const query = useInfiniteQuery({
     queryKey: ["patients", term],
@@ -154,7 +155,14 @@ function PatientsPage() {
         </section>
       </main>
 
-      <PatientFormDialog open={dialogOpen} onOpenChange={setDialogOpen} patientId={editingId} />
+      <PatientFormDialog
+        open={dialogOpen}
+        onOpenChange={setDialogOpen}
+        patientId={editingId}
+        onUseExisting={(p) =>
+          void navigate({ to: "/patient/$id", params: { id: p.id }, search: { from: "patients" } })
+        }
+      />
     </AppShell>
   );
 }

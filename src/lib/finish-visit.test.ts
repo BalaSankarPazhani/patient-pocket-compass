@@ -2,7 +2,9 @@ import { describe, expect, it } from "vitest";
 
 import {
   COMMON_DIAGNOSES,
+  FOLLOW_UP_OPTIONS,
   buildFinishVisitTransaction,
+  followUpWindow,
   checkFinishVisit,
   emptyMedicine,
   fromBase64,
@@ -11,7 +13,7 @@ import {
   visitNoteText,
   type FinishVisitDraft,
 } from "./finish-visit";
-import type { FhirAppointment, FhirEncounter } from "./visits";
+import type { FhirEncounter } from "./visits";
 
 const draft = (overrides: Partial<FinishVisitDraft> = {}): FinishVisitDraft => ({
   complaint: "Fever for 3 days",
@@ -20,6 +22,8 @@ const draft = (overrides: Partial<FinishVisitDraft> = {}): FinishVisitDraft => (
   diagnoses: [],
   stillActive: [],
   medicines: [emptyMedicine()],
+  followUp: "none",
+  followUpFor: "",
   ...overrides,
 });
 
@@ -116,12 +120,6 @@ describe("the finish-visit transaction", () => {
     subject: { reference: "Patient/p1" },
     period: { start: "2026-11-22T10:00:00+05:30" },
   };
-  const appointment: FhirAppointment & { id: string } = {
-    resourceType: "Appointment",
-    id: "apt1",
-    meta: { versionId: "2" },
-    status: "arrived",
-  };
   const now = new Date("2026-11-22T05:15:00Z"); // 10:45 IST
   let n = 0;
   const uuid = () => `u${++n}`;
@@ -143,13 +141,12 @@ describe("the finish-visit transaction", () => {
     values: values!,
     patient: { reference: "Patient/p1", display: "P. Shruthi" },
     encounter,
-    appointment,
     doctor: { reference: "Practitioner/anu", display: "Dr. Anu Darshini" },
     now,
     uuid,
   });
 
-  it("is one transaction: note, diagnoses, medicines, then Encounter and Appointment", () => {
+  it("is one transaction: note, diagnoses, medicines, then the Encounter", () => {
     expect(bundle.type).toBe("transaction");
     expect(bundle.entry.map((e) => `${e.request.method} ${e.request.url}`)).toEqual([
       "POST DocumentReference",
@@ -158,7 +155,6 @@ describe("the finish-visit transaction", () => {
       "POST MedicationRequest",
       "POST MedicationRequest",
       "PUT Encounter/enc1",
-      "PUT Appointment/apt1",
     ]);
   });
 
@@ -198,6 +194,8 @@ describe("the finish-visit transaction", () => {
       recorder: { reference: "Practitioner/anu" },
       onsetDateTime: "2026-11-22",
     });
+    // coding.display is SNOMED's preferred term ("Dengue"); the doctor's label stays the text.
+    expect((dengue!.code as { coding: { display: string }[] }).coding[0]!.display).toBe("Dengue");
     expect(ache!.code).toEqual({ text: "Body ache" });
     expect(ache!.verificationStatus.coding[0]!.code).toBe("confirmed");
   });
@@ -218,7 +216,7 @@ describe("the finish-visit transaction", () => {
     expect(ors!.dispenseRequest).toBeUndefined();
   });
 
-  it("finishes the Encounter and fulfils the Appointment, each with If-Match", () => {
+  it("finishes the Encounter with If-Match; the Appointment waits for checkout", () => {
     const enc = bundle.entry[5]!;
     expect(enc.request.ifMatch).toBe('W/"4"');
     expect(enc.resource).toMatchObject({
@@ -230,22 +228,112 @@ describe("the finish-visit transaction", () => {
       "in-progress",
       "finished",
     ]);
-    const apt = bundle.entry[6]!;
-    expect(apt.request.ifMatch).toBe('W/"2"');
-    expect(apt.resource["status"]).toBe("fulfilled");
+    expect(bundle.entry.some((e) => e.request.url.startsWith("Appointment/"))).toBe(false);
   });
 
-  it("writes no note when nothing was written, and skips an already fulfilled appointment", () => {
+  it("writes no note when nothing was written", () => {
     const empty = checkFinishVisit(draft({ complaint: "" })).values!;
     const b = buildFinishVisitTransaction({
       values: empty,
       patient: { reference: "Patient/p1" },
       encounter,
-      appointment: { ...appointment, status: "fulfilled" },
       doctor: { reference: "Practitioner/anu" },
       now,
       uuid,
     });
     expect(b.entry.map((e) => e.resource.resourceType)).toEqual(["Encounter"]);
+  });
+});
+
+describe("follow-up (spec 05 B)", () => {
+  const encounter: FhirEncounter & { id: string } = {
+    resourceType: "Encounter",
+    id: "enc9",
+    meta: { versionId: "3" },
+    status: "in-progress",
+    subject: { reference: "Patient/p1" },
+  };
+  const now = new Date("2026-11-22T05:15:00Z"); // 22 Nov, 10:45 IST
+  const build = (followUp: FinishVisitDraft["followUp"], followUpFor = "") =>
+    buildFinishVisitTransaction({
+      values: checkFinishVisit(draft({ followUp, followUpFor })).values!,
+      patient: { reference: "Patient/p1", display: "P. Shruthi" },
+      encounter,
+      doctor: { reference: "Practitioner/anu", display: "Dr. Anu Darshini" },
+      now,
+    });
+
+  it("offers None, 3 days, 1 week, 2 weeks, 1 month and 3 months", () => {
+    expect(FOLLOW_UP_OPTIONS.map((o) => o.label)).toEqual([
+      "3 days",
+      "1 week",
+      "2 weeks",
+      "1 month",
+      "3 months",
+    ]);
+  });
+
+  it("requests a window of ±2 days around the period, ±1 for 3 days", () => {
+    const opt = (key: string) => FOLLOW_UP_OPTIONS.find((o) => o.key === key)!;
+    expect(followUpWindow(opt("2w"), "2026-11-22")).toEqual({
+      start: "2026-12-04",
+      end: "2026-12-08",
+    });
+    expect(followUpWindow(opt("3d"), "2026-11-22")).toEqual({
+      start: "2026-11-24",
+      end: "2026-11-26",
+    });
+    expect(followUpWindow(opt("1m"), "2026-11-22")).toEqual({
+      start: "2026-12-20",
+      end: "2026-12-24",
+    });
+  });
+
+  it("None adds nothing", () => {
+    expect(
+      build("none").entry.some(
+        (e) => e.resource.resourceType === "Appointment" && e.request.method === "POST",
+      ),
+    ).toBe(false);
+  });
+
+  it("adds a proposed Appointment to the same transaction, without start or token", () => {
+    const bundle = build("2w", " BP review ");
+    const posted = bundle.entry.filter(
+      (e) => e.request.method === "POST" && e.resource.resourceType === "Appointment",
+    );
+    expect(posted).toHaveLength(1);
+    const a = posted[0]!.resource as Record<string, unknown>;
+    expect(a["status"]).toBe("proposed");
+    expect(a["requestedPeriod"]).toEqual([{ start: "2026-12-04", end: "2026-12-08" }]);
+    expect(a["reasonCode"]).toEqual([{ text: "BP review" }]);
+    expect(a["description"]).toBe("Follow-up in about 2 weeks");
+    expect(a["supportingInformation"]).toEqual([{ reference: "Encounter/enc9" }]);
+    expect(a["participant"]).toEqual([
+      {
+        actor: { reference: "Patient/p1", display: "P. Shruthi" },
+        required: "required",
+        status: "needs-action",
+      },
+      {
+        actor: { reference: "Practitioner/anu", display: "Dr. Anu Darshini" },
+        required: "required",
+        status: "needs-action",
+      },
+    ]);
+    expect(a["start"]).toBeUndefined();
+    expect(a["identifier"]).toBeUndefined();
+    expect(JSON.stringify(a["appointmentType"])).toContain("FOLLOWUP");
+  });
+
+  it("defaults the reason to 'Follow-up' and limits the 'for' text", () => {
+    const a = build("1w").entry.find(
+      (e) => e.request.method === "POST" && e.resource.resourceType === "Appointment",
+    )!.resource;
+    expect(a["reasonCode"]).toEqual([{ text: "Follow-up" }]);
+    const long = checkFinishVisit(draft({ followUp: "1w", followUpFor: "x".repeat(201) }));
+    expect(long.errors["followUpFor"]).toBeDefined();
+    // Ignored when the doctor chose None.
+    expect(checkFinishVisit(draft({ followUpFor: "x".repeat(201) })).values).not.toBeNull();
   });
 });

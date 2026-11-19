@@ -17,11 +17,13 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
+import { PossibleMatches } from "@/components/patients/possible-matches";
 import { createPatient, isVersionConflict, updatePatient } from "@/lib/fhir-client";
 import { patientQuery } from "@/lib/patient-queries";
 import {
   EARLIEST_BIRTH_DATE,
   GENDERS,
+  MAX_AGE,
   buildNameText,
   buildPatientResource,
   createPatientFormSchema,
@@ -36,7 +38,17 @@ import { cn } from "@/lib/utils";
 type FieldName = keyof PatientFormValues;
 type Draft = ReturnType<typeof patientToFormValues>;
 
-const EMPTY: Draft = { initials: "", given: "", family: "", gender: "", birthDate: "" };
+const EMPTY: Draft = {
+  initials: "",
+  given: "",
+  family: "",
+  gender: "",
+  birthMode: "exact",
+  birthDate: "",
+  age: "",
+  mobile: "",
+  email: "",
+};
 const GENDER_LABELS: Record<(typeof GENDERS)[number], string> = {
   male: "Male",
   female: "Female",
@@ -49,18 +61,32 @@ interface Props {
   onOpenChange: (open: boolean) => void;
   /** Id of the patient to edit; null opens the form for a new patient. */
   patientId: string | null;
+  /** New patient only: the user chose an existing patient from the possible matches. */
+  onUseExisting?: (patient: FhirPatient & { id: string }) => void;
 }
 
-export function PatientFormDialog({ open, onOpenChange, patientId }: Props) {
+export function PatientFormDialog({ open, onOpenChange, patientId, onUseExisting }: Props) {
   const close = () => onOpenChange(false);
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-lg">
+      <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-lg">
         {/* Content unmounts when the dialog closes, so each open starts fresh. */}
         {patientId ? (
           <EditPatient key={patientId} patientId={patientId} onDone={close} />
         ) : (
-          <PatientForm key="new" patient={null} onDone={close} />
+          <PatientForm
+            key="new"
+            patient={null}
+            onDone={close}
+            {...(onUseExisting
+              ? {
+                  onUseExisting: (p: FhirPatient & { id: string }) => {
+                    close();
+                    onUseExisting(p);
+                  },
+                }
+              : {})}
+          />
         )}
       </DialogContent>
     </Dialog>
@@ -127,6 +153,15 @@ function EditPatient({ patientId, onDone }: { patientId: string; onDone: () => v
   return <PatientForm key={reloads} patient={query.data} onDone={onDone} onReload={reload} />;
 }
 
+const isFullDate = (v: string) => /^\d{4}-\d{2}-\d{2}$/.test(v);
+
+/** "Stored as born about 1951" under the age box. */
+function ageHint(age: string): string {
+  const n = /^\d{1,3}$/.test(age.trim()) ? Number(age.trim()) : NaN;
+  if (!(n >= 0 && n <= MAX_AGE)) return "When the date of birth isn't known.";
+  return `Saved as born about ${Number(todayIso().slice(0, 4)) - n}.`;
+}
+
 function FieldSkeleton() {
   return (
     <div className="space-y-2">
@@ -141,6 +176,7 @@ export function PatientForm({
   onDone,
   onReload,
   onSaved,
+  onUseExisting,
 }: {
   patient: FhirPatient | null;
   onDone: () => void;
@@ -148,6 +184,8 @@ export function PatientForm({
   onReload?: () => Promise<void>;
   /** Called with the server's copy after a successful save, before onDone. */
   onSaved?: (saved: FhirPatient | null) => void;
+  /** New patient only: shows possible existing patients; called when one is chosen. */
+  onUseExisting?: (patient: FhirPatient & { id: string }) => void;
 }) {
   // The version this form edits. Later background refetches don't change it, so a save
   // always carries the version the user saw; a newer one on the server is a conflict.
@@ -196,7 +234,7 @@ export function PatientForm({
     event.preventDefault();
     // After a version conflict, only Reload (which restarts the form) can make Save usable again.
     if (conflict) return;
-    const result = createPatientFormSchema().safeParse(draft);
+    const result = createPatientFormSchema(todayIso(), patient?.birthDate).safeParse(draft);
     if (!result.success) {
       const next: Partial<Record<FieldName, string>> = {};
       for (const issue of result.error.issues) {
@@ -284,17 +322,120 @@ export function PatientForm({
         </RadioGroupPrimitive.Root>
       </Field>
 
-      <Field id="birthDate" label="Date of birth" error={errors.birthDate}>
-        <Input
-          id="birthDate"
-          type="date"
-          value={draft.birthDate}
-          min={EARLIEST_BIRTH_DATE}
-          max={todayIso()}
-          onChange={(e) => setField("birthDate", e.target.value)}
-          aria-invalid={Boolean(errors.birthDate)}
-        />
-      </Field>
+      <fieldset className="space-y-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <legend
+            className={cn(
+              "text-sm font-medium leading-none",
+              (errors.birthDate || errors.age) && "text-destructive",
+            )}
+          >
+            Date of birth
+          </legend>
+          <div role="radiogroup" aria-label="Date of birth known" className="inline-flex gap-1">
+            {(
+              [
+                ["exact", "Exact date"],
+                ["age", "Age only"],
+              ] as const
+            ).map(([mode, label]) => (
+              <button
+                key={mode}
+                type="button"
+                role="radio"
+                aria-checked={draft.birthMode === mode}
+                onClick={() => {
+                  setDraft((d) => ({ ...d, birthMode: mode }));
+                  setErrors(({ birthDate: _date, age: _age, ...rest }) => rest);
+                }}
+                className={cn(
+                  "min-h-10 rounded-full border px-3 text-sm font-medium transition-colors",
+                  "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                  draft.birthMode === mode
+                    ? "border-primary bg-primary text-primary-foreground"
+                    : "border-input bg-card text-foreground hover:bg-muted",
+                )}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>
+        {draft.birthMode === "exact" ? (
+          <>
+            <Input
+              id="birthDate"
+              type={isFullDate(draft.birthDate) || !draft.birthDate ? "date" : "text"}
+              value={draft.birthDate}
+              min={EARLIEST_BIRTH_DATE}
+              max={todayIso()}
+              onChange={(e) => setField("birthDate", e.target.value)}
+              aria-label="Date of birth"
+              aria-invalid={Boolean(errors.birthDate)}
+            />
+            {errors.birthDate && <p className="text-sm text-destructive">{errors.birthDate}</p>}
+          </>
+        ) : (
+          <>
+            <div className="flex items-center gap-2">
+              <Input
+                id="age"
+                value={draft.age}
+                inputMode="numeric"
+                maxLength={3}
+                placeholder="e.g. 75"
+                onChange={(e) => setField("age", e.target.value)}
+                aria-label="Age in years"
+                aria-invalid={Boolean(errors.age)}
+                aria-describedby="age-hint"
+                className="w-24"
+              />
+              <span className="text-base text-muted-foreground">years</span>
+            </div>
+            <p id="age-hint" className="text-sm text-muted-foreground">
+              {ageHint(draft.age)}
+            </p>
+            {errors.age && <p className="text-sm text-destructive">{errors.age}</p>}
+          </>
+        )}
+      </fieldset>
+
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field id="mobile" label="Mobile" hint="Optional" error={errors.mobile}>
+          <div className="flex">
+            <span className="inline-flex items-center rounded-l-md border border-r-0 border-input bg-muted px-3 text-base text-muted-foreground">
+              +91
+            </span>
+            <Input
+              id="mobile"
+              type="tel"
+              inputMode="tel"
+              autoComplete="off"
+              value={draft.mobile}
+              onChange={(e) => setField("mobile", e.target.value)}
+              placeholder="10 digits"
+              maxLength={16}
+              aria-invalid={Boolean(errors.mobile)}
+              className="rounded-l-none"
+            />
+          </div>
+        </Field>
+        <Field id="email" label="Email" hint="Optional" error={errors.email}>
+          <Input
+            id="email"
+            type="email"
+            inputMode="email"
+            autoComplete="off"
+            value={draft.email}
+            onChange={(e) => setField("email", e.target.value)}
+            placeholder="name@example.com"
+            maxLength={254}
+            aria-invalid={Boolean(errors.email)}
+          />
+        </Field>
+      </div>
+
+      {!isEdit && onUseExisting && <PossibleMatches draft={draft} onUse={onUseExisting} />}
 
       {conflict && (
         <Alert variant="destructive">

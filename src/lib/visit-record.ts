@@ -1,0 +1,195 @@
+/**
+ * One finished visit as checkout and the prescription slip show it (spec 05 C, D), shaped from
+ * the visit-record batch (fhir-client.ts buildVisitRecordBatch). Pure functions, tested beside
+ * this file.
+ */
+import type { FhirObservation } from "./clinical";
+import { vitalsLine } from "./vitals-entry";
+import { fromBase64 } from "./finish-visit";
+import type { FhirPatient } from "./patient";
+import { isFollowUp, tokenNumber, type FhirAppointment, type FhirEncounter } from "./visits";
+
+type AnyResource = { resourceType?: string; [key: string]: unknown };
+
+export interface NoteSections {
+  complaint: string;
+  findings: string;
+  plan: string;
+  /** "Reviewed, still active: …" problems. */
+  stillActive: string[];
+}
+
+const SECTION_TITLES: Record<string, keyof Omit<NoteSections, "stillActive">> = {
+  Complaint: "complaint",
+  Findings: "findings",
+  "Plan / advice": "plan",
+};
+
+/** Splits the outpatient note text written at Finish visit back into its sections. */
+export function noteSections(text: string): NoteSections {
+  const out: NoteSections = { complaint: "", findings: "", plan: "", stillActive: [] };
+  for (const block of text.split(/\n{2,}/)) {
+    const reviewed = block.match(/^Reviewed, still active: (.*)$/s);
+    if (reviewed) {
+      out.stillActive = reviewed[1]!
+        .split(";")
+        .map((s) => s.trim())
+        .filter(Boolean);
+      continue;
+    }
+    const m = block.match(/^([^:\n]+):\n([\s\S]*)$/);
+    const key = m ? SECTION_TITLES[m[1]!] : undefined;
+    if (key) out[key] = m![2]!.trim();
+  }
+  return out;
+}
+
+export interface RecordDiagnosis {
+  id: string;
+  label: string;
+  suspected: boolean;
+}
+
+export interface RecordMedicine {
+  id: string;
+  drug: string;
+  dosage: string;
+  days: number | null;
+}
+
+export interface VisitRecord {
+  encounter: FhirEncounter & { id: string };
+  patient: FhirPatient | null;
+  /** The visit's own Appointment (token, reason). */
+  appointment: FhirAppointment | null;
+  token: number | null;
+  /** The note's text, or null when none was written. */
+  noteText: string | null;
+  note: NoteSections | null;
+  diagnoses: RecordDiagnosis[];
+  medicines: RecordMedicine[];
+  /** Vital-sign Observations recorded on the visit. */
+  vitals: FhirObservation[];
+  /** The doctor's follow-up: proposed, or booked (with start). */
+  followUp: FhirAppointment | null;
+}
+
+function docText(doc: AnyResource | undefined): string | null {
+  const content = doc?.["content"] as
+    { attachment?: { data?: string; contentType?: string } }[] | undefined;
+  const attachment = content?.find((c) => c.attachment?.data)?.attachment;
+  if (!attachment?.data || !attachment.contentType?.startsWith("text/plain")) return null;
+  try {
+    return fromBase64(attachment.data);
+  } catch {
+    return null;
+  }
+}
+
+const isLive = (r: AnyResource) => r["status"] !== "entered-in-error";
+
+/**
+ * The batch's six result lists, in request order: [Encounter + Patient + Appointment, notes,
+ * Conditions, MedicationRequests, vital-sign Observations, Appointments pointing at the visit].
+ * Null when the Encounter isn't there.
+ */
+export function toVisitRecord(results: AnyResource[][]): VisitRecord | null {
+  const [visit = [], notes = [], conditions = [], meds = [], vitals = [], linked = []] = results;
+  const encounter = visit.find((r) => r.resourceType === "Encounter") as
+    (FhirEncounter & { id: string }) | undefined;
+  if (!encounter?.id) return null;
+  const patient = (visit.find((r) => r.resourceType === "Patient") as FhirPatient) ?? null;
+  const appointment =
+    (visit.find((r) => r.resourceType === "Appointment") as FhirAppointment) ?? null;
+  const doc = notes.find((r) => r.resourceType === "DocumentReference" && isLive(r));
+  const noteText = docText(doc);
+
+  const diagnoses = conditions
+    .filter((r) => r.resourceType === "Condition" && isLive(r))
+    .map((c) => {
+      const code = c["code"] as { text?: string; coding?: { display?: string }[] } | undefined;
+      const ver = c["verificationStatus"] as { coding?: { code?: string }[] } | undefined;
+      return {
+        id: String(c["id"] ?? ""),
+        label: code?.text ?? code?.coding?.[0]?.display ?? "Diagnosis",
+        suspected: ver?.coding?.some((x) => x.code === "provisional") ?? false,
+      };
+    });
+
+  const medicines = meds
+    .filter((r) => r.resourceType === "MedicationRequest" && isLive(r))
+    .sort((a, b) => String(a["authoredOn"] ?? "").localeCompare(String(b["authoredOn"] ?? "")))
+    .map((m) => {
+      const med = m["medicationCodeableConcept"] as { text?: string } | undefined;
+      const dosage = m["dosageInstruction"] as { text?: string }[] | undefined;
+      const supply = (
+        m["dispenseRequest"] as { expectedSupplyDuration?: { value?: number } } | undefined
+      )?.expectedSupplyDuration?.value;
+      return {
+        id: String(m["id"] ?? ""),
+        drug: med?.text ?? "Medicine",
+        dosage: dosage?.[0]?.text ?? "",
+        days: typeof supply === "number" ? supply : null,
+      };
+    });
+
+  const followUp =
+    (linked as FhirAppointment[]).find(
+      (a) =>
+        a.resourceType === "Appointment" &&
+        isFollowUp(a) &&
+        a.status !== "cancelled" &&
+        a.status !== "entered-in-error",
+    ) ?? null;
+
+  return {
+    encounter,
+    patient,
+    appointment,
+    token: appointment ? tokenNumber(appointment) : null,
+    noteText,
+    note: noteText ? noteSections(noteText) : null,
+    diagnoses,
+    medicines,
+    vitals: vitals.filter(
+      (r) => r.resourceType === "Observation" && isLive(r),
+    ) as FhirObservation[],
+    followUp,
+  };
+}
+
+/** "1-0-1 after food · 5 days". */
+export function medicineLine(m: Pick<RecordMedicine, "dosage" | "days">): string {
+  return [m.dosage || null, m.days !== null ? `${m.days} day${m.days === 1 ? "" : "s"}` : null]
+    .filter(Boolean)
+    .join(" · ");
+}
+
+const WEIGHT_LOINC = "29463-7";
+
+/**
+ * The slip's "Today" line: BP, pulse, temperature in °F, SpO₂ and weight, the latest of each,
+ * e.g. "BP 148/92 mmHg · Pulse 88 /min · Temp 99.1 °F · SpO₂ 97 % · Weight 61.5 kg".
+ */
+export function slipVitals(observations: FhirObservation[]): string[] {
+  const labels: Record<string, (text: string) => string> = {
+    BP: (t) => `BP ${t} mmHg`,
+    HR: (t) => `Pulse ${t} /min`,
+    "": (t) => `Temp ${t}`,
+    "SpO₂": (t) => `SpO₂ ${t}`,
+  };
+  const out = vitalsLine(observations, "F").flatMap((item) => {
+    const label = labels[item.label];
+    return label ? [label(item.text)] : [];
+  });
+  const weight = observations
+    .filter(
+      (o) =>
+        o.status !== "entered-in-error" &&
+        o.code?.coding?.some((c) => c.code === WEIGHT_LOINC) &&
+        typeof o.valueQuantity?.value === "number",
+    )
+    .sort((a, b) => (b.effectiveDateTime ?? "").localeCompare(a.effectiveDateTime ?? ""))[0];
+  if (weight) out.push(`Weight ${weight.valueQuantity!.value} kg`);
+  return out;
+}

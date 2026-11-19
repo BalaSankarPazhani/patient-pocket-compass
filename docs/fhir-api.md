@@ -14,6 +14,22 @@ challenge server.
 | `https://phoenix-clinic.lovable.app/mrn` | Patient.identifier (clinic demo patients) | `SWC-0101` … `SWC-0110` |
 | `https://phoenix-clinic.lovable.app/tag` | meta.tag | `demo` (demo-day visits and today's vitals), `demo-cast` (clinic demo patients and all their records) |
 
+### Extensions (base `https://phoenix-clinic.lovable.app/StructureDefinition/`)
+
+| Extension | On | Value |
+|---|---|---|
+| `birthdate-estimated` | `Patient._birthDate` (the birthDate element) | `valueBoolean: true` when only the age was known ("Age only"); `birthDate` is then the year, e.g. `"1951"` |
+| `payment-recording` | the clinic `Organization` | `valueCode`: `off` (default; also when absent) · `paid-flag` · `amounts` |
+| `default-fee` | the clinic `Organization` | `valueMoney` `{value, currency: INR}`; prefilled at checkout in amounts mode |
+| `invoice-encounter` | `Invoice` | `valueReference` → the visit's Encounter (R4 Invoice has no encounter element) |
+
+### Patient contact details
+
+`telecom`: the mobile as `{system: phone, use: mobile, value: "+91XXXXXXXXXX"}` (10 digits starting 6–9), the
+email as `{system: email, value}` stored **lower-cased** (HAPI's `email` search is case-sensitive). Other contact
+points (e.g. Synthea's home phones) are kept untouched on edit. Phoenix never treats a shared mobile or email as the
+same person.
+
 ## 2. Reads
 
 | Screen / use | Request | Notes |
@@ -23,7 +39,7 @@ challenge server.
 | Vitals | `GET Observation?subject=Patient/{id}&code=<LOINC list>&_count=200` | 85354-9 (BP panel; components 8480-6 / 8462-4) also 55284-4, 8867-4, 8310-5, 9279-1, 59408-5 / 2708-6, 8302-2, 29463-7, 39156-5 |
 | Active conditions | `GET Condition?patient={id}&clinical-status=active&_count=200` | History view drops `clinical-status` |
 | Active medications | `GET MedicationRequest?patient={id}&status=active&_include=MedicationRequest:medication&_count=200` | History view drops `status` |
-| Queue / day view | `GET Appointment?date=ge<dayStart>&date=lt<nextDayStart>&_include=Appointment:patient&_revinclude=Encounter:appointment&_revinclude:iterate=Observation:encounter&_elements=Patient.name,Patient.gender,Patient.birthDate,Patient.photo&_count=200` | One request per refresh (15 s). `:iterate` adds the Observations recorded on the day's Encounters (the queue's vitals line). `_elements` must be type-qualified, or Appointments and Observations come back trimmed |
+| Queue / day view | `GET Appointment?date=ge<dayStart>&date=lt<nextDayStart>&_include=Appointment:patient&_revinclude=Encounter:appointment&_revinclude:iterate=Observation:encounter&_revinclude:iterate=Appointment:supporting-info&_elements=Patient.name,Patient.gender,Patient.birthDate,Patient.photo&_count=200` | One request per refresh (15 s). `:iterate` adds the Observations recorded on the day's Encounters (the queue's vitals line) and the follow-up Appointments requested on them (entries with `search.mode = include`; checkout and "Follow-ups to book"). `_elements` must be type-qualified, or Appointments and Observations come back trimmed; `_birthDate` (the estimate flag) comes with `birthDate` |
 | Clinic lookup | `GET PractitionerRole?identifier=<system>|anu-darshini-doctor,<system>|sheikh-rahman-frontdesk&_include=PractitionerRole:practitioner&_include=PractitionerRole:location&_include=PractitionerRole:organization` | One request, cached for the session; never created by the app. Practitioners are told apart by their own identifier (`anu-darshini`, `sheikh-rahman`) |
 | Latest height (vitals form) | `GET Observation?subject=Patient/{id}&code=8302-2&_sort=-date&_count=1` | Prefills height when the vitals form opens; used only when in `cm` |
 | Labs | `GET Observation?patient={id}&category=laboratory&_sort=-date&_count=100` | One page (the newest 100 results). Grouped by LOINC in `clinical.ts`; HbA1c 4548-4, fasting glucose 1558-6, creatinine 2160-0 / 38483-4 (Synthea), eGFR 33914-3 / 62238-1 / 98979-8, Hb 718-7, ferritin 2276-4, TSH 3016-3, LDL 18262-6 / 13457-7, ALT 1742-6, vitamin D 1989-3, platelets 777-3 first |
@@ -31,6 +47,12 @@ challenge server.
 | Smoking status | `GET Observation?patient={id}&code=72166-2&_sort=-date&_count=1` | Current smoker from SNOMED (449868002 …) or text; reminder R8 |
 | Recent visits | `GET Encounter?patient={id}&_sort=-date&_count=5` | Any facility; `serviceProvider.display` "Swasthya Clinic" shown bold |
 | Today's note | `GET DocumentReference?encounter={encounterId}&type=34108-1` | Only for a finished visit today; after Finish visit the saved note is put in the cache, so no request |
+| Duplicate check (new patient) | `GET Patient?given=<first 4 letters>&_count=20&_elements=name,gender,birthDate,photo,telecom`, `GET Patient?phone=+91…`, `GET Patient?email=…` | In parallel, 300 ms after typing stops: the given-name prefix once 3 letters are typed (HAPI's `given` is a case-insensitive prefix match); phone/email only once complete and valid. Each search is cached for 30 s per term. Filtered (sex; birth year ±1, ±2 when either side is an estimate) and ranked in `patient-match.ts` |
+| Last visit of the matches | `GET Encounter?patient=<id>,<id>…&_sort=-date&_count=50&_elements=subject,period` | One request for the (up to five) matches; the first Encounter per patient is the latest |
+| Visit record (checkout panel, prescription slip) | `POST /` — one `batch` Bundle of six GETs: `Encounter?_id={id}&_include=Encounter:patient&_include=Encounter:appointment`, `DocumentReference?encounter={id}&type=34108-1`, `Condition?encounter={id}`, `MedicationRequest?encounter={id}`, `Observation?encounter={id}&category=vital-signs`, `Appointment?supporting-info=Encounter/{id}` | One request for a one-shot view (the slip opens in its own tab, cold) |
+| Follow-ups to book (Appointments page) | `GET Appointment?status=proposed&appointment-type=FOLLOWUP&_include=Appointment:patient&_elements=…&_count=100` | The "To book" list |
+| Clinic settings | `GET Organization?identifier=https://phoenix-clinic.lovable.app/id|swasthya-clinic` | Whole resource (its extensions are the settings); cached 5 min; front desk only on the queue |
+| Collected today | `GET Invoice?date=ge<dayStart>&date=lt<nextDayStart>&status=balanced&_elements=status,totalGross&_count=200` | Only in "Record amounts" mode, front desk only; a checkout adds its amount locally (no refetch) |
 
 The patient page starts with eight GETs in parallel (Patient, vitals, conditions, medications, labs, allergies,
 smoking status, recent visits) plus today's queue query (shared with the queue, usually cached) to find the visit.
@@ -41,16 +63,18 @@ adopted (decisions.md D-021). The "Check during this visit" reminders make no re
 
 | Action | Requests | Resource changes |
 |---|---|---|
-| Create patient | `POST Patient` | `name[0]`: `use` official, `given`, `family` (only if entered), `text` = initials + given + family |
-| Edit patient | `PUT Patient/{id}` + `If-Match` | Merged onto the fresh server copy; unshown fields kept. `name[0]` is kept exactly when the name fields are unchanged; otherwise rebuilt as above |
+| Create patient | `POST Patient` | `name[0]`: `use` official, `given`, `family` (only if entered), `text` = initials + given + family; `telecom` mobile/email when given; `birthDate` exact, or the year + `_birthDate` estimate flag ("Age only") |
+| Edit patient | `PUT Patient/{id}` + `If-Match` | Merged onto the fresh server copy; unshown fields kept. `name[0]` is kept exactly when the name fields are unchanged; otherwise rebuilt as above. An estimated birth year is kept while the age is unchanged; an exact date never becomes an estimate unless the user switches to Age only |
 | Book (later) | `POST Appointment` | `status: booked`, `appointmentType` ROUTINE, `reasonCode[0].text`, participants (Patient, Dr. Anu, OPD), token identifier |
 | Book walk-in | `POST Appointment` + `POST Encounter` | Appointment `arrived` (WALKIN); Encounter `arrived`, `period.start` = now |
-| Check in | `PUT Appointment` + `POST Encounter` | Appointment `arrived`; Encounter `arrived` |
+| Check in | `PUT Appointment` + `POST Encounter` | Appointment `arrived`; Encounter `arrived`. A follow-up booked without a token gets the day's next token (`identifier`) in the same PUT |
 | Record vitals | `POST /` (server base) — one `transaction` Bundle | See "Vitals transaction" below; the Encounter goes `arrived` → `triaged` |
 | Send without vitals | `PUT Encounter` | `arrived` → `triaged` (urgent cases; asks for confirmation) |
 | Call in | `PUT Encounter` | → `in-progress` |
-| Finish visit (patient page) | `POST /` — one `transaction` Bundle | See "Finish-visit transaction" below |
-| Finish visit (queue row, no notes) | `PUT Encounter` + `PUT Appointment` | Encounter `finished`, `period.end`; Appointment `fulfilled` |
+| Finish visit (patient page; the queue row's button opens it) | `POST /` — one `transaction` Bundle | See "Finish-visit transaction" below. The Appointment stays `arrived` (Checkout) |
+| Complete checkout | `POST /` — one `transaction` Bundle | See "Checkout transaction" below |
+| Book a follow-up ("To book" list) | `PUT Appointment/{id}` + `If-Match` | `proposed` → `booked`, `start`/`end` (15 min), participants `accepted`, the OPD added; no token |
+| Save settings | `PUT Organization/{id}` + `If-Match` (the version the page loaded) | `payment-recording`, `default-fee` extensions; other extensions kept |
 | Edit vitals (front desk, Ready for doctor) | `POST /` — one `transaction` Bundle | See "Vitals correction" below |
 | No-show / Cancel | `PUT Appointment` (+ `PUT Encounter` if one exists) | `noshow` / `cancelled`; Encounter `cancelled` |
 
@@ -82,11 +106,23 @@ A stale `ifMatch` makes HAPI answer **409** for the whole Bundle and nothing is 
 | The note (when any text) | `POST DocumentReference` | `status: current`; `type` LOINC **34108-1** Outpatient Note; `subject`; `context.encounter`; `author` Dr. Anu; `date` now; `content[0].attachment` `text/plain`, base64 UTF-8 of Complaint / Findings / Plan / advice, plus "Reviewed, still active: …" for problems the doctor confirmed |
 | One per diagnosis today | `POST Condition` | `category` **encounter-diagnosis**; `clinicalStatus` active; `verificationStatus` confirmed, or **provisional** when marked suspected; SNOMED `code` from the local list (or text only when typed free); `encounter`; `recorder` Dr. Anu; `onsetDateTime` today; `recordedDate` now |
 | One per medicine | `POST MedicationRequest` | `status` active, `intent` order, `medicationCodeableConcept.text`, `encounter`, `authoredOn`, `requester` Dr. Anu, `dosageInstruction[0].text` (1-0-1 style), `dispenseRequest.expectedSupplyDuration` `{value, unit: days, code: d}` when days are given |
+| The follow-up (when set) | `POST Appointment` | `status: proposed`; `appointmentType` v2-0276 **FOLLOWUP**; `requestedPeriod` [today + period − 2 d, today + period + 2 d] as clinic dates (3 days: ± 1 d; 1 month = 30 d, 3 months = 90 d); `reasonCode[0].text` the "for" text or "Follow-up"; `description` "Follow-up in about 2 weeks"; participants Patient and Dr. Anu `needs-action`; `supportingInformation` → the Encounter; no `start`, no token |
 | The visit | `PUT Encounter/{id}` + `ifMatch` | `in-progress` → `finished`, `period.end`, `statusHistory` appended |
-| The appointment | `PUT Appointment/{id}` + `ifMatch` | `arrived` → `fulfilled` (skipped if already fulfilled) |
 
-All or nothing: a stale `ifMatch` on either answers **409** and nothing is saved (verified on the tenant); the panel
-stays open with everything typed. Already-active problems are never re-created.
+All or nothing: a stale `ifMatch` answers **409** and nothing is saved (verified on the tenant); the panel stays
+open with everything typed. Already-active problems are never re-created. Diagnoses from the list carry SNOMED
+CT's preferred term as `coding.display` (e.g. "Dengue") and the doctor's label as `code.text`; all 33 codes were
+checked with `CodeSystem/$lookup` on tx.fhir.org (2026-11-19).
+
+### Checkout transaction
+
+| Entry | Request | Content |
+|---|---|---|
+| The visit's appointment | `PUT Appointment/{id}` + `ifMatch` | `arrived` → `fulfilled` |
+| The follow-up (when a slot was chosen) | `PUT Appointment/{id}` + `ifMatch` | `proposed` → `booked` as in "Book a follow-up" |
+| The payment (when recorded) | `POST Invoice` | `status: balanced`; `subject` Patient; `participant` Mr. Sheikh Rahman (role "Front desk"); `issuer` the clinic; `date` now; `invoice-encounter` extension → the Encounter; `lineItem[0].chargeItemCodeableConcept.text` "Consultation"; in **amounts** mode only, `totalGross` `{value, INR}` (and the line's `priceComponent`) and the method as `note` ("Paid by UPI"); in **paid-flag** mode `note` "Paid" and no amount. Nothing in **off** mode |
+
+A change on another device (stale `ifMatch`) saves nothing; the panel keeps the choices.
 
 ### Vitals correction
 
@@ -104,20 +140,33 @@ Nothing changed → no request.
 
 ## 4. Status model
 
+| Stage (UI label) | Encounter | Appointment |
+|---|---|---|
+| Booked | — | `booked` |
+| Waiting for vitals | `arrived` | `arrived` |
+| Ready for doctor | `triaged` | `arrived` |
+| With doctor | `in-progress` | `arrived` |
+| Checkout | `finished` | `arrived` |
+| Done | `finished` | `fulfilled` |
+| No-show / Cancelled | `cancelled` if any | `noshow` / `cancelled` |
+
 ```mermaid
 stateDiagram-v2
   [*] --> booked: Book (later)
-  booked --> arrived: Check in
-  [*] --> arrived: Book walk-in
-  arrived --> triaged: Record vitals (or Send without vitals)
-  arrived --> in_progress: Call in
-  triaged --> in_progress: Call in
-  in_progress --> finished: Finish visit
+  [*] --> proposed: Doctor sets a follow-up
+  proposed --> booked: Desk books it (checkout or To book)
+  booked --> waiting_for_vitals: Check in
+  [*] --> waiting_for_vitals: Book walk-in
+  waiting_for_vitals --> ready: Record vitals (or Send without vitals)
+  waiting_for_vitals --> with_doctor: Call in
+  ready --> with_doctor: Call in
+  with_doctor --> checkout: Finish visit (Encounter finished)
+  checkout --> done: Complete checkout (Appointment fulfilled)
   booked --> noshow: No-show
   booked --> cancelled: Cancel
 ```
-(Appointment holds booked / arrived / fulfilled / noshow / cancelled; the Encounter holds arrived / triaged /
-in-progress / finished / cancelled.)
+Tiles: **Done** (fulfilled, with "N at checkout" beneath) · **Waiting for vitals** · **With doctor** · **Total
+waiting** (waiting for vitals + ready).
 
 Names display as `name[0].text` when present, else given + family. Initials are never stored in `prefix` (that is
 for titles); the form reads them back from the part of `name.text` before the given and family names.

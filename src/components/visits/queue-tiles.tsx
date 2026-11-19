@@ -2,15 +2,26 @@ import { formatDuration } from "@/lib/clinic-time";
 import type { QueueStats } from "@/lib/visits";
 import { cn } from "@/lib/utils";
 
-const TILES: { key: keyof QueueStats; label: string; accent: string }[] = [
+type TileKey = "done" | "frontDesk" | "withDoctor" | "waiting";
+
+const TILES: { key: TileKey; label: string; accent: string }[] = [
   { key: "done", label: "Done", accent: "bg-[#8fc48a]" },
-  { key: "frontDesk", label: "With front desk", accent: "bg-accent" },
+  { key: "frontDesk", label: "Waiting for vitals", accent: "bg-accent" },
   { key: "withDoctor", label: "With doctor", accent: "bg-primary" },
   { key: "waiting", label: "Total waiting", accent: "bg-signal" },
 ];
 
-/** The four count tiles (2×2 on phones) and the quieter wait line beneath them. */
-export function QueueTiles({ stats }: { stats: QueueStats | null }) {
+/**
+ * The four count tiles (2×2 on phones) and the quieter wait line beneath them. `extra` adds
+ * quiet front-desk items to that line (follow-ups to book, collected today).
+ */
+export function QueueTiles({
+  stats,
+  extra,
+}: {
+  stats: QueueStats | null;
+  extra?: React.ReactNode;
+}) {
   return (
     <section aria-label="Today at a glance">
       <dl className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
@@ -27,6 +38,9 @@ export function QueueTiles({ stats }: { stats: QueueStats | null }) {
             <dd className="mt-1 font-display text-5xl leading-none text-foreground sm:text-6xl">
               {stats ? stats[t.key] : "–"}
             </dd>
+            {t.key === "done" && stats && stats.checkout > 0 && (
+              <dd className="mt-1.5 text-sm text-muted-foreground">{stats.checkout} at checkout</dd>
+            )}
           </div>
         ))}
       </dl>
@@ -43,6 +57,7 @@ export function QueueTiles({ stats }: { stats: QueueStats | null }) {
             {stats ? formatDuration(stats.longestWait) : "—"}
           </span>
         </span>
+        {extra}
       </p>
     </section>
   );
