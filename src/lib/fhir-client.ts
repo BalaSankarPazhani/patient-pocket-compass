@@ -124,10 +124,28 @@ export function createPatient(resource: FhirPatient): Promise<FhirPatient | null
   );
 }
 
-export function updatePatient(id: string, resource: FhirPatient): Promise<FhirPatient | null> {
+/**
+ * True when a save failed because the server holds a newer version than the one edited.
+ * HAPI answers a stale If-Match with 409 Conflict; the FHIR spec suggests 412.
+ */
+export function isVersionConflict(error: unknown): boolean {
+  return error instanceof FhirRequestError && (error.status === 409 || error.status === 412);
+}
+
+/**
+ * Saves a patient. `versionId` is the meta.versionId of the copy that was edited; it is sent
+ * as If-Match so the server refuses the save if someone changed the patient in the meantime.
+ */
+export function updatePatient(
+  id: string,
+  resource: FhirPatient,
+  versionId: string | undefined,
+): Promise<FhirPatient | null> {
+  const headers: Record<string, string> = { ...writeHeaders };
+  if (versionId) headers["If-Match"] = `W/"${versionId}"`;
   return fhirFetch<FhirPatient | null>(
     `${PROXY}/Patient/${encodeURIComponent(id)}`,
-    { method: "PUT", headers: writeHeaders, body: JSON.stringify({ ...resource, id }) },
+    { method: "PUT", headers, body: JSON.stringify({ ...resource, id }) },
     true,
   );
 }

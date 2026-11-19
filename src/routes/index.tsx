@@ -37,7 +37,7 @@ function PatientsPage() {
   const [search, setSearch] = useState("");
   const term = useDebouncedValue(search.trim());
   const [dialogOpen, setDialogOpen] = useState(false);
-  const [editing, setEditing] = useState<FhirPatient | null>(null);
+  const [editingId, setEditingId] = useState<string | null>(null);
 
   const query = useInfiniteQuery({
     queryKey: ["patients", term],
@@ -53,11 +53,12 @@ function PatientsPage() {
   const isInitialLoading = query.isPending;
 
   const openCreate = () => {
-    setEditing(null);
+    setEditingId(null);
     setDialogOpen(true);
   };
+  // The dialog loads its own fresh copy; the list's copy is never used for saving.
   const openEdit = (p: FhirPatient) => {
-    setEditing(p);
+    setEditingId(p.id ?? null);
     setDialogOpen(true);
   };
 
@@ -151,7 +152,7 @@ function PatientsPage() {
         </section>
       </main>
 
-      <PatientFormDialog open={dialogOpen} onOpenChange={setDialogOpen} patient={editing} />
+      <PatientFormDialog open={dialogOpen} onOpenChange={setDialogOpen} patientId={editingId} />
     </div>
   );
 }

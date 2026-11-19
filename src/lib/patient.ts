@@ -94,6 +94,12 @@ export function buildPatientResource(values: PatientFormValues, existing?: FhirP
   };
 }
 
+/** meta.versionId of a Patient read from the server, used as the If-Match version on save. */
+export function patientVersionId(patient: FhirPatient): string | undefined {
+  const meta = patient["meta"] as { versionId?: unknown } | undefined;
+  return typeof meta?.versionId === "string" && meta.versionId ? meta.versionId : undefined;
+}
+
 export function patientToFormValues(patient: FhirPatient): {
   given: string;
   family: string;
