@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { AlertCircle, Loader2, Plus, Search, X } from "lucide-react";
@@ -9,7 +9,7 @@ import { PatientTable } from "@/components/patients/patient-table";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { searchPatients } from "@/lib/fhir-client";
-import type { FhirPatient } from "@/lib/patient";
+import { sortPatientsByName, type FhirPatient } from "@/lib/patient";
 
 export const Route = createFileRoute("/patients")({
   head: () => ({
@@ -47,7 +47,11 @@ function PatientsPage() {
     getNextPageParam: (last) => last.nextUrl ?? undefined,
   });
 
-  const patients = query.data?.pages.flatMap((p) => p.patients) ?? [];
+  // Sorted by name client-side, across the pages loaded so far (50 patients per page).
+  const patients = useMemo(
+    () => sortPatientsByName(query.data?.pages.flatMap((p) => p.patients) ?? []),
+    [query.data],
+  );
   const total = query.data?.pages[0]?.total ?? null;
   const isInitialLoading = query.isPending;
 

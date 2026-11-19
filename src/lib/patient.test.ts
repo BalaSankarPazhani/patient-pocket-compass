@@ -6,6 +6,8 @@ import {
   createPatientFormSchema,
   isSubsetted,
   patientDisplayName,
+  patientSortKey,
+  sortPatientsByName,
   patientInitials,
   patientToFormValues,
   patientVersionId,
@@ -242,5 +244,51 @@ describe("patientPhotoSrc", () => {
     expect(patientPhotoSrc(withPhoto("not a url"))).toBeNull();
     expect(patientPhotoSrc(withPhoto("javascript:alert(1)"))).toBeNull();
     expect(patientPhotoSrc(withPhoto("data:image/png;base64,AAAA"))).toBeNull();
+  });
+});
+
+describe("sorting patients by name", () => {
+  const p = (text: string, id = text): FhirPatient => ({
+    resourceType: "Patient",
+    id,
+    name: [{ text }],
+  });
+
+  it("ignores initials and case", () => {
+    expect(patientSortKey(p("M. Maragatham"))).toBe("maragatham");
+    expect(patientSortKey(p("K.R. Senthil Kumar"))).toBe("senthil kumar");
+    expect(patientSortKey(p("Lakshmi S."))).toBe("lakshmi");
+    expect(patientSortKey(p("Aditya Varma"))).toBe("aditya varma");
+  });
+
+  it("keeps a name made only of initials", () => {
+    expect(patientSortKey(p("A. B."))).toBe("a. b.");
+  });
+
+  it("sorts across given/family names too", () => {
+    const fromParts: FhirPatient = {
+      resourceType: "Patient",
+      id: "x",
+      name: [{ given: ["zoe"], family: "Adams" }],
+    };
+    const sorted = sortPatientsByName([
+      p("V. Joseph"),
+      p("aishwarya Nair"),
+      fromParts,
+      p("M. Maragatham"),
+      p("Fathima Beevi"),
+    ]);
+    expect(sorted.map((x) => x.id)).toEqual([
+      "aishwarya Nair",
+      "Fathima Beevi",
+      "V. Joseph",
+      "M. Maragatham",
+      "x",
+    ]);
+  });
+
+  it("keeps equal names in their original order", () => {
+    const sorted = sortPatientsByName([p("Ravi", "2"), p("ravi", "1")]);
+    expect(sorted.map((x) => x.id)).toEqual(["2", "1"]);
   });
 });
