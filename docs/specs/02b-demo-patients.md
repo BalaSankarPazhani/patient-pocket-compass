@@ -76,6 +76,15 @@ Change `seed-demo-day.mjs` to build the morning from the **demo cast** (not Synt
   Maragatham; no-show — none of the cast (use a Synthea patient, e.g. Ezekiel Walter).
 - Synthea patients may still be booked later in the day, so both kinds of record appear.
 
+## Task D — Small UI carry-overs from Stage 2
+
+1. **Patients table at phone width**: below 640 px, render each patient as a stacked card (photo, name, sex · age,
+   date of birth, Edit as a full-width 44 px button) the way the queue already does; no sideways scroll, nothing cut off.
+2. **Times in the UI font**: Arrived / Waiting / booking times use Mukta Malar with tabular numerals (Stage 2 set
+   `tabular-nums` globally), not IBM Plex Mono. Keep mono only for FHIR ids.
+
+**Accept when** 375 px screenshots of Patients and Queue show no clipping and no monospace times.
+
 ## Out of scope
 
 Vitals entry UI (Stage 3), MedGemma (Stage 6). Do not edit the clinical content in `demo-patients.json` beyond
