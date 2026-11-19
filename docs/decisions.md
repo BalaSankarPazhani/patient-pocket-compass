@@ -81,3 +81,29 @@ height centre on the latest value ± 10. Paediatric ranges are out of scope.
 The queue row shows the visit's vitals after every 15 s refetch. **Decision:** add
 `_revinclude:iterate=Observation:encounter` to the existing day request rather than a second request. **Consequence:**
 still one request; its payload grows by the day's vitals (about eight small Observations per triaged visit).
+
+## D-019 — Reminders are deterministic rules before any AI (2026-11-19)
+The doctor needs "what to check today" in seconds, and judges need to trust it. **Decision:** "Check during this
+visit" is nine illustrative, deterministic rules (`src/lib/reminders.ts`, R1–R9) over data the page has already
+loaded, each citing its values and linking to its source records, at most five, safety first, labelled
+"Rule-based reminders · verify before acting". A test never on record counts as overdue (R1, R3). The rules are
+applied exactly as written, so on the demo day they fire a little more often than the spec's expected list
+(e.g. Subramania Iyer also gets R3, Karthikeyan R1 and R3). **Consequence:** reliable, testable (one test per rule),
+no extra request; the optional MedGemma stage (06) sits on top of this layer rather than replacing it.
+
+## D-020 — The visit note is a DocumentReference of type Outpatient Note (2026-11-19)
+**Decision:** finishing a visit saves the three notes as one `DocumentReference` (LOINC 34108-1 Outpatient Note,
+`text/plain` base64, `context.encounter`, author Dr. Anu), diagnoses as `Condition` (`encounter-diagnosis`,
+provisional when suspected) and medicines as `MedicationRequest`, together with the Encounter and Appointment
+updates in one transaction. Problems already on the list are confirmed ("Reviewed, still active: …" in the note),
+never re-created. **Consequence:** the visit leaves a standard, queryable record (also how Synthea stores its notes),
+all or nothing.
+
+## D-021 — Patient page loads with parallel GETs, not a FHIR batch (2026-11-19)
+Measured on the production bundle (Nitro `node-server` build on CT110, cold loads, Fathima). In the browser over
+HTTP/1.1 the eight GETs ran in two waves (six connections per host): 541 ms median vs **326 ms** for one `batch`
+POST of the same searches. Without that connection cap (as on Lovable's HTTP/2), they tie: **279 ms** parallel vs
+283 ms batch, and the slowest single search alone takes 279 ms. **Decision:** keep parallel GETs. **Consequence:**
+same total time in production, but the header and tiles render as soon as their own search returns instead of
+waiting for the slowest; each query keeps its own cache entry, error state, retry and hover prefetch; GETs stay
+visible one per resource in the network tab. Revisit if the deployment ever serves HTTP/1.1.

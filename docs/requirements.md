@@ -49,15 +49,17 @@ accessible · visual design and UX · business use case. Submission includes a d
 | CL-7 | Indian names: optional family name, initials | Done (unreleased) | 02b |
 | CL-8 | Clinic's own demo patients with realistic local histories | Done (unreleased) | 02b |
 | CL-9 | Front desk records vitals as FHIR Observations linked to the visit | Done (unreleased) | 03 |
-| CL-10 | Doctor's at-a-glance view: today's vitals vs last visit, flags, problems, medications | Partly (details page: clinical ranges, normal bands, flags, "Today"; queue vitals line) | 03, 04 |
+| CL-10 | Doctor's at-a-glance view: today's vitals vs last visit, flags, problems, medications | Done (unreleased): visit header, today-vs-last tiles, labs panel, recent visits | 03, 04 |
 | CL-11 | Waiting-room token screen | Planned | 05 |
 | CL-12 | Optional AI "check during this visit" suggestions (MedGemma), each linked to its source record, off by default | Planned | 06 |
+| CL-13 | "Check during this visit": deterministic rule-based reminders (R1–R9), each linked to its source records, labelled illustrative | Done (unreleased) | 04 |
+| CL-14 | Finish a visit with notes, diagnoses and medicines saved as FHIR (DocumentReference, Condition, MedicationRequest) in one transaction; front desk can correct vitals before call-in | Done (unreleased) | 04 |
 
 ## 5. Non-functional requirements
 
 | ID | Requirement |
 |---|---|
-| NF-1 | Performance: each screen loads with the fewest FHIR requests (queue: 1; patient details: 4, in parallel); no duplicate requests; perceived instant navigation (prefetch, caching, optimistic updates) |
+| NF-1 | Performance: each screen loads with the fewest FHIR requests (queue: 1; patient details: 8, in parallel, plus the shared queue query); no duplicate requests; perceived instant navigation (prefetch, caching, optimistic updates) |
 | NF-2 | Usability: body text ≥ 16 px, touch targets ≥ 44 px, contrast ≥ 4.5:1, works at 375 px wide with no sideways scroll |
 | NF-3 | Availability: the judged app (Lovable) never depends on the homelab |
 | NF-4 | Data integrity: no blind overwrites (`If-Match`), never save partial resources, server-side filtering |

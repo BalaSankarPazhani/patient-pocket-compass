@@ -26,6 +26,16 @@ challenge server.
 | Queue / day view | `GET Appointment?date=ge<dayStart>&date=lt<nextDayStart>&_include=Appointment:patient&_revinclude=Encounter:appointment&_revinclude:iterate=Observation:encounter&_elements=Patient.name,Patient.gender,Patient.birthDate,Patient.photo&_count=200` | One request per refresh (15 s). `:iterate` adds the Observations recorded on the day's Encounters (the queue's vitals line). `_elements` must be type-qualified, or Appointments and Observations come back trimmed |
 | Clinic lookup | `GET PractitionerRole?identifier=<system>|anu-darshini-doctor,<system>|sheikh-rahman-frontdesk&_include=PractitionerRole:practitioner&_include=PractitionerRole:location&_include=PractitionerRole:organization` | One request, cached for the session; never created by the app. Practitioners are told apart by their own identifier (`anu-darshini`, `sheikh-rahman`) |
 | Latest height (vitals form) | `GET Observation?subject=Patient/{id}&code=8302-2&_sort=-date&_count=1` | Prefills height when the vitals form opens; used only when in `cm` |
+| Labs | `GET Observation?patient={id}&category=laboratory&_sort=-date&_count=100` | One page (the newest 100 results). Grouped by LOINC in `clinical.ts`; HbA1c 4548-4, fasting glucose 1558-6, creatinine 2160-0 / 38483-4 (Synthea), eGFR 33914-3 / 62238-1 / 98979-8, Hb 718-7, ferritin 2276-4, TSH 3016-3, LDL 18262-6 / 13457-7, ALT 1742-6, vitamin D 1989-3, platelets 777-3 first |
+| Allergies | `GET AllergyIntolerance?patient={id}&clinical-status=active` | Empty → "No known allergies recorded" (never "no allergies") |
+| Smoking status | `GET Observation?patient={id}&code=72166-2&_sort=-date&_count=1` | Current smoker from SNOMED (449868002 …) or text; reminder R8 |
+| Recent visits | `GET Encounter?patient={id}&_sort=-date&_count=5` | Any facility; `serviceProvider.display` "Swasthya Clinic" shown bold |
+| Today's note | `GET DocumentReference?encounter={encounterId}&type=34108-1` | Only for a finished visit today; after Finish visit the saved note is put in the cache, so no request |
+
+The patient page starts with eight GETs in parallel (Patient, vitals, conditions, medications, labs, allergies,
+smoking status, recent visits) plus today's queue query (shared with the queue, usually cached) to find the visit.
+Hovering a patient in the list prefetches the eight. A FHIR `batch` of the same eight GETs was measured and not
+adopted (decisions.md D-021). The "Check during this visit" reminders make no request of their own.
 
 ## 3. Writes
 
@@ -39,7 +49,9 @@ challenge server.
 | Record vitals | `POST /` (server base) — one `transaction` Bundle | See "Vitals transaction" below; the Encounter goes `arrived` → `triaged` |
 | Send without vitals | `PUT Encounter` | `arrived` → `triaged` (urgent cases; asks for confirmation) |
 | Call in | `PUT Encounter` | → `in-progress` |
-| Finish visit | `PUT Encounter` + `PUT Appointment` | Encounter `finished`, `period.end`; Appointment `fulfilled` |
+| Finish visit (patient page) | `POST /` — one `transaction` Bundle | See "Finish-visit transaction" below |
+| Finish visit (queue row, no notes) | `PUT Encounter` + `PUT Appointment` | Encounter `finished`, `period.end`; Appointment `fulfilled` |
+| Edit vitals (front desk, Ready for doctor) | `POST /` — one `transaction` Bundle | See "Vitals correction" below |
 | No-show / Cancel | `PUT Appointment` (+ `PUT Encounter` if one exists) | `noshow` / `cancelled`; Encounter `cancelled` |
 
 Every Encounter status change appends to `Encounter.statusHistory` (`{status, period.start}`) and closes the
@@ -62,6 +74,33 @@ Codes and units: heart rate 8867-4 `/min`; temperature 8310-5 **`Cel`** (entered
 one decimal); respiratory rate 9279-1 `/min`; SpO₂ **59408-5** `%`; height 8302-2 `cm`; weight 29463-7 `kg`.
 Height is saved only when changed from the prefilled value or together with a new weight (BMI cites both).
 A stale `ifMatch` makes HAPI answer **409** for the whole Bundle and nothing is saved (verified on the tenant).
+
+### Finish-visit transaction
+
+| Entry | Request | Content |
+|---|---|---|
+| The note (when any text) | `POST DocumentReference` | `status: current`; `type` LOINC **34108-1** Outpatient Note; `subject`; `context.encounter`; `author` Dr. Anu; `date` now; `content[0].attachment` `text/plain`, base64 UTF-8 of Complaint / Findings / Plan / advice, plus "Reviewed, still active: …" for problems the doctor confirmed |
+| One per diagnosis today | `POST Condition` | `category` **encounter-diagnosis**; `clinicalStatus` active; `verificationStatus` confirmed, or **provisional** when marked suspected; SNOMED `code` from the local list (or text only when typed free); `encounter`; `recorder` Dr. Anu; `onsetDateTime` today; `recordedDate` now |
+| One per medicine | `POST MedicationRequest` | `status` active, `intent` order, `medicationCodeableConcept.text`, `encounter`, `authoredOn`, `requester` Dr. Anu, `dosageInstruction[0].text` (1-0-1 style), `dispenseRequest.expectedSupplyDuration` `{value, unit: days, code: d}` when days are given |
+| The visit | `PUT Encounter/{id}` + `ifMatch` | `in-progress` → `finished`, `period.end`, `statusHistory` appended |
+| The appointment | `PUT Appointment/{id}` + `ifMatch` | `arrived` → `fulfilled` (skipped if already fulfilled) |
+
+All or nothing: a stale `ifMatch` on either answers **409** and nothing is saved (verified on the tenant); the panel
+stays open with everything typed. Already-active problems are never re-created.
+
+### Vitals correction
+
+Before the doctor calls the patient in, the front desk can correct the visit's vitals. One transaction:
+
+| Change | Request |
+|---|---|
+| A value changed | `PUT Observation/{id}` + `ifMatch`, `status: amended`, new value and interpretation |
+| A vital typed that wasn't recorded | `POST Observation` (`status: final`, as in the vitals transaction) |
+| A value cleared | `PUT Observation/{id}` + `ifMatch`, `status: entered-in-error` |
+| BMI | follows height and weight: amended, added (`derivedFrom` both) or entered-in-error |
+| The visit | `PUT Encounter/{id}` **unchanged** + `ifMatch` — HAPI keeps the version for a no-op PUT, so this only guards: once the doctor has called the patient in (new version), the whole correction answers 409 |
+
+Nothing changed → no request.
 
 ## 4. Status model
 
