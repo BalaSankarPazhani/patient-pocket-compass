@@ -115,16 +115,16 @@ function SectionCard({
     <section className="overflow-hidden rounded-xl border border-border bg-card shadow-card">
       <header className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-border px-6 py-4">
         <div className="flex items-baseline gap-3">
-          <h2 className="font-display text-xl font-semibold text-foreground">{title}</h2>
+          <h2 className="font-display text-xl text-foreground">{title}</h2>
           {activeCount !== null && (
-            <span className="font-mono text-xs text-muted-foreground">{activeCount} active</span>
+            <span className="font-mono text-sm text-muted-foreground">{activeCount} active</span>
           )}
         </div>
         <div className="flex items-center gap-2">
           <Switch id={switchId} checked={showHistory} onCheckedChange={onShowHistoryChange} />
           <Label
             htmlFor={switchId}
-            className="cursor-pointer text-xs font-normal text-muted-foreground"
+            className="cursor-pointer text-sm font-normal text-muted-foreground"
           >
             Show history
           </Label>
@@ -139,7 +139,7 @@ function StatusPill({ status, className }: { status: string; className?: string 
   return (
     <span
       className={cn(
-        "inline-flex whitespace-nowrap rounded-full border border-border bg-muted px-2.5 py-0.5 text-xs capitalize text-muted-foreground",
+        "inline-flex whitespace-nowrap rounded-full border border-border bg-muted px-2.5 py-0.5 text-sm capitalize text-muted-foreground",
         className,
       )}
     >
@@ -221,7 +221,7 @@ export function ConditionsTable({ patientId }: { patientId: string }) {
         </div>
       ) : (
         <div className="max-h-[28rem] overflow-auto">
-          <Table>
+          <Table className="text-base">
             <TableHeader>
               <TableRow className="hover:bg-transparent">
                 <TableHead className="pl-6">Condition</TableHead>
@@ -333,7 +333,7 @@ export function MedicationsTable({ patientId }: { patientId: string }) {
         </div>
       ) : (
         <div className="max-h-[28rem] overflow-auto">
-          <Table>
+          <Table className="text-base">
             <TableHeader>
               <TableRow className="hover:bg-transparent">
                 <TableHead className="pl-6">Medication</TableHead>

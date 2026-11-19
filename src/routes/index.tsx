@@ -65,7 +65,7 @@ function PatientsPage() {
       <main className="mx-auto max-w-6xl px-4 py-10 sm:px-6 sm:py-14">
         <header className="flex flex-col gap-6 sm:flex-row sm:items-end sm:justify-between">
           <div>
-            <h1 className="font-display text-4xl font-semibold tracking-tight text-foreground sm:text-5xl">
+            <h1 className="font-display text-4xl tracking-tight text-foreground sm:text-5xl">
               Patients
             </h1>
             <p className="mt-2 max-w-xl text-muted-foreground">
@@ -100,7 +100,7 @@ function PatientsPage() {
                 </button>
               )}
             </div>
-            <div className="flex items-center gap-2 font-mono text-xs text-muted-foreground">
+            <div className="flex items-center gap-2 font-mono text-sm text-muted-foreground">
               {query.isFetching && !query.isPending ? (
                 <>
                   <Loader2 className="h-3.5 w-3.5 animate-spin" /> Refreshing…

@@ -23,7 +23,7 @@ export function VitalsSection({ patientId, view, onViewChange }: Props) {
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <p className="eyebrow">Observations · vital signs</p>
-          <h2 className="mt-1 font-display text-2xl font-semibold text-foreground">Vitals</h2>
+          <h2 className="mt-1 font-display text-2xl text-foreground">Vitals</h2>
         </div>
         <ToggleGroup
           type="single"

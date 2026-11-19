@@ -54,16 +54,16 @@ export function VitalCard({ title, loinc, unit, points, series, view }: Props) {
     <article className="flex flex-col rounded-xl border border-border bg-card p-5 shadow-card">
       <header className="flex items-start justify-between gap-4">
         <div>
-          <h3 className="font-display text-lg font-semibold text-foreground">{title}</h3>
+          <h3 className="font-display text-lg text-foreground">{title}</h3>
           <p className="font-mono text-[0.68rem] uppercase tracking-wider text-muted-foreground">LOINC {loinc}</p>
         </div>
         {latestText && latest && (
           <div className="text-right">
             <p className="font-mono text-xl font-medium text-foreground">
               {latestText}
-              <span className="ml-1 text-xs text-muted-foreground">{shownUnit}</span>
+              <span className="ml-1 text-sm text-muted-foreground">{shownUnit}</span>
             </p>
-            <p className="text-xs text-muted-foreground">Latest · {formatFhirDate(latest.date)}</p>
+            <p className="text-sm text-muted-foreground">Latest · {formatFhirDate(latest.date)}</p>
           </div>
         )}
       </header>
@@ -100,7 +100,7 @@ export function VitalCard({ title, loinc, unit, points, series, view }: Props) {
                 const point = payload?.[0]?.payload as VitalPoint | undefined;
                 if (!active || !point) return null;
                 return (
-                  <div className="rounded-lg border border-border bg-popover px-3 py-2 text-xs shadow-md">
+                  <div className="rounded-lg border border-border bg-popover px-3 py-2 text-sm shadow-md">
                     <p className="font-medium text-foreground">
                       {formatFhirDate(point.date)}
                       <span className="ml-1.5 font-mono text-muted-foreground">{formatFhirTime(point.date)}</span>
@@ -136,7 +136,7 @@ export function VitalCard({ title, loinc, unit, points, series, view }: Props) {
         </ChartContainer>
       ) : (
         <div className="mt-4 max-h-56 overflow-auto rounded-lg border border-border">
-          <Table>
+          <Table className="text-base">
             <TableHeader className="sticky top-0 bg-muted">
               <TableRow className="hover:bg-transparent">
                 <TableHead>Date</TableHead>
@@ -152,11 +152,14 @@ export function VitalCard({ title, loinc, unit, points, series, view }: Props) {
                 <TableRow key={`${p.time}-${i}`}>
                   <TableCell>
                     {formatFhirDate(p.date)}
-                    <span className="ml-2 font-mono text-xs text-muted-foreground">{formatFhirTime(p.date)}</span>
+                    <span className="ml-2 font-mono text-sm text-muted-foreground">
+                      {formatFhirTime(p.date)}
+                    </span>
                   </TableCell>
                   {series.map((s) => (
                     <TableCell key={s.key} className="text-right font-mono">
-                      {formatValue(p[s.key])} <span className="text-xs text-muted-foreground">{shownUnit}</span>
+                      {formatValue(p[s.key])}{" "}
+                      <span className="text-sm text-muted-foreground">{shownUnit}</span>
                     </TableCell>
                   ))}
                 </TableRow>

@@ -71,7 +71,7 @@ function PatientDetailsPage() {
           {backLink}
           <div className="mt-10 rounded-xl border border-border bg-card px-6 py-16 text-center shadow-card">
             <UserX className="mx-auto h-8 w-8 text-muted-foreground" />
-            <h1 className="mt-3 font-display text-2xl font-semibold text-foreground">Patient not found</h1>
+            <h1 className="mt-3 font-display text-2xl text-foreground">Patient not found</h1>
             <p className="mt-1 text-sm text-muted-foreground">
               There's no patient with id <span className="font-mono">{id}</span> on the FHIR server.
             </p>
@@ -110,7 +110,7 @@ function PatientDetailsPage() {
                 </span>
                 <div className="min-w-0 flex-1">
                   <p className="eyebrow">Patient · <span className="normal-case tracking-normal">{id}</span></p>
-                  <h1 className="mt-1 font-display text-3xl font-semibold tracking-tight text-foreground sm:text-4xl">
+                  <h1 className="mt-1 font-display text-3xl tracking-tight text-foreground sm:text-4xl">
                     {patientDisplayName(patient)}
                   </h1>
                   <dl className="mt-5 grid grid-cols-2 gap-6 sm:max-w-lg">

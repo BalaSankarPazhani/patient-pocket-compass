@@ -97,7 +97,7 @@ export function PatientTable({ patients, isLoading, error, searchTerm, onRetry, 
   }
 
   return (
-    <Table>
+    <Table className="text-base">
       <TableHeader>
         <TableRow className="hover:bg-transparent">
           <TableHead className="pl-6">Patient</TableHead>
@@ -157,7 +157,7 @@ export function PatientTable({ patients, isLoading, error, searchTerm, onRetry, 
               >
                 <TableCell className="pl-6">
                   <div className="flex items-center gap-3">
-                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-accent font-mono text-xs font-medium text-accent-foreground">
+                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-accent font-mono text-sm font-medium text-accent-foreground">
                       {patientInitials(p)}
                     </span>
                     {p.id ? (
@@ -174,15 +174,17 @@ export function PatientTable({ patients, isLoading, error, searchTerm, onRetry, 
                   </div>
                 </TableCell>
                 <TableCell>
-                  <span className="inline-flex rounded-full border border-border bg-muted px-2.5 py-0.5 text-xs capitalize text-muted-foreground">
+                  <span className="inline-flex rounded-full border border-border bg-muted px-2.5 py-0.5 text-sm capitalize text-muted-foreground">
                     {p.gender ?? "not set"}
                   </span>
                 </TableCell>
                 <TableCell>
                   <span className="text-foreground">{formatBirthDate(p.birthDate)}</span>
-                  {age !== null && <span className="ml-2 font-mono text-xs text-muted-foreground">{age}y</span>}
+                  {age !== null && (
+                    <span className="ml-2 font-mono text-sm text-muted-foreground">{age}y</span>
+                  )}
                 </TableCell>
-                <TableCell className="hidden max-w-[12rem] truncate font-mono text-xs text-muted-foreground md:table-cell">
+                <TableCell className="hidden max-w-[12rem] truncate font-mono text-sm text-muted-foreground md:table-cell">
                   {p.id ?? "—"}
                 </TableCell>
                 <TableCell className="pr-6 text-right">

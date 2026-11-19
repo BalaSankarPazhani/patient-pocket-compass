@@ -78,9 +78,7 @@ function EditPatient({ patientId, onDone }: { patientId: string; onDone: () => v
   const header = (
     <DialogHeader>
       <p className="eyebrow">GET Patient/{patientId}</p>
-      <DialogTitle className="font-display text-2xl font-semibold tracking-tight">
-        Edit patient
-      </DialogTitle>
+      <DialogTitle className="font-display text-2xl tracking-tight">Edit patient</DialogTitle>
       <DialogDescription>Loading the latest version from the FHIR server…</DialogDescription>
     </DialogHeader>
   );
@@ -211,7 +209,7 @@ function PatientForm({
     <form onSubmit={onSubmit} noValidate className="space-y-6">
       <DialogHeader>
         <p className="eyebrow">{isEdit ? `PUT Patient/${patient?.id}` : "POST Patient"}</p>
-        <DialogTitle className="font-display text-2xl font-semibold tracking-tight">
+        <DialogTitle className="font-display text-2xl tracking-tight">
           {isEdit && patient ? `Edit ${patientDisplayName(patient)}` : "New patient"}
         </DialogTitle>
         <DialogDescription>
