@@ -22,6 +22,7 @@ import { patientQuery } from "@/lib/patient-queries";
 import {
   EARLIEST_BIRTH_DATE,
   GENDERS,
+  buildNameText,
   buildPatientResource,
   createPatientFormSchema,
   patientDisplayName,
@@ -35,7 +36,7 @@ import { cn } from "@/lib/utils";
 type FieldName = keyof PatientFormValues;
 type Draft = ReturnType<typeof patientToFormValues>;
 
-const EMPTY: Draft = { given: "", family: "", gender: "", birthDate: "" };
+const EMPTY: Draft = { initials: "", given: "", family: "", gender: "", birthDate: "" };
 const GENDER_LABELS: Record<(typeof GENDERS)[number], string> = {
   male: "Male",
   female: "Female",
@@ -165,7 +166,7 @@ export function PatientForm({
       return createPatient(resource);
     },
     onSuccess: async (saved, values) => {
-      const name = `${values.given} ${values.family}`.trim();
+      const name = buildNameText(values.initials, values.given.trim().split(/\s+/), values.family);
       toast.success(isEdit ? `Updated ${name}` : `Added ${name}`);
       await queryClient.invalidateQueries({ queryKey: ["patients"] });
       onSaved?.(saved);
@@ -223,7 +224,18 @@ export function PatientForm({
         </DialogDescription>
       </DialogHeader>
 
-      <div className="grid gap-4 sm:grid-cols-2">
+      <div className="grid gap-4 sm:grid-cols-[6rem_minmax(0,1fr)_minmax(0,1fr)]">
+        <Field id="initials" label="Initial(s)" hint="Optional" error={errors.initials}>
+          <Input
+            id="initials"
+            value={draft.initials}
+            onChange={(e) => setField("initials", e.target.value)}
+            placeholder="e.g. G."
+            autoComplete="off"
+            aria-invalid={Boolean(errors.initials)}
+            maxLength={6}
+          />
+        </Field>
         <Field id="given" label="Given name" error={errors.given}>
           <Input
             id="given"
@@ -235,7 +247,7 @@ export function PatientForm({
             maxLength={100}
           />
         </Field>
-        <Field id="family" label="Family name" error={errors.family}>
+        <Field id="family" label="Family name" hint="Optional" error={errors.family}>
           <Input
             id="family"
             value={draft.family}
@@ -329,11 +341,14 @@ export function PatientForm({
 function Field({
   id,
   label,
+  hint,
   error,
   children,
 }: {
   id: string;
   label: string;
+  /** Short note after the label, e.g. "Optional". */
+  hint?: string;
   error: string | undefined;
   children: React.ReactNode;
 }) {
@@ -341,6 +356,7 @@ function Field({
     <div className="space-y-1.5">
       <Label htmlFor={id} className={cn(error && "text-destructive")}>
         {label}
+        {hint && <span className="ml-1.5 font-normal text-muted-foreground">{hint}</span>}
       </Label>
       {children}
       {error && <p className="text-sm text-destructive">{error}</p>}
