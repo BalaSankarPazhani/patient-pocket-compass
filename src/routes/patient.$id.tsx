@@ -14,9 +14,25 @@ import { FhirRequestError } from "@/lib/fhir-client";
 import { patientQuery as patientQueryOptions } from "@/lib/patient-queries";
 import { ageInYears, formatBirthDate, patientDisplayName, patientInitials } from "@/lib/patient";
 
+/** `from`: the list the patient was opened from; the back link returns there (default: queue). */
+interface PatientSearch {
+  view?: VitalsView | undefined;
+  from?: "patients" | "appointments" | undefined;
+}
+
+const BACK_LINKS = {
+  queue: { to: "/", label: "Queue" },
+  patients: { to: "/patients", label: "All patients" },
+  appointments: { to: "/appointments", label: "Appointments" },
+} as const;
+
 export const Route = createFileRoute("/patient/$id")({
-  validateSearch: (search: Record<string, unknown>): { view?: VitalsView | undefined } =>
-    search["view"] === "table" ? { view: "table" } : {},
+  validateSearch: (search: Record<string, unknown>): PatientSearch => ({
+    ...(search["view"] === "table" ? { view: "table" as const } : {}),
+    ...(search["from"] === "patients" || search["from"] === "appointments"
+      ? { from: search["from"] }
+      : {}),
+  }),
   head: () => ({
     meta: [
       { title: "Patient · Phoenix" },
@@ -41,7 +57,8 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
 
 function PatientDetailsPage() {
   const { id } = Route.useParams();
-  const { view = "chart" } = Route.useSearch();
+  const { view = "chart", from } = Route.useSearch();
+  const back = BACK_LINKS[from ?? "queue"];
   const navigate = useNavigate({ from: Route.fullPath });
 
   const patientQuery = useQuery(patientQueryOptions(id));
@@ -59,8 +76,8 @@ function PatientDetailsPage() {
 
   const backLink = (
     <Button asChild variant="ghost" size="sm" className="-ml-3 text-muted-foreground">
-      <Link to="/">
-        <ArrowLeft /> All patients
+      <Link to={back.to}>
+        <ArrowLeft /> {back.label}
       </Link>
     </Button>
   );

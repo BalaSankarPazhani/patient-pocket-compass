@@ -151,7 +151,11 @@ export function PatientTable({ patients, isLoading, error, searchTerm, onRetry, 
                 className={`group animate-in fade-in duration-300 ${p.id ? "cursor-pointer" : ""}`}
                 onClick={(e) => {
                   if (!p.id || (e.target as HTMLElement).closest("a,button")) return;
-                  void navigate({ to: "/patient/$id", params: { id: p.id } });
+                  void navigate({
+                    to: "/patient/$id",
+                    params: { id: p.id },
+                    search: { from: "patients" },
+                  });
                 }}
                 onPointerEnter={p.id ? () => prefetch.onPointerEnter(p.id!) : undefined}
                 onPointerLeave={p.id ? () => prefetch.onPointerLeave(p.id!) : undefined}
@@ -166,6 +170,7 @@ export function PatientTable({ patients, isLoading, error, searchTerm, onRetry, 
                       <Link
                         to="/patient/$id"
                         params={{ id: p.id }}
+                        search={{ from: "patients" }}
                         className="font-medium text-foreground underline-offset-4 group-hover:text-primary group-hover:underline focus-visible:underline"
                       >
                         {patientDisplayName(p)}
@@ -206,6 +211,7 @@ export function PatientTable({ patients, isLoading, error, searchTerm, onRetry, 
                       <Link
                         to="/patient/$id"
                         params={{ id: p.id }}
+                        search={{ from: "patients" }}
                         tabIndex={-1}
                         aria-hidden="true"
                         className="inline-flex h-11 w-11 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-primary"
