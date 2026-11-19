@@ -119,6 +119,9 @@ export function PatientHeader({ patientId, visit, now }: HeaderProps) {
   const actions = useVisitActions();
   const query = useQuery(patientQueryOptions(patientId));
   const patient = query.data;
+  // Start the allergies search with the rest of the page, not after the Patient arrives (the
+  // allergies line only mounts then); the line's own useQuery shares this request.
+  useQuery(allergiesQuery(patientId));
 
   if (query.error) {
     return (
