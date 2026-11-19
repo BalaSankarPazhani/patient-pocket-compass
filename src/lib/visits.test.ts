@@ -1,0 +1,323 @@
+import { describe, expect, it } from "vitest";
+
+import {
+  IllegalTransitionError,
+  TOKEN_SYSTEM,
+  buildAppointment,
+  buildCheckInEncounter,
+  canCheckIn,
+  canMarkNoShow,
+  nextToCall,
+  nextToken,
+  queueStats,
+  sortQueue,
+  toVisits,
+  tokenNumber,
+  transitionAppointment,
+  transitionEncounter,
+  waitingMinutes,
+  type ClinicRefs,
+  type EncounterStatus,
+  type FhirAppointment,
+  type FhirEncounter,
+} from "./visits";
+
+const clinic: ClinicRefs = {
+  doctor: { reference: "Practitioner/anu", display: "Dr. Anu Darshini" },
+  location: { reference: "Location/opd", display: "Swasthya Clinic OPD" },
+  organization: { reference: "Organization/clinic", display: "Swasthya Clinic" },
+};
+const at = (hhmm: string) => new Date(`2026-11-19T${hhmm}:00+05:30`);
+
+function appt(id: string, n: number, extra: Partial<FhirAppointment> = {}): FhirAppointment {
+  return {
+    resourceType: "Appointment",
+    id,
+    status: "booked",
+    identifier: [{ system: TOKEN_SYSTEM, value: `2026-11-19/${n}` }],
+    start: "2026-11-19T09:00:00+05:30",
+    participant: [{ actor: { reference: `Patient/p-${id}` }, status: "accepted" }],
+    ...extra,
+  };
+}
+
+/** An Encounter that went through `steps` ([status, HH:MM] in order) for appointment `id`. */
+function enc(id: string, steps: [EncounterStatus, string][]): FhirEncounter {
+  let e = buildCheckInEncounter(appt(id, 0), clinic, at(steps[0]![1]));
+  e = { ...e, id: `e-${id}` };
+  for (const [status, hhmm] of steps.slice(1)) e = transitionEncounter(e, status, at(hhmm));
+  return e;
+}
+
+describe("tokens", () => {
+  it("takes 1 + the highest token used that day, ignoring other days and other systems", () => {
+    const list = [
+      appt("a", 3),
+      appt("b", 7),
+      { ...appt("c", 99), identifier: [{ system: TOKEN_SYSTEM, value: "2026-11-18/99" }] },
+      { ...appt("d", 50), identifier: [{ system: "other", value: "2026-11-19/50" }] },
+    ];
+    expect(nextToken("2026-11-19", list)).toBe(8);
+    expect(nextToken("2026-11-20", list)).toBe(1);
+    expect(tokenNumber(appt("x", 12))).toBe(12);
+  });
+});
+
+describe("booking", () => {
+  const base = {
+    patient: { reference: "Patient/p1", display: "Asha" },
+    reason: "  Fever for 3 days ",
+    token: "2026-11-19/4",
+    now: at("10:02"),
+  };
+
+  it("books a walk-in as arrived, starting now, 15 minutes, WALKIN", () => {
+    const a = buildAppointment({ ...base, type: "walk-in", start: at("10:02") }, clinic);
+    expect(a.status).toBe("arrived");
+    expect(a.appointmentType?.coding?.[0]?.code).toBe("WALKIN");
+    expect(a.start).toBe("2026-11-19T10:02:00+05:30");
+    expect(a.end).toBe("2026-11-19T10:17:00+05:30");
+    expect(a.reasonCode).toEqual([{ text: "Fever for 3 days" }]);
+    expect(a.identifier).toEqual([{ system: TOKEN_SYSTEM, value: "2026-11-19/4" }]);
+    expect(a.participant?.map((p) => p.actor?.reference)).toEqual([
+      "Patient/p1",
+      "Practitioner/anu",
+      "Location/opd",
+    ]);
+  });
+
+  it("books a later slot as booked, ROUTINE", () => {
+    const a = buildAppointment({ ...base, type: "routine", start: at("17:30") }, clinic);
+    expect(a.status).toBe("booked");
+    expect(a.appointmentType?.coding?.[0]?.code).toBe("ROUTINE");
+  });
+
+  it("requires a reason of at most 200 characters", () => {
+    const start = at("10:02");
+    expect(() =>
+      buildAppointment({ ...base, type: "walk-in", start, reason: " " }, clinic),
+    ).toThrow();
+    expect(() =>
+      buildAppointment({ ...base, type: "walk-in", start, reason: "x".repeat(201) }, clinic),
+    ).toThrow();
+  });
+});
+
+describe("check-in", () => {
+  it("creates an arrived ambulatory Encounter linked to the appointment", () => {
+    const e = buildCheckInEncounter(appt("a1", 1), clinic, at("09:05"));
+    expect(e.status).toBe("arrived");
+    expect(e.class?.code).toBe("AMB");
+    expect(e.subject).toEqual({ reference: "Patient/p-a1" });
+    expect(e.appointment).toEqual([{ reference: "Appointment/a1" }]);
+    expect(e.participant).toEqual([{ individual: clinic.doctor }]);
+    expect(e.serviceProvider).toEqual(clinic.organization);
+    expect(e.location).toEqual([{ location: clinic.location }]);
+    expect(e.period).toEqual({ start: "2026-11-19T09:05:00+05:30" });
+    expect(e.statusHistory).toEqual([
+      { status: "arrived", period: { start: "2026-11-19T09:05:00+05:30" } },
+    ]);
+  });
+
+  it("moves the appointment booked → arrived", () => {
+    expect(transitionAppointment(appt("a", 1), "arrived").status).toBe("arrived");
+  });
+});
+
+describe("encounter transitions", () => {
+  it("appends to statusHistory and closes the previous entry", () => {
+    const e = enc("a", [
+      ["arrived", "09:05"],
+      ["triaged", "09:12"],
+    ]);
+    expect(e.status).toBe("triaged");
+    expect(e.statusHistory).toEqual([
+      {
+        status: "arrived",
+        period: { start: "2026-11-19T09:05:00+05:30", end: "2026-11-19T09:12:00+05:30" },
+      },
+      { status: "triaged", period: { start: "2026-11-19T09:12:00+05:30" } },
+    ]);
+    expect(e.period?.end).toBeUndefined();
+  });
+
+  it("sets period.end on finish and keeps period.start", () => {
+    const e = enc("a", [
+      ["arrived", "09:05"],
+      ["triaged", "09:12"],
+      ["in-progress", "09:30"],
+      ["finished", "09:41"],
+    ]);
+    expect(e.status).toBe("finished");
+    expect(e.period).toEqual({
+      start: "2026-11-19T09:05:00+05:30",
+      end: "2026-11-19T09:41:00+05:30",
+    });
+    expect(e.statusHistory?.map((h) => h.status)).toEqual([
+      "arrived",
+      "triaged",
+      "in-progress",
+      "finished",
+    ]);
+    expect(e.statusHistory?.[2]?.period.end).toBe("2026-11-19T09:41:00+05:30");
+  });
+
+  it("lets the doctor call in straight from arrived", () => {
+    const e = enc("a", [
+      ["arrived", "09:05"],
+      ["in-progress", "09:10"],
+    ]);
+    expect(e.status).toBe("in-progress");
+  });
+
+  it("does not modify the encounter it was given", () => {
+    const before = enc("a", [["arrived", "09:05"]]);
+    const snapshot = JSON.stringify(before);
+    transitionEncounter(before, "triaged", at("09:06"));
+    expect(JSON.stringify(before)).toBe(snapshot);
+  });
+
+  it("starts a history for an encounter that has none", () => {
+    const bare: FhirEncounter = {
+      resourceType: "Encounter",
+      status: "arrived",
+      period: { start: "2026-11-19T09:00:00+05:30" },
+    };
+    const e = transitionEncounter(bare, "triaged", at("09:20"));
+    expect(e.statusHistory?.[0]).toEqual({
+      status: "arrived",
+      period: { start: "2026-11-19T09:00:00+05:30", end: "2026-11-19T09:20:00+05:30" },
+    });
+  });
+
+  it("throws on illegal transitions", () => {
+    const finished = enc("a", [
+      ["arrived", "09:05"],
+      ["in-progress", "09:10"],
+      ["finished", "09:20"],
+    ]);
+    expect(() => transitionEncounter(finished, "in-progress", at("09:30"))).toThrow(
+      IllegalTransitionError,
+    );
+    const arrived = enc("b", [["arrived", "09:05"]]);
+    expect(() => transitionEncounter(arrived, "finished", at("09:30"))).toThrow(
+      IllegalTransitionError,
+    );
+    expect(() => transitionAppointment(appt("c", 1, { status: "fulfilled" }), "arrived")).toThrow(
+      IllegalTransitionError,
+    );
+    expect(() => transitionAppointment(appt("d", 1, { status: "noshow" }), "cancelled")).toThrow(
+      IllegalTransitionError,
+    );
+  });
+});
+
+describe("the queue", () => {
+  const appointments = [
+    appt("done", 1, { status: "fulfilled" }),
+    appt("doc", 2, { status: "arrived" }),
+    appt("ready1", 3, { status: "arrived" }),
+    appt("ready2", 4, { status: "arrived" }),
+    appt("desk", 5, { status: "arrived" }),
+    appt("later", 6, { start: "2026-11-19T17:30:00+05:30" }),
+    appt("soon", 7, { start: "2026-11-19T11:00:00+05:30" }),
+    appt("noshow", 8, { status: "noshow" }),
+  ];
+  const encounters = [
+    enc("done", [
+      ["arrived", "09:00"],
+      ["triaged", "09:05"],
+      ["in-progress", "09:20"],
+      ["finished", "09:31"],
+    ]),
+    enc("doc", [
+      ["arrived", "09:10"],
+      ["triaged", "09:15"],
+      ["in-progress", "09:40"],
+    ]),
+    enc("ready1", [
+      ["arrived", "09:30"],
+      ["triaged", "09:35"],
+    ]),
+    enc("ready2", [
+      ["arrived", "09:20"],
+      ["triaged", "09:45"],
+    ]),
+    enc("desk", [["arrived", "09:50"]]),
+  ];
+  const visits = toVisits({ appointments, encounters, patients: [] });
+  const now = at("10:00");
+
+  it("orders with doctor → ready (by arrival) → front desk → booked (by time) → done → no-show", () => {
+    expect(sortQueue(visits).map((v) => v.id)).toEqual([
+      "doc",
+      "ready2",
+      "ready1",
+      "desk",
+      "soon",
+      "later",
+      "done",
+      "noshow",
+    ]);
+  });
+
+  it("counts the four tiles from encounters", () => {
+    expect(queueStats(visits, now)).toEqual({
+      done: 1,
+      frontDesk: 1,
+      withDoctor: 1,
+      waiting: 3,
+      // Called in: done waited 20 min, doc waited 30 min.
+      averageWait: 25,
+      // ready2 arrived 09:20.
+      longestWait: 40,
+    });
+  });
+
+  it("shows no wait figures on an empty day", () => {
+    expect(queueStats([], now)).toMatchObject({ averageWait: null, longestWait: null, waiting: 0 });
+  });
+
+  it("calls the longest-waiting ready patient next, else the longest arrived", () => {
+    expect(nextToCall(visits)?.id).toBe("ready2");
+    const noneReady = visits.filter((v) => v.stage !== "ready");
+    expect(nextToCall(noneReady)?.id).toBe("desk");
+    expect(nextToCall(visits.filter((v) => v.stage === "done"))).toBeNull();
+  });
+
+  it("gives live waiting minutes only to patients still waiting", () => {
+    const byId = new Map(visits.map((v) => [v.id, v]));
+    expect(waitingMinutes(byId.get("desk")!, now)).toBe(10);
+    expect(waitingMinutes(byId.get("doc")!, now)).toBeNull();
+  });
+
+  it("allows no-show only after a booked start time, check-in only on the day", () => {
+    const byId = new Map(visits.map((v) => [v.id, v]));
+    expect(canMarkNoShow(byId.get("later")!, now)).toBe(false);
+    expect(canMarkNoShow(byId.get("later")!, at("17:31"))).toBe(true);
+    expect(canMarkNoShow(byId.get("desk")!, now)).toBe(false);
+    expect(canCheckIn(byId.get("later")!, now)).toBe(true);
+    expect(canCheckIn(byId.get("later")!, new Date("2026-11-18T10:00:00+05:30"))).toBe(false);
+    expect(canCheckIn(byId.get("desk")!, now)).toBe(false);
+  });
+
+  it("treats an arrived appointment whose Encounter is missing as front desk, re-check-in-able", () => {
+    const [v] = toVisits({
+      appointments: [appt("orphan", 9, { status: "arrived" })],
+      encounters: [],
+      patients: [],
+    });
+    expect(v?.stage).toBe("front-desk");
+    expect(canCheckIn(v!, now)).toBe(true);
+  });
+
+  it("joins patients by reference", () => {
+    const [v] = toVisits({
+      appointments: [appt("a", 1)],
+      encounters: [],
+      patients: [{ resourceType: "Patient", id: "p-a", name: [{ given: ["Asha"] }] }],
+    });
+    expect(v?.patient?.name?.[0]?.given).toEqual(["Asha"]);
+    expect(v?.patientId).toBe("p-a");
+  });
+});

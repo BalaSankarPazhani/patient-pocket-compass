@@ -3,6 +3,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { AlertCircle, ChevronRight, Pencil, RotateCw, Users } from "lucide-react";
 
+import { PatientAvatar } from "@/components/patients/patient-avatar";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -11,7 +12,6 @@ import {
   ageInYears,
   formatBirthDate,
   patientDisplayName,
-  patientInitials,
   type FhirPatient,
 } from "@/lib/patient";
 import { prefetchPatientDetails } from "@/lib/patient-queries";
@@ -103,7 +103,6 @@ export function PatientTable({ patients, isLoading, error, searchTerm, onRetry, 
           <TableHead className="pl-6">Patient</TableHead>
           <TableHead>Gender</TableHead>
           <TableHead>Date of birth</TableHead>
-          <TableHead className="hidden md:table-cell">FHIR id</TableHead>
           <TableHead className="pr-4 text-right">
             <span className="sr-only">Actions</span>
           </TableHead>
@@ -115,13 +114,12 @@ export function PatientTable({ patients, isLoading, error, searchTerm, onRetry, 
             <TableRow key={`s${i}`} className="hover:bg-transparent">
               <TableCell className="pl-6">
                 <div className="flex items-center gap-3">
-                  <Skeleton className="h-9 w-9 rounded-full" />
+                  <Skeleton className="h-10 w-10 rounded-full" />
                   <Skeleton className="h-4 w-40" />
                 </div>
               </TableCell>
               <TableCell><Skeleton className="h-5 w-16 rounded-full" /></TableCell>
               <TableCell><Skeleton className="h-4 w-28" /></TableCell>
-              <TableCell className="hidden md:table-cell"><Skeleton className="h-4 w-24" /></TableCell>
               <TableCell className="pr-4">
                 <Skeleton className="ml-auto h-11 w-36" />
               </TableCell>
@@ -130,7 +128,7 @@ export function PatientTable({ patients, isLoading, error, searchTerm, onRetry, 
 
         {!isLoading && patients.length === 0 && (
           <TableRow className="hover:bg-transparent">
-            <TableCell colSpan={5} className="py-16 text-center">
+            <TableCell colSpan={4} className="py-16 text-center">
               <Users className="mx-auto mb-3 h-8 w-8 text-muted-foreground" />
               <p className="font-display text-lg text-foreground">
                 {searchTerm ? `No patients match “${searchTerm}”` : "No patients yet"}
@@ -151,7 +149,11 @@ export function PatientTable({ patients, isLoading, error, searchTerm, onRetry, 
                 className={`group animate-in fade-in duration-300 ${p.id ? "cursor-pointer" : ""}`}
                 onClick={(e) => {
                   if (!p.id || (e.target as HTMLElement).closest("a,button")) return;
-                  void navigate({ to: "/patient/$id", params: { id: p.id } });
+                  void navigate({
+                    to: "/patient/$id",
+                    params: { id: p.id },
+                    search: { from: "patients" },
+                  });
                 }}
                 onPointerEnter={p.id ? () => prefetch.onPointerEnter(p.id!) : undefined}
                 onPointerLeave={p.id ? () => prefetch.onPointerLeave(p.id!) : undefined}
@@ -159,13 +161,12 @@ export function PatientTable({ patients, isLoading, error, searchTerm, onRetry, 
               >
                 <TableCell className="pl-6">
                   <div className="flex items-center gap-3">
-                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-accent font-mono text-sm font-medium text-accent-foreground">
-                      {patientInitials(p)}
-                    </span>
+                    <PatientAvatar patient={p} />
                     {p.id ? (
                       <Link
                         to="/patient/$id"
                         params={{ id: p.id }}
+                        search={{ from: "patients" }}
                         className="font-medium text-foreground underline-offset-4 group-hover:text-primary group-hover:underline focus-visible:underline"
                       >
                         {patientDisplayName(p)}
@@ -186,9 +187,6 @@ export function PatientTable({ patients, isLoading, error, searchTerm, onRetry, 
                     <span className="ml-2 font-mono text-sm text-muted-foreground">{age}y</span>
                   )}
                 </TableCell>
-                <TableCell className="hidden max-w-[12rem] truncate font-mono text-sm text-muted-foreground md:table-cell">
-                  {p.id ?? "—"}
-                </TableCell>
                 <TableCell className="pr-4 text-right">
                   <div className="inline-flex items-center gap-1">
                     <Button
@@ -206,6 +204,7 @@ export function PatientTable({ patients, isLoading, error, searchTerm, onRetry, 
                       <Link
                         to="/patient/$id"
                         params={{ id: p.id }}
+                        search={{ from: "patients" }}
                         tabIndex={-1}
                         aria-hidden="true"
                         className="inline-flex h-11 w-11 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-primary"

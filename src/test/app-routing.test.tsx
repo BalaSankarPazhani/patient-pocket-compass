@@ -16,6 +16,17 @@ describe("App routing", () => {
   });
 });
 
+describe("Stage 2 routes", () => {
+  it.each([
+    ["/", "/"],
+    ["/patients", "/patients"],
+    ["/appointments", "/appointments"],
+  ])("matches %s to its page", (path, routeId) => {
+    const router = createRouter({ routeTree, context: { queryClient: new QueryClient() } });
+    expect(router.matchRoutes(path).at(-1)?.routeId).toBe(routeId);
+  });
+});
+
 describe("Patient details routing", () => {
   it("matches /patient/:id to the details page", () => {
     const router = createRouter({ routeTree, context: { queryClient: new QueryClient() } });

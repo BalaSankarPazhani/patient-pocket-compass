@@ -48,6 +48,9 @@ git fetch github && git status
 - If a task seems to need a new dependency: stop and ask. Prefer what is already installed.
 - Allowed: `bun install --frozen-lockfile --ignore-scripts` when `bun.lock` is unchanged.
 - Local binaries are fine: `./node_modules/.bin/tsc`, `bun run <script>`.
+- Debian `chromium` (apt) is installed and approved for headless verification: screenshots, console output,
+  and CDP scripts using only Node built-ins (`node --experimental-websocket` on Node 20). `--no-sandbox` only
+  against localhost.
 
 ## 5. Secrets and data
 
