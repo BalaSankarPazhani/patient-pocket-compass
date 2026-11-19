@@ -1,0 +1,319 @@
+{
+  "_about": "Demo patients for Swasthya Clinic, Pondicherry. Invented people and invented histories, written by Claudio for the Phoenix demo. Not real medical records. seed-demo-patients.mjs turns this compact format into FHIR. Dates are absolute; 'today' is supplied by seed-demo-day.mjs.",
+  "_codes": {
+    "condition": "SNOMED CT (http://snomed.info/sct). The 'text' is authoritative; if a code fails validation on the server, keep the text and drop the coding.",
+    "lab": "LOINC (http://loinc.org)",
+    "medication": "text only (Indian generic names and dosing; no RxNorm)"
+  },
+  "patients": [
+    {
+      "mrn": "SWC-0101",
+      "photo": "aditya-varma.webp",
+      "name": { "text": "Aditya Varma", "given": ["Aditya"], "family": "Varma" },
+      "gender": "male",
+      "birthDate": "2010-06-12",
+      "address": "Lawspet, Puducherry 605008",
+      "contact": "Mother: Lakshmi Varma",
+      "heightCm": 168,
+      "conditions": [
+        { "code": "195967001", "text": "Asthma", "onset": "2017-08-01", "status": "active" },
+        { "code": "61582004", "text": "Allergic rhinitis", "onset": "2019-11-10", "status": "active" },
+        { "code": "38362002", "text": "Dengue fever", "onset": "2024-10-03", "status": "resolved", "abated": "2024-10-14" }
+      ],
+      "medications": [
+        { "text": "Salbutamol 100 mcg inhaler", "dosage": "2 puffs when wheezy, up to 4 times a day", "status": "active", "since": "2017-08-01" },
+        { "text": "Budesonide 200 mcg inhaler", "dosage": "1 puff twice daily", "status": "active", "since": "2025-07-20" },
+        { "text": "Cetirizine 10 mg tablet", "dosage": "0-0-1 for 7 days", "status": "completed", "since": "2025-12-02" }
+      ],
+      "labs": [
+        { "code": "718-7", "text": "Hemoglobin", "value": 14.1, "unit": "g/dL", "date": "2024-10-05" },
+        { "code": "777-3", "text": "Platelets", "value": 62, "unit": "10*3/uL", "date": "2024-10-05", "flag": "L" },
+        { "code": "777-3", "text": "Platelets", "value": 188, "unit": "10*3/uL", "date": "2024-10-14" }
+      ],
+      "vitals": [
+        { "date": "2025-07-20", "sys": 112, "dia": 70, "hr": 96, "temp": 37.0, "rr": 22, "spo2": 95, "wt": 52.0 },
+        { "date": "2026-03-04", "sys": 110, "dia": 68, "hr": 84, "temp": 36.8, "rr": 16, "spo2": 98, "wt": 55.5 }
+      ],
+      "visitReason": "Wheezing since the rains, worse at night",
+      "story": "Monsoon-season asthma flare in a teenager on a controller inhaler. Shows the vitals trend and a normal-looking patient whose SpO2 is the thing to watch."
+    },
+    {
+      "mrn": "SWC-0102",
+      "photo": "aishwarya-nair.webp",
+      "name": { "text": "Aishwarya Nair", "given": ["Aishwarya"], "family": "Nair" },
+      "gender": "female",
+      "birthDate": "2002-03-08",
+      "address": "Muthialpet, Puducherry 605003",
+      "heightCm": 158,
+      "conditions": [
+        { "code": "87522002", "text": "Iron deficiency anemia", "onset": "2025-09-15", "status": "active" },
+        { "code": "69878008", "text": "Polycystic ovarian syndrome", "onset": "2023-05-20", "status": "active" }
+      ],
+      "medications": [
+        { "text": "Ferrous ascorbate 100 mg + folic acid 1.5 mg tablet", "dosage": "1-0-0 after food", "status": "active", "since": "2025-09-15" },
+        { "text": "Metformin 500 mg tablet", "dosage": "0-0-1 after food", "status": "active", "since": "2023-05-20" }
+      ],
+      "labs": [
+        { "code": "718-7", "text": "Hemoglobin", "value": 9.2, "unit": "g/dL", "date": "2025-09-15", "flag": "L" },
+        { "code": "718-7", "text": "Hemoglobin", "value": 10.4, "unit": "g/dL", "date": "2026-01-10", "flag": "L" },
+        { "code": "2276-4", "text": "Ferritin", "value": 6, "unit": "ng/mL", "date": "2025-09-15", "flag": "L" }
+      ],
+      "vitals": [
+        { "date": "2025-09-15", "sys": 104, "dia": 66, "hr": 98, "temp": 36.7, "rr": 16, "spo2": 98, "wt": 61.0 },
+        { "date": "2026-01-10", "sys": 106, "dia": 68, "hr": 88, "temp": 36.6, "rr": 15, "spo2": 99, "wt": 60.2 }
+      ],
+      "visitReason": "Tiredness and hair fall, follow-up for anaemia",
+      "story": "Haemoglobin improving but not normal after 4 months of iron; no repeat Hb since January — a gentle 'repeat Hb' nudge."
+    },
+    {
+      "mrn": "SWC-0103",
+      "photo": "fathima-beevi.webp",
+      "name": { "text": "Fathima Beevi", "given": ["Fathima"], "family": "Beevi" },
+      "gender": "female",
+      "birthDate": "1978-01-20",
+      "address": "Mudaliarpet, Puducherry 605004",
+      "heightCm": 154,
+      "conditions": [
+        { "code": "44054006", "text": "Type 2 diabetes mellitus", "onset": "2016-04-11", "status": "active" },
+        { "code": "59621000", "text": "Essential hypertension", "onset": "2019-02-02", "status": "active" },
+        { "code": "40930008", "text": "Hypothyroidism", "onset": "2020-08-17", "status": "active" }
+      ],
+      "medications": [
+        { "text": "Metformin 1000 mg SR tablet", "dosage": "1-0-1 after food", "status": "active", "since": "2018-06-01" },
+        { "text": "Glimepiride 2 mg tablet", "dosage": "1-0-0 before breakfast", "status": "active", "since": "2021-03-10" },
+        { "text": "Telmisartan 40 mg tablet", "dosage": "1-0-0", "status": "active", "since": "2019-02-02" },
+        { "text": "Levothyroxine 50 mcg tablet", "dosage": "1-0-0 empty stomach", "status": "active", "since": "2020-08-17" }
+      ],
+      "labs": [
+        { "code": "4548-4", "text": "Hemoglobin A1c", "value": 7.6, "unit": "%", "date": "2025-11-12", "flag": "H" },
+        { "code": "4548-4", "text": "Hemoglobin A1c", "value": 8.1, "unit": "%", "date": "2026-05-08", "flag": "H" },
+        { "code": "4548-4", "text": "Hemoglobin A1c", "value": 8.6, "unit": "%", "date": "2026-08-21", "flag": "H" },
+        { "code": "3016-3", "text": "TSH", "value": 3.2, "unit": "m[IU]/L", "date": "2026-05-08" },
+        { "code": "2160-0", "text": "Creatinine", "value": 0.8, "unit": "mg/dL", "date": "2026-05-08" }
+      ],
+      "vitals": [
+        { "date": "2026-05-08", "sys": 136, "dia": 84, "hr": 80, "temp": 36.8, "rr": 16, "spo2": 98, "wt": 71.0 },
+        { "date": "2026-08-21", "sys": 140, "dia": 86, "hr": 82, "temp": 36.7, "rr": 16, "spo2": 98, "wt": 72.4 }
+      ],
+      "visitReason": "Sugar follow-up; tingling in both feet",
+      "story": "HbA1c rising three readings in a row on two drugs, new tingling feet, and no foot exam or urine albumin on record — the strongest 'check during this visit' case."
+    },
+    {
+      "mrn": "SWC-0104",
+      "photo": "g-subramania-iyer.webp",
+      "name": { "text": "G. Subramania Iyer", "given": ["Subramania"], "family": "Iyer", "initials": "G." },
+      "gender": "male",
+      "birthDate": "1968-09-02",
+      "address": "Reddiarpalayam, Puducherry 605010",
+      "heightCm": 170,
+      "conditions": [
+        { "code": "414545008", "text": "Ischemic heart disease", "onset": "2022-01-14", "status": "active", "note": "Angioplasty with one stent, 2022" },
+        { "code": "59621000", "text": "Essential hypertension", "onset": "2015-06-01", "status": "active" },
+        { "code": "55822004", "text": "Hyperlipidemia", "onset": "2015-06-01", "status": "active" },
+        { "code": "714628002", "text": "Prediabetes", "onset": "2021-03-09", "status": "active" }
+      ],
+      "medications": [
+        { "text": "Aspirin 75 mg tablet", "dosage": "0-1-0 after food", "status": "active", "since": "2022-01-14" },
+        { "text": "Atorvastatin 40 mg tablet", "dosage": "0-0-1", "status": "active", "since": "2022-01-14" },
+        { "text": "Metoprolol succinate 25 mg tablet", "dosage": "1-0-0", "status": "active", "since": "2022-01-14" },
+        { "text": "Ramipril 5 mg tablet", "dosage": "1-0-0", "status": "active", "since": "2022-01-14" },
+        { "text": "Clopidogrel 75 mg tablet", "dosage": "0-1-0", "status": "completed", "since": "2022-01-14" }
+      ],
+      "labs": [
+        { "code": "4548-4", "text": "Hemoglobin A1c", "value": 6.2, "unit": "%", "date": "2023-02-18", "flag": "H" },
+        { "code": "18262-6", "text": "LDL cholesterol (direct)", "value": 92, "unit": "mg/dL", "date": "2025-08-30", "flag": "H" },
+        { "code": "2160-0", "text": "Creatinine", "value": 1.0, "unit": "mg/dL", "date": "2025-08-30" }
+      ],
+      "vitals": [
+        { "date": "2025-08-30", "sys": 132, "dia": 82, "hr": 64, "temp": 36.6, "rr": 15, "spo2": 98, "wt": 78.0 },
+        { "date": "2026-05-16", "sys": 138, "dia": 86, "hr": 66, "temp": 36.7, "rr": 15, "spo2": 97, "wt": 79.6 }
+      ],
+      "visitReason": "BP review, mild breathlessness climbing stairs",
+      "story": "Cardiac patient on the right drugs, but prediabetic with no HbA1c since Feb 2023 and LDL above the post-stent target. Exertional breathlessness should make the doctor look twice."
+    },
+    {
+      "mrn": "SWC-0105",
+      "photo": "m-maragatham.webp",
+      "name": { "text": "M. Maragatham", "given": ["Maragatham"], "initials": "M." },
+      "gender": "female",
+      "birthDate": "1974-04-15",
+      "address": "Ariyankuppam, Puducherry 605007",
+      "heightCm": 152,
+      "conditions": [
+        { "code": "239873007", "text": "Osteoarthritis of knee", "onset": "2021-10-05", "status": "active" },
+        { "code": "59621000", "text": "Essential hypertension", "onset": "2020-01-22", "status": "active" },
+        { "code": "414916001", "text": "Obesity", "onset": "2021-10-05", "status": "active" }
+      ],
+      "medications": [
+        { "text": "Amlodipine 5 mg tablet", "dosage": "1-0-0", "status": "active", "since": "2020-01-22" },
+        { "text": "Calcium carbonate 500 mg + vitamin D3 250 IU tablet", "dosage": "0-1-0", "status": "active", "since": "2021-10-05" },
+        { "text": "Paracetamol 650 mg tablet", "dosage": "when needed for pain, up to 3 a day", "status": "active", "since": "2021-10-05" },
+        { "text": "Diclofenac 50 mg tablet", "dosage": "1-0-1 after food for 5 days", "status": "completed", "since": "2026-06-11" }
+      ],
+      "labs": [
+        { "code": "2160-0", "text": "Creatinine", "value": 0.9, "unit": "mg/dL", "date": "2025-03-14" }
+      ],
+      "vitals": [
+        { "date": "2025-03-14", "sys": 142, "dia": 88, "hr": 78, "temp": 36.8, "rr": 16, "spo2": 98, "wt": 76.0 },
+        { "date": "2026-06-11", "sys": 146, "dia": 90, "hr": 80, "temp": 36.9, "rr": 16, "spo2": 98, "wt": 77.8 }
+      ],
+      "visitReason": "Knee pain, difficulty squatting and climbing steps",
+      "story": "Single-name patient with an initial — the reason family name is optional. Repeated painkiller courses with uncontrolled BP; worth asking about over-the-counter NSAIDs."
+    },
+    {
+      "mrn": "SWC-0106",
+      "photo": "meenakshi-ammal.webp",
+      "name": { "text": "Meenakshi Ammal", "given": ["Meenakshi"], "family": "Ammal" },
+      "gender": "female",
+      "birthDate": "1948-11-30",
+      "address": "White Town, Puducherry 605001",
+      "contact": "Son: K. Ramesh",
+      "heightCm": 150,
+      "conditions": [
+        { "code": "44054006", "text": "Type 2 diabetes mellitus", "onset": "2002-07-01", "status": "active" },
+        { "code": "433144002", "text": "Chronic kidney disease stage 3", "onset": "2024-02-19", "status": "active" },
+        { "code": "59621000", "text": "Essential hypertension", "onset": "2005-03-01", "status": "active" },
+        { "code": "193570009", "text": "Cataract", "onset": "2020-09-01", "status": "resolved", "abated": "2021-02-15", "note": "Right eye surgery 2021" }
+      ],
+      "medications": [
+        { "text": "Glimepiride 2 mg tablet", "dosage": "1-0-1 before food", "status": "active", "since": "2019-05-01" },
+        { "text": "Linagliptin 5 mg tablet", "dosage": "1-0-0", "status": "active", "since": "2024-02-19" },
+        { "text": "Amlodipine 5 mg tablet", "dosage": "1-0-0", "status": "active", "since": "2005-03-01" },
+        { "text": "Metformin 500 mg tablet", "dosage": "1-0-1", "status": "stopped", "since": "2010-01-01", "note": "Stopped 2024 for kidney function" }
+      ],
+      "labs": [
+        { "code": "2160-0", "text": "Creatinine", "value": 1.3, "unit": "mg/dL", "date": "2024-02-19", "flag": "H" },
+        { "code": "33914-3", "text": "eGFR", "value": 41, "unit": "mL/min/1.73m2", "date": "2024-02-19", "flag": "L" },
+        { "code": "4548-4", "text": "Hemoglobin A1c", "value": 6.4, "unit": "%", "date": "2026-07-03" },
+        { "code": "1558-6", "text": "Fasting glucose", "value": 74, "unit": "mg/dL", "date": "2026-07-03" }
+      ],
+      "vitals": [
+        { "date": "2026-03-12", "sys": 138, "dia": 78, "hr": 76, "temp": 36.6, "rr": 16, "spo2": 97, "wt": 54.0 },
+        { "date": "2026-07-03", "sys": 132, "dia": 76, "hr": 74, "temp": 36.5, "rr": 16, "spo2": 97, "wt": 52.6 }
+      ],
+      "visitReason": "Giddiness in the mornings, came with son",
+      "story": "78-year-old with CKD on twice-daily glimepiride, a low fasting sugar and an HbA1c of 6.4 — morning giddiness may be hypoglycaemia. Kidney function not rechecked since Feb 2024. A great 'MedGemma catches it' moment."
+    },
+    {
+      "mrn": "SWC-0107",
+      "photo": "p-shruthi.webp",
+      "name": { "text": "P. Shruthi", "given": ["Shruthi"], "initials": "P." },
+      "gender": "female",
+      "birthDate": "1993-07-22",
+      "address": "Saram, Puducherry 605013",
+      "heightCm": 160,
+      "conditions": [
+        { "code": "40930008", "text": "Hypothyroidism", "onset": "2019-12-03", "status": "active" },
+        { "code": "37796009", "text": "Migraine", "onset": "2014-06-01", "status": "active" }
+      ],
+      "medications": [
+        { "text": "Levothyroxine 75 mcg tablet", "dosage": "1-0-0 empty stomach", "status": "active", "since": "2022-04-01" },
+        { "text": "Naproxen 250 mg tablet", "dosage": "when needed for migraine", "status": "active", "since": "2014-06-01" }
+      ],
+      "labs": [
+        { "code": "3016-3", "text": "TSH", "value": 2.1, "unit": "m[IU]/L", "date": "2026-02-27" }
+      ],
+      "vitals": [
+        { "date": "2026-02-27", "sys": 110, "dia": 72, "hr": 76, "temp": 36.7, "rr": 15, "spo2": 99, "wt": 58.0 }
+      ],
+      "visitReason": "Fever for 3 days with body ache and headache",
+      "story": "Monsoon fever in Pondicherry — dengue season. On naproxen for migraine, which is a problem if this is dengue (bleeding risk). Today's temperature will be high; the nudge is 'NS1/platelets and avoid NSAIDs'."
+    },
+    {
+      "mrn": "SWC-0108",
+      "photo": "r-karthikeyan.webp",
+      "name": { "text": "R. Karthikeyan", "given": ["Karthikeyan"], "initials": "R." },
+      "gender": "male",
+      "birthDate": "1976-02-11",
+      "address": "Villianur, Puducherry 605110",
+      "heightCm": 172,
+      "conditions": [
+        { "code": "44054006", "text": "Type 2 diabetes mellitus", "onset": "2025-10-08", "status": "active" },
+        { "code": "197321007", "text": "Fatty liver", "onset": "2025-10-08", "status": "active" }
+      ],
+      "medications": [
+        { "text": "Metformin 500 mg tablet", "dosage": "1-0-1 after food", "status": "active", "since": "2025-10-08" }
+      ],
+      "labs": [
+        { "code": "4548-4", "text": "Hemoglobin A1c", "value": 9.1, "unit": "%", "date": "2025-10-08", "flag": "H" },
+        { "code": "4548-4", "text": "Hemoglobin A1c", "value": 7.4, "unit": "%", "date": "2026-04-15", "flag": "H" },
+        { "code": "1742-6", "text": "ALT", "value": 68, "unit": "U/L", "date": "2025-10-08", "flag": "H" }
+      ],
+      "smoking": "Current every day smoker",
+      "vitals": [
+        { "date": "2025-10-08", "sys": 138, "dia": 88, "hr": 84, "temp": 36.8, "rr": 16, "spo2": 97, "wt": 88.0 },
+        { "date": "2026-04-15", "sys": 134, "dia": 86, "hr": 82, "temp": 36.7, "rr": 16, "spo2": 97, "wt": 85.2 }
+      ],
+      "visitReason": "Sugar follow-up after 6 months",
+      "story": "New diabetic doing well — HbA1c 9.1 to 7.4 and losing weight. Still smoking; lipids and eye check never done. A positive story with two easy nudges."
+    },
+    {
+      "mrn": "SWC-0109",
+      "photo": "s-nikhil-kumar.webp",
+      "name": { "text": "S. Nikhil Kumar", "given": ["Nikhil", "Kumar"], "initials": "S." },
+      "gender": "male",
+      "birthDate": "1997-05-05",
+      "address": "Kalapet, Puducherry 605014",
+      "heightCm": 176,
+      "conditions": [
+        { "code": "279039007", "text": "Low back pain", "onset": "2026-09-20", "status": "active" },
+        { "code": "34713006", "text": "Vitamin D deficiency", "onset": "2026-09-20", "status": "active" }
+      ],
+      "medications": [
+        { "text": "Cholecalciferol 60,000 IU sachet", "dosage": "once a week for 8 weeks", "status": "active", "since": "2026-09-20" },
+        { "text": "Aceclofenac 100 mg + paracetamol 325 mg tablet", "dosage": "1-0-1 after food for 5 days", "status": "completed", "since": "2026-09-20" }
+      ],
+      "labs": [
+        { "code": "1989-3", "text": "25-hydroxyvitamin D", "value": 11, "unit": "ng/mL", "date": "2026-09-20", "flag": "L" }
+      ],
+      "vitals": [
+        { "date": "2026-09-20", "sys": 118, "dia": 76, "hr": 72, "temp": 36.6, "rr": 14, "spo2": 99, "wt": 74.0 }
+      ],
+      "visitReason": "Back pain not better, sits 10 hours a day at work",
+      "story": "Young IT worker from Kalapet: desk-job back pain and low vitamin D. Mostly normal — useful as the 'quick, routine visit' in the demo."
+    },
+    {
+      "mrn": "SWC-0110",
+      "photo": "v-joseph.webp",
+      "name": { "text": "V. Joseph", "given": ["Joseph"], "initials": "V." },
+      "gender": "male",
+      "birthDate": "1958-08-19",
+      "address": "Ozhukarai, Puducherry 605010",
+      "heightCm": 166,
+      "conditions": [
+        { "code": "13645005", "text": "Chronic obstructive pulmonary disease", "onset": "2018-11-20", "status": "active" },
+        { "code": "59621000", "text": "Essential hypertension", "onset": "2012-04-01", "status": "active" },
+        { "code": "266569009", "text": "Benign prostatic hyperplasia", "onset": "2023-06-14", "status": "active" }
+      ],
+      "medications": [
+        { "text": "Tiotropium 18 mcg rotacap", "dosage": "1 inhalation daily", "status": "active", "since": "2018-11-20" },
+        { "text": "Salbutamol 100 mcg inhaler", "dosage": "2 puffs when breathless", "status": "active", "since": "2018-11-20" },
+        { "text": "Amlodipine 5 mg tablet", "dosage": "1-0-0", "status": "active", "since": "2012-04-01" },
+        { "text": "Tamsulosin 0.4 mg capsule", "dosage": "0-0-1", "status": "active", "since": "2023-06-14" }
+      ],
+      "labs": [
+        { "code": "718-7", "text": "Hemoglobin", "value": 15.8, "unit": "g/dL", "date": "2025-12-05" }
+      ],
+      "smoking": "Former smoker",
+      "vitals": [
+        { "date": "2025-12-05", "sys": 136, "dia": 80, "hr": 86, "temp": 36.8, "rr": 20, "spo2": 95, "wt": 61.0 },
+        { "date": "2026-06-18", "sys": 134, "dia": 78, "hr": 88, "temp": 36.9, "rr": 22, "spo2": 94, "wt": 59.4 }
+      ],
+      "visitReason": "More breathless than usual, cough with sputum for a week",
+      "story": "COPD in a former smoker, SpO2 drifting down and weight falling over a year. Today's SpO2 will be lower still — the vitals tiles should flag it."
+    }
+  ],
+  "todaysVitals": {
+    "_about": "Readings for the demo morning, used by seed-demo-day.mjs for patients who are past the front desk. Abnormal on purpose where the story needs it.",
+    "SWC-0101": { "sys": 114, "dia": 70, "hr": 104, "temp": 37.1, "rr": 24, "spo2": 94, "wt": 56.0 },
+    "SWC-0102": { "sys": 104, "dia": 64, "hr": 92, "temp": 36.7, "rr": 16, "spo2": 99, "wt": 59.8 },
+    "SWC-0103": { "sys": 146, "dia": 90, "hr": 84, "temp": 36.8, "rr": 16, "spo2": 98, "wt": 73.1 },
+    "SWC-0104": { "sys": 148, "dia": 92, "hr": 72, "temp": 36.7, "rr": 18, "spo2": 96, "wt": 80.4 },
+    "SWC-0105": { "sys": 152, "dia": 94, "hr": 80, "temp": 36.8, "rr": 16, "spo2": 98, "wt": 78.2 },
+    "SWC-0106": { "sys": 118, "dia": 70, "hr": 92, "temp": 36.5, "rr": 16, "spo2": 97, "wt": 52.0 },
+    "SWC-0107": { "sys": 102, "dia": 64, "hr": 108, "temp": 39.2, "rr": 20, "spo2": 98, "wt": 57.2 },
+    "SWC-0108": { "sys": 132, "dia": 84, "hr": 80, "temp": 36.7, "rr": 16, "spo2": 97, "wt": 83.6 },
+    "SWC-0109": { "sys": 120, "dia": 78, "hr": 70, "temp": 36.6, "rr": 14, "spo2": 99, "wt": 74.4 },
+    "SWC-0110": { "sys": 138, "dia": 80, "hr": 96, "temp": 37.4, "rr": 24, "spo2": 91, "wt": 58.6 }
+  }
+}
