@@ -51,7 +51,7 @@ export function PatientAvatar({
       aria-hidden="true"
       className={cn(
         base,
-        "flex items-center justify-center bg-accent font-mono font-medium text-accent-foreground",
+        "flex items-center justify-center bg-accent font-sans font-medium text-accent-foreground",
       )}
     >
       {patient ? patientInitials(patient) : "?"}
