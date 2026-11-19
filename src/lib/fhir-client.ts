@@ -231,6 +231,37 @@ export function buildMedicationsUrl(patientId: string, opts: ClinicalSearchOptio
   return `${PROXY}/MedicationRequest?patient=${encodeURIComponent(patientId)}${status}&_include=MedicationRequest:medication&_count=${BULK_PAGE_SIZE}`;
 }
 
+/** The patient's lab results, newest first: one page of 100 (spec 04 C). */
+export function buildLabsUrl(patientId: string): string {
+  return `${PROXY}/Observation?patient=${encodeURIComponent(patientId)}&category=laboratory&_sort=-date&_count=100`;
+}
+
+/** Active allergies and intolerances. */
+export function buildAllergiesUrl(patientId: string): string {
+  return `${PROXY}/AllergyIntolerance?patient=${encodeURIComponent(patientId)}&clinical-status=active`;
+}
+
+/** The patient's five most recent Encounters, at any facility. */
+export function buildRecentEncountersUrl(patientId: string): string {
+  return `${PROXY}/Encounter?patient=${encodeURIComponent(patientId)}&_sort=-date&_count=5`;
+}
+
+/** LOINC 72166-2, tobacco smoking status. */
+export const SMOKING_STATUS_LOINC = "72166-2";
+
+/** The latest tobacco smoking status Observation. */
+export function buildSmokingStatusUrl(patientId: string): string {
+  return `${PROXY}/Observation?patient=${encodeURIComponent(patientId)}&code=${SMOKING_STATUS_LOINC}&_sort=-date&_count=1`;
+}
+
+/** LOINC 34108-1, Outpatient Note: the type of the note saved when a visit is finished. */
+export const OUTPATIENT_NOTE_LOINC = "34108-1";
+
+/** The outpatient note(s) written on one Encounter. */
+export function buildVisitNoteUrl(encounterId: string): string {
+  return `${PROXY}/DocumentReference?encounter=${encodeURIComponent(encounterId)}&type=${OUTPATIENT_NOTE_LOINC}`;
+}
+
 // ---------------------------------------------------------------------------------------------
 // Visits: Appointment + Encounter (Stage 2)
 
