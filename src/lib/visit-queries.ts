@@ -29,7 +29,12 @@ import {
   type DayVisitsResult,
 } from "./fhir-client";
 import { latestHeightQuery, vitalsKey } from "./patient-queries";
-import { buildVitalsTransaction, type VitalsValues } from "./vitals-entry";
+import {
+  buildVitalsCorrection,
+  buildVitalsTransaction,
+  type RecordedVitals,
+  type VitalsValues,
+} from "./vitals-entry";
 import type { FhirPatient } from "./patient";
 import { patientDisplayName } from "./patient";
 import {
@@ -472,6 +477,63 @@ export function useRecordVitals() {
       }
       const who = visit.patient ? patientDisplayName(visit.patient) : "Patient";
       toast.success(`Vitals recorded: ${who} is ready for the doctor`);
+    },
+    onSettled: (_data, _error, { visit }) =>
+      queryClient.invalidateQueries({ queryKey: dayVisitsKey(visitDate(visit)) }),
+  });
+}
+
+// ---------------------------------------------------------------------------------------------
+// Correcting vitals before the doctor calls in (spec 04 F)
+
+export interface CorrectVitalsInput {
+  visit: Visit;
+  values: VitalsValues;
+  recorded: RecordedVitals;
+}
+
+/**
+ * Saves corrections to a visit's vitals in ONE transaction (changed Observations amended, new ones
+ * added, cleared ones entered-in-error), guarded by the Encounter's version: if the doctor has
+ * called the patient in meanwhile, nothing is saved. Resolves false when nothing had changed.
+ */
+export function useCorrectVitals() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationKey: VISIT_MUTATION,
+    mutationFn: async ({ visit, values, recorded }: CorrectVitalsInput) => {
+      const encounter = visit.encounter;
+      if (!encounter?.id || !visit.patientId) throw new Error("Check the patient in first.");
+      if (visit.stage !== "ready") {
+        throw new Error("The doctor has already called this patient in.");
+      }
+      const clinic = await queryClient.fetchQuery(clinicQuery);
+      const bundle = buildVitalsCorrection({
+        values,
+        recorded,
+        patient: {
+          reference: `Patient/${visit.patientId}`,
+          ...(visit.patient ? { display: patientDisplayName(visit.patient) } : {}),
+        },
+        encounter: { ...encounter, id: encounter.id },
+        performer: clinic.frontDesk,
+        now: new Date(),
+      });
+      if (!bundle) return null;
+      const response = await postTransaction(bundle);
+      const saved = (response.entry ?? []).flatMap((e) => (e.resource ? [e.resource] : []));
+      return saved.filter((r) => r.resourceType === "Observation") as FhirObservation[];
+    },
+    onSuccess: (observations, { visit }) => {
+      if (!observations) return;
+      patchDay(queryClient, visitDate(visit), {
+        removeObservationIds: observations.flatMap((o) => (o.id ? [o.id] : [])),
+        observations,
+      });
+      if (visit.patientId)
+        void queryClient.invalidateQueries({ queryKey: vitalsKey(visit.patientId) });
+      const who = visit.patient ? patientDisplayName(visit.patient) : "Patient";
+      toast.success(`Vitals corrected: ${who}`);
     },
     onSettled: (_data, _error, { visit }) =>
       queryClient.invalidateQueries({ queryKey: dayVisitsKey(visitDate(visit)) }),

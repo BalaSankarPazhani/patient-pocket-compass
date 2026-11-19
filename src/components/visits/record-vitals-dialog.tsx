@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState, type FormEvent, type KeyboardEvent } from "react";
+import { toast } from "sonner";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertCircle, Loader2 } from "lucide-react";
 
@@ -27,13 +28,15 @@ import { useTempUnit } from "@/hooks/use-temp-unit";
 import { isVersionConflict } from "@/lib/fhir-client";
 import { patientDisplayName } from "@/lib/patient";
 import { latestHeightQuery } from "@/lib/patient-queries";
-import { clinicQuery, useRecordVitals } from "@/lib/visit-queries";
+import { clinicQuery, useCorrectVitals, useRecordVitals } from "@/lib/visit-queries";
 import type { Visit } from "@/lib/visits";
 import {
   bmiCategory,
   checkVitals,
+  draftFromRecorded,
   emptyVitalsDraft,
   fieldRule,
+  recordedVitals,
   type VitalField,
   type VitalsDraft,
 } from "@/lib/vitals-entry";
@@ -43,13 +46,16 @@ interface Props {
   visit: Visit;
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  /** "edit": correct the vitals already recorded on this visit (before the doctor calls in). */
+  mode?: "record" | "edit";
 }
 
 /**
  * Record vitals for a visit at the front desk: a dialog, or a bottom sheet at phone width.
- * Saving is one FHIR transaction that also sends the patient to the doctor.
+ * Saving is one FHIR transaction that also sends the patient to the doctor. In "edit" mode the
+ * form opens with what was recorded and saves only the corrections, also in one transaction.
  */
-export function RecordVitalsDialog({ visit, open, onOpenChange }: Props) {
+export function RecordVitalsDialog({ visit, open, onOpenChange, mode = "record" }: Props) {
   const isMobile = useIsMobile();
   const name = visit.patient ? patientDisplayName(visit.patient) : "Patient";
   const description = `Token ${visit.token ?? "—"}${visit.reason ? ` · ${visit.reason}` : ""}`;
@@ -62,7 +68,7 @@ export function RecordVitalsDialog({ visit, open, onOpenChange }: Props) {
     <div className="flex items-center gap-4 text-left">
       <PatientAvatar patient={visit.patient} size="lg" />
       <div className="min-w-0">
-        <p className="eyebrow">Record vitals</p>
+        <p className="eyebrow">{mode === "edit" ? "Correct vitals" : "Record vitals"}</p>
         {isMobile ? (
           <>
             <SheetTitle className="font-display text-2xl">{name}</SheetTitle>
@@ -78,7 +84,9 @@ export function RecordVitalsDialog({ visit, open, onOpenChange }: Props) {
     </div>
   );
   // The form unmounts on close, so every open starts empty.
-  const form = open ? <VitalsForm visit={visit} onDone={() => onOpenChange(false)} /> : null;
+  const form = open ? (
+    <VitalsForm visit={visit} mode={mode} onDone={() => onOpenChange(false)} />
+  ) : null;
 
   if (isMobile) {
     return (
@@ -121,14 +129,29 @@ const ORDER: VitalField[] = [
   "weight",
 ];
 
-function VitalsForm({ visit, onDone }: { visit: Visit; onDone: () => void }) {
+function VitalsForm({
+  visit,
+  mode,
+  onDone,
+}: {
+  visit: Visit;
+  mode: "record" | "edit";
+  onDone: () => void;
+}) {
   const queryClient = useQueryClient();
+  const editing = mode === "edit";
   const [tempUnit, setTempUnit] = useTempUnit();
-  const [draft, setDraft] = useState<VitalsDraft>(() => emptyVitalsDraft(tempUnit));
+  // What was recorded, as read when the form opened (corrections are made against this).
+  const [recorded] = useState(() => recordedVitals(visit.observations));
+  const [draft, setDraft] = useState<VitalsDraft>(() =>
+    editing ? draftFromRecorded(recorded, tempUnit) : emptyVitalsDraft(tempUnit),
+  );
   const [prefilledHeight, setPrefilledHeight] = useState("");
   const [submitted, setSubmitted] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const record = useRecordVitals();
+  const correct = useCorrectVitals();
+  const saving = editing ? correct.isPending : record.isPending;
 
   // Warm the clinic lookup (for the performer) so the save itself is a single request.
   useEffect(() => {
@@ -137,14 +160,16 @@ function VitalsForm({ visit, onDone }: { visit: Visit; onDone: () => void }) {
 
   const height = useQuery({
     ...latestHeightQuery(visit.patientId ?? ""),
-    enabled: Boolean(visit.patientId),
+    enabled: Boolean(visit.patientId) && !editing,
   });
+  // Record mode only: a correction starts from what was recorded (and the cached latest height
+  // must not mark the recorded height as "unchanged, don't save").
   useEffect(() => {
-    if (typeof height.data !== "number") return;
+    if (editing || typeof height.data !== "number") return;
     const text = String(height.data);
     setDraft((d) => (d.height ? d : { ...d, height: text }));
     setPrefilledHeight((p) => p || text);
-  }, [height.data]);
+  }, [height.data, editing]);
 
   const check = useMemo(() => checkVitals(draft, prefilledHeight), [draft, prefilledHeight]);
   const set = (field: VitalField, value: string) => setDraft((d) => ({ ...d, [field]: value }));
@@ -164,12 +189,19 @@ function VitalsForm({ visit, onDone }: { visit: Visit; onDone: () => void }) {
       return;
     }
     try {
-      await record.mutateAsync({ visit, values: check.values });
+      if (editing) {
+        const saved = await correct.mutateAsync({ visit, values: check.values, recorded });
+        if (!saved) toast.info("Nothing changed, so nothing was saved.");
+      } else {
+        await record.mutateAsync({ visit, values: check.values });
+      }
       onDone();
     } catch (error) {
       setSaveError(
         isVersionConflict(error)
-          ? "This visit was changed on another device, so nothing was saved. The queue has been refreshed — check the patient is still waiting, then save again."
+          ? editing
+            ? "The doctor may have called this patient in, or the visit changed on another device, so nothing was saved. The queue has been refreshed."
+            : "This visit was changed on another device, so nothing was saved. The queue has been refreshed — check the patient is still waiting, then save again."
           : error instanceof Error
             ? `Nothing was saved. ${error.message}`
             : "Nothing was saved. Try again.",
@@ -332,9 +364,9 @@ function VitalsForm({ visit, onDone }: { visit: Visit; onDone: () => void }) {
         <Button type="button" variant="outline" className="h-12 px-5 text-base" onClick={onDone}>
           Cancel
         </Button>
-        <Button type="submit" className="h-12 px-5 text-base" disabled={record.isPending}>
-          {record.isPending && <Loader2 className="animate-spin" />}
-          Save and send to doctor
+        <Button type="submit" className="h-12 px-5 text-base" disabled={saving}>
+          {saving && <Loader2 className="animate-spin" />}
+          {editing ? "Save corrections" : "Save and send to doctor"}
         </Button>
       </div>
     </form>
