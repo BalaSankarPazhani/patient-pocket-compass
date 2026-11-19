@@ -19,8 +19,8 @@ Plan to the Medblocks FHIR challenge: demo-ready **Nov 25 (T-7)**, video **Dec 1
 | H | Hardening: accessibility pass, performance audit on the live app, empty/error states, tenant clean, docs final | 1.0.0 | ⏳ Nov 28–30 |
 | V | Demo video (≈3 min, one clinic evening), README final, submission | — | ⏳ Dec 1–2 |
 
-**Covered:** 5 of 11 planned steps on day 2 of 15. All nine challenge requirements (CH-1…9) are done; 6 of 12
-clinic requirements done (CL-1…6, CL-7, CL-8 since 0.5.0 → 8 of 12).
+**Covered:** 5 of 11 planned steps on day 2 of 15. All nine challenge requirements (CH-1…9) are done; 8 of 12
+clinic requirements are done (CL-1…8).
 
 ## Judging criteria → where the points come from
 
