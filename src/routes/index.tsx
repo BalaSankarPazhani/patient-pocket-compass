@@ -9,12 +9,13 @@ import { PatientAvatar } from "@/components/patients/patient-avatar";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { BookAppointmentDialog } from "@/components/visits/book-appointment-dialog";
+import { ClinicDayLine } from "@/components/visits/clinic-day-line";
 import { QueueTiles } from "@/components/visits/queue-tiles";
 import { VisitList } from "@/components/visits/visit-list";
 import { useNow } from "@/hooks/use-now";
 import { useOpenVisit } from "@/hooks/use-open-visit";
 import { useRole } from "@/hooks/use-role";
-import { clinicDate, formatClinicDay, formatDuration } from "@/lib/clinic-time";
+import { clinicDate, formatDuration } from "@/lib/clinic-time";
 import { patientDisplayName } from "@/lib/patient";
 import { dayVisitsQuery, useVisitActions } from "@/lib/visit-queries";
 import { nextToCall, queueStats, sortQueue, toVisits, waitingMinutes } from "@/lib/visits";
@@ -66,7 +67,7 @@ function QueuePage() {
             <h1 className="font-display text-4xl tracking-tight text-foreground sm:text-5xl">
               Queue
             </h1>
-            <p className="mt-2 text-lg text-muted-foreground">{formatClinicDay(today)}</p>
+            <ClinicDayLine date={today} now={now} />
           </div>
           {role === "front-desk" && (
             <Button size="lg" className="h-12 px-5 text-base" onClick={() => setBooking(true)}>

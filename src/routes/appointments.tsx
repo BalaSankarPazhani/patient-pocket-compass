@@ -9,10 +9,11 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { BookAppointmentDialog } from "@/components/visits/book-appointment-dialog";
+import { ClinicDayLine } from "@/components/visits/clinic-day-line";
 import { VisitList } from "@/components/visits/visit-list";
 import { useNow } from "@/hooks/use-now";
 import { useRole } from "@/hooks/use-role";
-import { addDays, clinicDate, formatClinicDay } from "@/lib/clinic-time";
+import { addDays, clinicDate } from "@/lib/clinic-time";
 import { isValidIsoDate } from "@/lib/patient";
 import { dayVisitsQuery, useVisitActions } from "@/lib/visit-queries";
 import { sortByStart, toVisits } from "@/lib/visits";
@@ -62,10 +63,7 @@ function AppointmentsPage() {
             <h1 className="font-display text-4xl tracking-tight text-foreground sm:text-5xl">
               Appointments
             </h1>
-            <p className="mt-2 text-lg text-muted-foreground">
-              {formatClinicDay(date)}
-              {date === today ? " · today" : ""}
-            </p>
+            <ClinicDayLine date={date} now={now} />
           </div>
           {role === "front-desk" && (
             <Button size="lg" className="h-12 px-5 text-base" onClick={() => setBooking(true)}>
