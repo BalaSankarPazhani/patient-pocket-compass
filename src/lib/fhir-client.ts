@@ -169,11 +169,22 @@ export function buildVitalsUrl(patientId: string, codes: string[]): string {
   return `${PROXY}/Observation?subject=Patient/${encodeURIComponent(patientId)}&code=${codes.join(",")}&_count=${BULK_PAGE_SIZE}`;
 }
 
-export function buildConditionsUrl(patientId: string): string {
-  return `${PROXY}/Condition?patient=${encodeURIComponent(patientId)}&_count=${BULK_PAGE_SIZE}`;
+interface ClinicalSearchOptions {
+  /** Every record, not only active ones (the "Show history" view). */
+  includeHistory?: boolean;
 }
 
-/** Includes referenced Medication resources so their names can be shown. */
-export function buildMedicationsUrl(patientId: string): string {
-  return `${PROXY}/MedicationRequest?patient=${encodeURIComponent(patientId)}&_include=MedicationRequest:medication&_count=${BULK_PAGE_SIZE}`;
+/** Active conditions only, unless history is requested. */
+export function buildConditionsUrl(patientId: string, opts: ClinicalSearchOptions = {}): string {
+  const status = opts.includeHistory ? "" : "&clinical-status=active";
+  return `${PROXY}/Condition?patient=${encodeURIComponent(patientId)}${status}&_count=${BULK_PAGE_SIZE}`;
+}
+
+/**
+ * Active medication requests only, unless history is requested. Includes referenced
+ * Medication resources so their names can be shown.
+ */
+export function buildMedicationsUrl(patientId: string, opts: ClinicalSearchOptions = {}): string {
+  const status = opts.includeHistory ? "" : "&status=active";
+  return `${PROXY}/MedicationRequest?patient=${encodeURIComponent(patientId)}${status}&_include=MedicationRequest:medication&_count=${BULK_PAGE_SIZE}`;
 }

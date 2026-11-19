@@ -161,6 +161,8 @@ export interface ConditionRow {
   id: string;
   name: string;
   onset: string | null;
+  /** Condition.clinicalStatus code, e.g. "active" or "resolved"; null when not recorded. */
+  clinicalStatus: string | null;
 }
 
 /** Condition name and onset date, most recent onset first; conditions without onset last. */
@@ -174,10 +176,12 @@ export function toConditionRows(conditions: FhirResource[]): ConditionRow[] {
         onsetPeriod?.start ??
         (r["onsetString"] as string | undefined) ??
         null;
+      const status = r["clinicalStatus"] as FhirCodeableConcept | undefined;
       return {
         id: r.id ?? `condition-${i}`,
         name: conceptName(r["code"] as FhirCodeableConcept | undefined) ?? "Unnamed condition",
         onset,
+        clinicalStatus: status?.coding?.find((c) => c.code)?.code ?? null,
       };
     })
     .sort((a, b) => {
@@ -185,6 +189,37 @@ export function toConditionRows(conditions: FhirResource[]): ConditionRow[] {
       if (!b.onset) return -1;
       return b.onset.localeCompare(a.onset);
     });
+}
+
+/** SNOMED CT semantic tags that are not diagnoses: social history, situations, findings. */
+const FINDING_TAGS = new Set(["finding", "situation"]);
+
+/** The SNOMED CT semantic tag at the end of a display text, e.g. "disorder"; null when absent. */
+export function semanticTag(display: string): string | null {
+  const m = /\(([^()]+)\)\s*$/.exec(display);
+  return m ? m[1]!.trim().toLowerCase() : null;
+}
+
+export interface ConditionGroups {
+  diagnoses: ConditionRow[];
+  /** "(finding)" and "(situation)" rows, e.g. employment, stress, medication review due. */
+  findings: ConditionRow[];
+}
+
+/** Splits condition rows by semantic tag; rows without a tag count as diagnoses. Order is kept. */
+export function groupConditionRows(rows: ConditionRow[]): ConditionGroups {
+  const groups: ConditionGroups = { diagnoses: [], findings: [] };
+  for (const row of rows) {
+    const tag = semanticTag(row.name);
+    (tag && FINDING_TAGS.has(tag) ? groups.findings : groups.diagnoses).push(row);
+  }
+  return groups;
+}
+
+/** Rows from the unfiltered list that are not in the active list: the patient's history. */
+export function historyRows<T extends { id: string }>(all: T[], active: T[]): T[] {
+  const activeIds = new Set(active.map((r) => r.id));
+  return all.filter((r) => !activeIds.has(r.id));
 }
 
 export interface MedicationRow {
