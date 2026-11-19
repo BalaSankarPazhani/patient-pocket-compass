@@ -1,0 +1,360 @@
+/**
+ * React Query options and mutations for visits. One query per clinic day (["visits", "day",
+ * date]) holds that day's Appointments, Encounters and Patients from a single request; the
+ * queue, the appointments page and the patient page's visit bar all read it.
+ *
+ * Status changes are optimistic: the cached day is updated at once (so tiles and rows move
+ * instantly), rolled back if the server refuses, replaced with the server's copies on success,
+ * and then the day is refetched once.
+ */
+import {
+  queryOptions,
+  useMutation,
+  useMutationState,
+  useQueryClient,
+  type QueryClient,
+} from "@tanstack/react-query";
+import { toast } from "sonner";
+
+import { clinicDate, clinicDayBounds } from "./clinic-time";
+import {
+  buildClinicUrl,
+  createResource,
+  getDayVisits,
+  isVersionConflict,
+  searchBundleResources,
+  updateResource,
+  type DayVisitsResult,
+} from "./fhir-client";
+import type { FhirPatient } from "./patient";
+import { patientDisplayName } from "./patient";
+import {
+  ID_SYSTEM,
+  TOKEN_SYSTEM,
+  buildAppointment,
+  buildCheckInEncounter,
+  nextToken,
+  tokenValue,
+  transitionAppointment,
+  transitionEncounter,
+  type ClinicRefs,
+  type FhirAppointment,
+  type FhirEncounter,
+  type Reference,
+  type Visit,
+  type VisitType,
+} from "./visits";
+
+const REFRESH_MS = 15_000;
+const VISIT_MUTATION = ["visits", "mutation"] as const;
+
+export const dayVisitsKey = (date: string) => ["visits", "day", date] as const;
+
+/** A clinic day's visits. `live` refetches every 15 s while the tab is visible. */
+export function dayVisitsQuery(date: string, queryClient?: QueryClient, live = false) {
+  const { start, end } = clinicDayBounds(date);
+  return queryOptions({
+    queryKey: dayVisitsKey(date),
+    queryFn: () => getDayVisits(start, end),
+    // Hold the timer while a status change is in flight, so a refetch can't briefly undo it.
+    refetchInterval:
+      live && queryClient
+        ? () => (queryClient.isMutating({ mutationKey: VISIT_MUTATION }) > 0 ? false : REFRESH_MS)
+        : false,
+  });
+}
+
+/** The clinic's doctor, OPD and organization, found once per session by identifier. */
+export const clinicQuery = queryOptions({
+  queryKey: ["clinic"],
+  staleTime: Infinity,
+  gcTime: Infinity,
+  queryFn: async (): Promise<ClinicRefs> => {
+    const resources = (await searchBundleResources(
+      buildClinicUrl(ID_SYSTEM, "anu-darshini-doctor"),
+    )) as { resourceType?: string; id?: string }[];
+    const find = (type: string) => resources.find((r) => r.resourceType === type);
+    const doctor = find("Practitioner");
+    const location = find("Location");
+    const organization = find("Organization");
+    if (!doctor?.id || !location?.id || !organization?.id) {
+      throw new Error(
+        "The clinic's records aren't on the FHIR server yet. Ask the operator to run seed-clinic.",
+      );
+    }
+    return {
+      doctor: { reference: `Practitioner/${doctor.id}`, display: "Dr. Anu Darshini" },
+      location: { reference: `Location/${location.id}`, display: "Swasthya Clinic OPD" },
+      organization: { reference: `Organization/${organization.id}`, display: "Swasthya Clinic" },
+    };
+  },
+});
+
+// ---------------------------------------------------------------------------------------------
+// Cache helpers
+
+function upsert<T extends { id?: string }>(list: T[], item: T, matchId = item.id): T[] {
+  const i = list.findIndex((x) => x.id === matchId);
+  if (i < 0) return [...list, item];
+  const next = [...list];
+  next[i] = item;
+  return next;
+}
+
+/** Writes Appointments/Encounters/Patients into a cached day (no-op when it isn't cached). */
+function patchDay(
+  queryClient: QueryClient,
+  date: string,
+  changes: {
+    appointment?: FhirAppointment;
+    encounter?: FhirEncounter;
+    /** id of the cached (optimistic) Encounter the saved one replaces. */
+    replaceEncounterId?: string | undefined;
+    patient?: FhirPatient | null;
+  },
+) {
+  queryClient.setQueryData<DayVisitsResult>(dayVisitsKey(date), (day) => {
+    if (!day) return day;
+    let { appointments, encounters, patients } = day;
+    if (changes.appointment) appointments = upsert(appointments, changes.appointment);
+    if (changes.encounter) {
+      encounters = upsert(
+        encounters,
+        changes.encounter,
+        changes.replaceEncounterId ?? changes.encounter.id,
+      );
+    }
+    if (changes.patient?.id && !patients.some((p) => p.id === changes.patient!.id)) {
+      patients = [...patients, changes.patient];
+    }
+    return { ...day, appointments, encounters, patients };
+  });
+}
+
+const visitDate = (visit: Visit) => clinicDate(visit.start ?? new Date());
+
+// ---------------------------------------------------------------------------------------------
+// Status changes
+
+export type VisitAction =
+  "check-in" | "send-to-doctor" | "call-in" | "finish" | "no-show" | "cancel";
+
+const ACTION_DONE: Record<VisitAction, string> = {
+  "check-in": "Checked in",
+  "send-to-doctor": "Sent to the doctor",
+  "call-in": "Called in",
+  finish: "Visit finished",
+  "no-show": "Marked no-show",
+  cancel: "Appointment cancelled",
+};
+
+interface Planned {
+  appointment?: FhirAppointment;
+  encounter?: FhirEncounter;
+}
+
+/** The new Appointment/Encounter an action produces. Throws on an illegal transition. */
+function plan(action: VisitAction, visit: Visit, now: Date, clinic: ClinicRefs | null): Planned {
+  const { appointment, encounter } = visit;
+  switch (action) {
+    case "check-in": {
+      if (!clinic) throw new Error("The clinic's records aren't loaded.");
+      return {
+        ...(appointment.status === "arrived"
+          ? {}
+          : { appointment: transitionAppointment(appointment, "arrived") }),
+        encounter: buildCheckInEncounter(appointment, clinic, now),
+      };
+    }
+    case "send-to-doctor":
+    case "call-in":
+      if (!encounter) throw new Error("Check the patient in first.");
+      return {
+        encounter: transitionEncounter(
+          encounter,
+          action === "call-in" ? "in-progress" : "triaged",
+          now,
+        ),
+      };
+    case "finish":
+      if (!encounter) throw new Error("Check the patient in first.");
+      return {
+        encounter: transitionEncounter(encounter, "finished", now),
+        // Already fulfilled when an earlier finish saved only half: just finish the Encounter.
+        ...(appointment.status === "fulfilled"
+          ? {}
+          : { appointment: transitionAppointment(appointment, "fulfilled") }),
+      };
+    case "no-show":
+      return { appointment: transitionAppointment(appointment, "noshow") };
+    case "cancel":
+      return {
+        appointment: transitionAppointment(appointment, "cancelled"),
+        ...(encounter ? { encounter: transitionEncounter(encounter, "cancelled", now) } : {}),
+      };
+  }
+}
+
+const OPTIMISTIC_PREFIX = "optimistic-";
+
+/** Runs visit status changes. Returns `run` and the ids of visits with a change in flight. */
+export function useVisitActions() {
+  const queryClient = useQueryClient();
+
+  const mutation = useMutation({
+    mutationKey: VISIT_MUTATION,
+    mutationFn: async ({ action, visit }: { action: VisitAction; visit: Visit }) => {
+      const now = new Date();
+      // Only check-in writes clinic references; the lookup is cached for the session.
+      const clinic = action === "check-in" ? await queryClient.fetchQuery(clinicQuery) : null;
+      const next = plan(action, visit, now, clinic);
+      const date = visitDate(visit);
+      const saved: { appointment?: FhirAppointment; encounter?: FhirEncounter } = {};
+      const saveAppointment = async () => {
+        if (next.appointment) saved.appointment = await updateResource(next.appointment);
+      };
+      const saveEncounter = async () => {
+        if (!next.encounter) return;
+        saved.encounter = next.encounter.id
+          ? await updateResource(next.encounter)
+          : (await createResource(next.encounter)).resource;
+      };
+      // Check-in saves the Appointment first: its If-Match stops a double check-in from two
+      // devices. Everything else saves the Encounter first, the record the queue reads.
+      if (action === "check-in") {
+        await saveAppointment();
+        await saveEncounter();
+      } else {
+        await saveEncounter();
+        await saveAppointment();
+      }
+      return { saved, date };
+    },
+    onMutate: async ({ action, visit }) => {
+      const date = visitDate(visit);
+      const key = dayVisitsKey(date);
+      await queryClient.cancelQueries({ queryKey: key });
+      const previous = queryClient.getQueryData<DayVisitsResult>(key);
+      let optimisticEncounterId: string | undefined;
+      try {
+        const cachedClinic = queryClient.getQueryData(clinicQuery.queryKey) ?? null;
+        const placeholderClinic: ClinicRefs = cachedClinic ?? {
+          doctor: {},
+          location: {},
+          organization: {},
+        };
+        const next = plan(action, visit, new Date(), placeholderClinic);
+        if (next.encounter && !next.encounter.id) {
+          optimisticEncounterId = `${OPTIMISTIC_PREFIX}${visit.id}`;
+          next.encounter = { ...next.encounter, id: optimisticEncounterId };
+        }
+        patchDay(queryClient, date, next);
+      } catch {
+        // An illegal move: mutationFn throws the same error and onError reports it.
+      }
+      return { previous, date, optimisticEncounterId };
+    },
+    onError: (error, { visit }, context) => {
+      if (context?.previous) {
+        queryClient.setQueryData(dayVisitsKey(context.date), context.previous);
+      }
+      const who = visit.patient ? patientDisplayName(visit.patient) : "this patient";
+      toast.error(
+        isVersionConflict(error)
+          ? `The visit for ${who} was changed on another device. The queue has been refreshed.`
+          : error instanceof Error
+            ? error.message
+            : "The change wasn't saved.",
+      );
+    },
+    onSuccess: ({ saved, date }, { action, visit }, context) => {
+      patchDay(queryClient, date, {
+        ...saved,
+        replaceEncounterId: context?.optimisticEncounterId,
+      });
+      const who = visit.patient ? patientDisplayName(visit.patient) : "Patient";
+      if (action !== "call-in") toast.success(`${ACTION_DONE[action]}: ${who}`);
+    },
+    onSettled: (_data, _error, { visit }) =>
+      queryClient.invalidateQueries({ queryKey: dayVisitsKey(visitDate(visit)) }),
+  });
+
+  const pendingIds = useMutationState({
+    filters: { mutationKey: VISIT_MUTATION, status: "pending" },
+    select: (m) => (m.state.variables as { visit?: Visit } | undefined)?.visit?.id,
+  }).filter((id): id is string => Boolean(id));
+
+  return {
+    run: (action: VisitAction, visit: Visit) => mutation.mutate({ action, visit }),
+    runAsync: (action: VisitAction, visit: Visit) => mutation.mutateAsync({ action, visit }),
+    pendingIds: new Set(pendingIds),
+  };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Booking
+
+export interface BookingInput {
+  patient: FhirPatient & { id: string };
+  type: VisitType;
+  /** Clinic-local date of the visit (YYYY-MM-DD). */
+  date: string;
+  start: Date;
+  reason: string;
+}
+
+const TOKEN_ATTEMPTS = 5;
+
+/**
+ * Books an appointment with the day's next token. The create is conditional on the token, so
+ * if another device took that number first the server returns theirs and we try the next one.
+ * Walk-ins are checked in by the same save (Appointment arrived + Encounter).
+ */
+export async function bookVisit(
+  queryClient: QueryClient,
+  input: BookingInput,
+): Promise<{ appointment: FhirAppointment; encounter: FhirEncounter | null; token: number }> {
+  const now = new Date();
+  if (input.type === "routine" && input.start.getTime() <= now.getTime()) {
+    throw new Error("That time has already passed. Choose a later slot.");
+  }
+  const [clinic, day] = await Promise.all([
+    queryClient.fetchQuery(clinicQuery),
+    queryClient.ensureQueryData(dayVisitsQuery(input.date)),
+  ]);
+  const patientRef: Reference = {
+    reference: `Patient/${input.patient.id}`,
+    display: patientDisplayName(input.patient),
+  };
+
+  let n = nextToken(input.date, day.appointments);
+  let appointment: FhirAppointment | null = null;
+  for (let attempt = 0; attempt < TOKEN_ATTEMPTS && !appointment; attempt++, n++) {
+    const token = tokenValue(input.date, n);
+    const draft = buildAppointment(
+      {
+        patient: patientRef,
+        start: input.start,
+        type: input.type,
+        reason: input.reason,
+        token,
+        now,
+      },
+      clinic,
+    );
+    const result = await createResource(draft, `identifier=${TOKEN_SYSTEM}|${token}`);
+    if (result.created) appointment = result.resource;
+  }
+  if (!appointment) throw new Error("Couldn't get a free token number. Try again.");
+  const token = n - 1;
+
+  const encounter =
+    input.type === "walk-in"
+      ? (await createResource(buildCheckInEncounter(appointment, clinic, now))).resource
+      : null;
+
+  patchDay(queryClient, input.date, { appointment, patient: input.patient });
+  if (encounter) patchDay(queryClient, input.date, { encounter });
+  void queryClient.invalidateQueries({ queryKey: dayVisitsKey(input.date) });
+  return { appointment, encounter, token };
+}

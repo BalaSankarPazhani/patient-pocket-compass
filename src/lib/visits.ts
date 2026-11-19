@@ -1,0 +1,489 @@
+/**
+ * Visits: one Appointment plus, after check-in, one Encounter. Pure builders for every status
+ * transition and the queue/appointments rows the screens render. No network here; mutations live
+ * in visit-queries.ts.
+ */
+import { clinicDate, minutesBetween, parseInstant, toClinicIso, SLOT_MINUTES } from "./clinic-time";
+import type { FhirPatient } from "./patient";
+
+export const ID_SYSTEM = "https://phoenix-clinic.lovable.app/id";
+export const TOKEN_SYSTEM = "https://phoenix-clinic.lovable.app/token";
+const APPOINTMENT_TYPE_SYSTEM = "http://terminology.hl7.org/CodeSystem/v2-0276";
+const ACT_CODE_SYSTEM = "http://terminology.hl7.org/CodeSystem/v3-ActCode";
+export const REASON_MAX = 200;
+
+export interface Reference {
+  reference?: string;
+  display?: string;
+}
+interface Period {
+  start?: string;
+  end?: string;
+}
+interface Meta {
+  versionId?: string;
+  tag?: { system?: string; code?: string }[];
+  [key: string]: unknown;
+}
+
+export type AppointmentStatus =
+  | "proposed"
+  | "pending"
+  | "booked"
+  | "arrived"
+  | "fulfilled"
+  | "cancelled"
+  | "noshow"
+  | "entered-in-error"
+  | "checked-in"
+  | "waitlist";
+
+export interface FhirAppointment {
+  resourceType: "Appointment";
+  id?: string;
+  meta?: Meta;
+  identifier?: { system?: string; value?: string }[];
+  status: AppointmentStatus;
+  appointmentType?: { coding?: { system?: string; code?: string; display?: string }[] };
+  reasonCode?: { text?: string }[];
+  start?: string;
+  end?: string;
+  minutesDuration?: number;
+  created?: string;
+  participant?: { actor?: Reference; status?: string; required?: string }[];
+  [key: string]: unknown;
+}
+
+export type EncounterStatus =
+  | "planned"
+  | "arrived"
+  | "triaged"
+  | "in-progress"
+  | "onleave"
+  | "finished"
+  | "cancelled"
+  | "entered-in-error"
+  | "unknown";
+
+export interface FhirEncounter {
+  resourceType: "Encounter";
+  id?: string;
+  meta?: Meta;
+  status: EncounterStatus;
+  statusHistory?: { status: EncounterStatus; period: Period }[];
+  class?: { system?: string; code?: string; display?: string };
+  subject?: Reference;
+  appointment?: Reference[];
+  participant?: { individual?: Reference }[];
+  serviceProvider?: Reference;
+  location?: { location: Reference }[];
+  period?: Period;
+  [key: string]: unknown;
+}
+
+/** References to the clinic's own resources, found by identifier (never created by the app). */
+export interface ClinicRefs {
+  doctor: Reference;
+  location: Reference;
+  organization: Reference;
+}
+
+export type VisitType = "walk-in" | "routine";
+
+// ---------------------------------------------------------------------------------------------
+// Tokens
+
+/** The visit's day-token number, e.g. 7 for "2026-11-19/7"; null when it has none. */
+export function tokenNumber(appointment: FhirAppointment): number | null {
+  const value = appointment.identifier?.find((i) => i.system === TOKEN_SYSTEM)?.value;
+  const match = value?.match(/^\d{4}-\d{2}-\d{2}\/(\d+)$/);
+  return match ? Number(match[1]) : null;
+}
+
+/** 1 + the highest token already used on `date` (clinic-local) among these appointments. */
+export function nextToken(date: string, appointments: FhirAppointment[]): number {
+  let max = 0;
+  for (const a of appointments) {
+    const value = a.identifier?.find((i) => i.system === TOKEN_SYSTEM)?.value;
+    if (!value?.startsWith(`${date}/`)) continue;
+    const n = tokenNumber(a);
+    if (n !== null && n > max) max = n;
+  }
+  return max + 1;
+}
+
+export const tokenValue = (date: string, n: number) => `${date}/${n}`;
+
+// ---------------------------------------------------------------------------------------------
+// Builders
+
+export interface NewAppointment {
+  patient: Reference;
+  start: Date;
+  type: VisitType;
+  reason: string;
+  token: string;
+  now: Date;
+}
+
+/**
+ * A new Appointment. Walk-ins are created already `arrived` (the patient is at the desk and
+ * is checked in in the same save); booked-later ones start `booked`.
+ */
+export function buildAppointment(input: NewAppointment, clinic: ClinicRefs): FhirAppointment {
+  const reason = input.reason.trim();
+  if (!reason) throw new Error("Enter the reason for the visit.");
+  if (reason.length > REASON_MAX) {
+    throw new Error(`The reason must be ${REASON_MAX} characters or fewer.`);
+  }
+  const walkIn = input.type === "walk-in";
+  const end = new Date(input.start.getTime() + SLOT_MINUTES * 60_000);
+  return {
+    resourceType: "Appointment",
+    identifier: [{ system: TOKEN_SYSTEM, value: input.token }],
+    status: walkIn ? "arrived" : "booked",
+    appointmentType: {
+      coding: [
+        walkIn
+          ? {
+              system: APPOINTMENT_TYPE_SYSTEM,
+              code: "WALKIN",
+              display: "A previously unscheduled walk-in visit",
+            }
+          : {
+              system: APPOINTMENT_TYPE_SYSTEM,
+              code: "ROUTINE",
+              display: "Routine appointment - default if not valued",
+            },
+      ],
+    },
+    reasonCode: [{ text: reason }],
+    start: toClinicIso(input.start),
+    end: toClinicIso(end),
+    minutesDuration: SLOT_MINUTES,
+    created: toClinicIso(input.now),
+    participant: [
+      { actor: input.patient, required: "required", status: "accepted" },
+      { actor: clinic.doctor, required: "required", status: "accepted" },
+      { actor: clinic.location, required: "required", status: "accepted" },
+    ],
+  };
+}
+
+/** The Appointment's patient reference. */
+export function appointmentPatientRef(appointment: FhirAppointment): Reference | undefined {
+  return appointment.participant?.find((p) => p.actor?.reference?.startsWith("Patient/"))?.actor;
+}
+
+/** The Encounter created at check-in: arrived now, linked to the Appointment. */
+export function buildCheckInEncounter(
+  appointment: FhirAppointment,
+  clinic: ClinicRefs,
+  now: Date,
+): FhirEncounter {
+  if (!appointment.id) throw new Error("Save the appointment before checking in.");
+  const subject = appointmentPatientRef(appointment);
+  if (!subject) throw new Error("The appointment has no patient.");
+  const at = toClinicIso(now);
+  return {
+    resourceType: "Encounter",
+    status: "arrived",
+    statusHistory: [{ status: "arrived", period: { start: at } }],
+    class: { system: ACT_CODE_SYSTEM, code: "AMB", display: "ambulatory" },
+    subject,
+    appointment: [{ reference: `Appointment/${appointment.id}` }],
+    participant: [{ individual: clinic.doctor }],
+    serviceProvider: clinic.organization,
+    location: [{ location: clinic.location }],
+    period: { start: at },
+  };
+}
+
+const APPOINTMENT_TRANSITIONS: Partial<Record<AppointmentStatus, AppointmentStatus[]>> = {
+  booked: ["arrived", "cancelled", "noshow"],
+  arrived: ["fulfilled", "cancelled"],
+};
+
+const ENCOUNTER_TRANSITIONS: Partial<Record<EncounterStatus, EncounterStatus[]>> = {
+  arrived: ["triaged", "in-progress", "cancelled"],
+  triaged: ["in-progress", "cancelled"],
+  "in-progress": ["finished"],
+};
+
+export class IllegalTransitionError extends Error {
+  constructor(kind: string, from: string, to: string) {
+    super(`A ${kind} can't go from ${from} to ${to}.`);
+    this.name = "IllegalTransitionError";
+  }
+}
+
+/** The Appointment with a new status. Throws on an illegal transition. */
+export function transitionAppointment(
+  appointment: FhirAppointment,
+  to: AppointmentStatus,
+): FhirAppointment {
+  if (!APPOINTMENT_TRANSITIONS[appointment.status]?.includes(to)) {
+    throw new IllegalTransitionError("appointment", appointment.status, to);
+  }
+  return { ...appointment, status: to };
+}
+
+/**
+ * The Encounter with a new status: closes the open statusHistory entry at `now`, appends the
+ * new status from `now`, and on finish/cancel sets period.end. Throws on an illegal transition.
+ */
+export function transitionEncounter(
+  encounter: FhirEncounter,
+  to: EncounterStatus,
+  now: Date,
+): FhirEncounter {
+  if (!ENCOUNTER_TRANSITIONS[encounter.status]?.includes(to)) {
+    throw new IllegalTransitionError("visit", encounter.status, to);
+  }
+  const at = toClinicIso(now);
+  const history = (encounter.statusHistory ?? []).map((h) => ({ ...h, period: { ...h.period } }));
+  // Encounters created elsewhere may lack history: start it from the current status.
+  if (history.length === 0) {
+    history.push({
+      status: encounter.status,
+      period: { start: encounter.period?.start ?? at },
+    });
+  }
+  const last = history[history.length - 1]!;
+  if (!last.period.end) last.period.end = at;
+  history.push({ status: to, period: { start: at } });
+
+  const ending = to === "finished" || to === "cancelled";
+  return {
+    ...encounter,
+    status: to,
+    statusHistory: history,
+    period: { ...encounter.period, ...(ending ? { end: at } : {}) },
+  };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Reading a day's visits
+
+export type Stage =
+  "with-doctor" | "ready" | "front-desk" | "booked" | "done" | "no-show" | "cancelled";
+
+export const STAGE_LABELS: Record<Stage, string> = {
+  booked: "Booked",
+  "front-desk": "With front desk",
+  ready: "Ready for doctor",
+  "with-doctor": "With doctor",
+  done: "Done",
+  "no-show": "No-show",
+  cancelled: "Cancelled",
+};
+
+export interface DayBundle {
+  appointments: FhirAppointment[];
+  encounters: FhirEncounter[];
+  patients: FhirPatient[];
+}
+
+export interface Visit {
+  /** Appointment id; stable key for rows. */
+  id: string;
+  appointment: FhirAppointment;
+  encounter: FhirEncounter | null;
+  patient: FhirPatient | null;
+  patientId: string | null;
+  token: number | null;
+  stage: Stage;
+  start: Date | null;
+  arrivedAt: Date | null;
+  calledInAt: Date | null;
+  finishedAt: Date | null;
+  type: VisitType;
+  reason: string;
+}
+
+function refId(ref: Reference | undefined, type: string): string | null {
+  const r = ref?.reference;
+  if (!r) return null;
+  const parts = r.split("/");
+  const i = parts.lastIndexOf(type);
+  return i >= 0 && parts[i + 1] ? parts[i + 1]! : null;
+}
+
+function historyStart(encounter: FhirEncounter, status: EncounterStatus): Date | null {
+  const entry = encounter.statusHistory?.find((h) => h.status === status);
+  return parseInstant(entry?.period.start);
+}
+
+function stageOf(appointment: FhirAppointment, encounter: FhirEncounter | null): Stage {
+  if (encounter) {
+    switch (encounter.status) {
+      case "in-progress":
+        return "with-doctor";
+      case "triaged":
+        return "ready";
+      case "arrived":
+        return "front-desk";
+      case "finished":
+        return "done";
+      case "cancelled":
+        return "cancelled";
+      default:
+        break;
+    }
+  }
+  switch (appointment.status) {
+    case "noshow":
+      return "no-show";
+    case "cancelled":
+    case "entered-in-error":
+      return "cancelled";
+    case "fulfilled":
+      return "done";
+    // Arrived but no Encounter yet (its create failed): still at the front desk.
+    case "arrived":
+    case "checked-in":
+      return "front-desk";
+    default:
+      return "booked";
+  }
+}
+
+/** Joins a day's Appointments with their Encounter and Patient. */
+export function toVisits(bundle: DayBundle): Visit[] {
+  const patients = new Map(bundle.patients.map((p) => [p.id, p]));
+  const encounters = new Map<string, FhirEncounter>();
+  for (const e of bundle.encounters) {
+    for (const ref of e.appointment ?? []) {
+      const id = refId(ref, "Appointment");
+      // Prefer a live Encounter if a cancelled one also points at the appointment.
+      if (id && (!encounters.has(id) || e.status !== "cancelled")) encounters.set(id, e);
+    }
+  }
+  return bundle.appointments
+    .filter((a): a is FhirAppointment & { id: string } => Boolean(a.id))
+    .map((a) => {
+      const encounter = encounters.get(a.id) ?? null;
+      const patientId = refId(appointmentPatientRef(a), "Patient");
+      const walkIn = a.appointmentType?.coding?.some((c) => c.code === "WALKIN") ?? false;
+      return {
+        id: a.id,
+        appointment: a,
+        encounter,
+        patient: (patientId && patients.get(patientId)) || null,
+        patientId,
+        token: tokenNumber(a),
+        stage: stageOf(a, encounter),
+        start: parseInstant(a.start),
+        arrivedAt: encounter
+          ? (historyStart(encounter, "arrived") ?? parseInstant(encounter.period?.start))
+          : null,
+        calledInAt: encounter ? historyStart(encounter, "in-progress") : null,
+        finishedAt: encounter
+          ? (historyStart(encounter, "finished") ?? parseInstant(encounter.period?.end))
+          : null,
+        type: walkIn ? "walk-in" : "routine",
+        reason: a.reasonCode?.[0]?.text ?? "",
+      };
+    });
+}
+
+const STAGE_ORDER: Stage[] = [
+  "with-doctor",
+  "ready",
+  "front-desk",
+  "booked",
+  "done",
+  "no-show",
+  "cancelled",
+];
+
+const time = (d: Date | null) => d?.getTime() ?? Number.POSITIVE_INFINITY;
+
+/**
+ * Queue order: with doctor → ready for doctor → with front desk (by arrival) → booked (by
+ * time) → done → no-show / cancelled. Ties fall back to the token.
+ */
+export function sortQueue(visits: Visit[]): Visit[] {
+  const key = (v: Visit): number => {
+    if (v.stage === "booked") return time(v.start);
+    if (v.stage === "with-doctor") return time(v.calledInAt);
+    if (v.stage === "done") return time(v.finishedAt);
+    return time(v.arrivedAt ?? v.start);
+  };
+  return [...visits].sort(
+    (a, b) =>
+      STAGE_ORDER.indexOf(a.stage) - STAGE_ORDER.indexOf(b.stage) ||
+      key(a) - key(b) ||
+      (a.token ?? 0) - (b.token ?? 0),
+  );
+}
+
+/** Appointments-page order: by start time, then token. */
+export function sortByStart(visits: Visit[]): Visit[] {
+  return [...visits].sort(
+    (a, b) => time(a.start) - time(b.start) || (a.token ?? 0) - (b.token ?? 0),
+  );
+}
+
+export interface QueueStats {
+  done: number;
+  frontDesk: number;
+  withDoctor: number;
+  waiting: number;
+  /** Mean minutes from arrival to called in, over visits that were called in. */
+  averageWait: number | null;
+  /** Minutes the longest-waiting patient (arrived or ready) has waited so far. */
+  longestWait: number | null;
+}
+
+/** The four tiles and the wait line. Counts are over Encounters only (checked-in visits). */
+export function queueStats(visits: Visit[], now: Date): QueueStats {
+  const withEncounter = visits.filter((v) => v.encounter);
+  const count = (stage: Stage) => withEncounter.filter((v) => v.stage === stage).length;
+  const waits = withEncounter
+    .filter((v) => v.arrivedAt && v.calledInAt)
+    .map((v) => minutesBetween(v.arrivedAt!, v.calledInAt!));
+  const current = withEncounter
+    .filter((v) => (v.stage === "front-desk" || v.stage === "ready") && v.arrivedAt)
+    .map((v) => minutesBetween(v.arrivedAt!, now));
+  return {
+    done: count("done"),
+    frontDesk: count("front-desk"),
+    withDoctor: count("with-doctor"),
+    waiting: count("front-desk") + count("ready"),
+    averageWait: waits.length
+      ? Math.round(waits.reduce((sum, w) => sum + w, 0) / waits.length)
+      : null,
+    longestWait: current.length ? Math.max(...current) : null,
+  };
+}
+
+/** Who the doctor should call next: the longest-waiting ready patient, else the longest arrived. */
+export function nextToCall(visits: Visit[]): Visit | null {
+  const byArrival = (stage: Stage) =>
+    visits
+      .filter((v) => v.stage === stage && v.encounter)
+      .sort((a, b) => time(a.arrivedAt) - time(b.arrivedAt))[0] ?? null;
+  return byArrival("ready") ?? byArrival("front-desk");
+}
+
+/** Minutes waited so far for a patient still waiting; null otherwise. */
+export function waitingMinutes(visit: Visit, now: Date): number | null {
+  if (visit.stage !== "front-desk" && visit.stage !== "ready") return null;
+  return visit.arrivedAt ? minutesBetween(visit.arrivedAt, now) : null;
+}
+
+/** True when a booked appointment can be marked no-show: its start time has passed. */
+export function canMarkNoShow(visit: Visit, now: Date): boolean {
+  return visit.stage === "booked" && visit.start !== null && visit.start.getTime() <= now.getTime();
+}
+
+/**
+ * True when the visit can be checked in now: a booked appointment for today (clinic time), or
+ * an arrived one whose Encounter create failed (checking in again creates just the Encounter).
+ */
+export function canCheckIn(visit: Visit, now: Date): boolean {
+  if (visit.encounter || visit.start === null) return false;
+  if (clinicDate(visit.start) !== clinicDate(now)) return false;
+  return visit.stage === "booked" || visit.appointment.status === "arrived";
+}
