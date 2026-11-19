@@ -169,7 +169,7 @@ export function PatientHeader({ patientId, visit, now }: HeaderProps) {
           )}
         </div>
         {visit && (
-          <div className="flex items-center gap-3 sm:flex-col sm:items-end sm:gap-1.5">
+          <div className="flex basis-full items-center gap-3 sm:basis-auto sm:flex-col sm:items-end sm:gap-1.5">
             <span className="font-display text-4xl leading-none text-foreground">
               <span className="mr-1.5 font-sans text-base text-muted-foreground">Token</span>
               {visit.token ?? "—"}
