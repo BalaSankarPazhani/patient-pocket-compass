@@ -293,7 +293,6 @@ export function PatientForm({
           max={todayIso()}
           onChange={(e) => setField("birthDate", e.target.value)}
           aria-invalid={Boolean(errors.birthDate)}
-          className="font-mono"
         />
       </Field>
 

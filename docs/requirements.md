@@ -48,8 +48,8 @@ accessible · visual design and UX · business use case. Submission includes a d
 | CL-6 | Patient photos with initials fallback | Done (0.4.0) | 02 |
 | CL-7 | Indian names: optional family name, initials | Done (unreleased) | 02b |
 | CL-8 | Clinic's own demo patients with realistic local histories | Done (unreleased) | 02b |
-| CL-9 | Front desk records vitals as FHIR Observations linked to the visit | Planned | 03 |
-| CL-10 | Doctor's at-a-glance view: today's vitals vs last visit, flags, problems, medications | Partly (details page) | 04 |
+| CL-9 | Front desk records vitals as FHIR Observations linked to the visit | Done (unreleased) | 03 |
+| CL-10 | Doctor's at-a-glance view: today's vitals vs last visit, flags, problems, medications | Partly (details page: clinical ranges, normal bands, flags, "Today"; queue vitals line) | 03, 04 |
 | CL-11 | Waiting-room token screen | Planned | 05 |
 | CL-12 | Optional AI "check during this visit" suggestions (MedGemma), each linked to its source record, off by default | Planned | 06 |
 

@@ -117,7 +117,7 @@ function SectionCard({
         <div className="flex items-baseline gap-3">
           <h2 className="font-display text-xl text-foreground">{title}</h2>
           {activeCount !== null && (
-            <span className="font-mono text-sm text-muted-foreground">{activeCount} active</span>
+            <span className="text-sm text-muted-foreground">{activeCount} active</span>
           )}
         </div>
         <div className="flex items-center gap-2">

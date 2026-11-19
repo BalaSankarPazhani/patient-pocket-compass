@@ -5,6 +5,34 @@ Versions are per stage (0.x while in the challenge). Dates are IST.
 
 ## [Unreleased]
 
+### Added
+- **Vitals at the front desk** (spec 03): in the queue, a patient "With front desk" gets **Record vitals** (and a
+  quieter, confirmed **Send without vitals** for urgent cases). The form takes BP, heart rate, temperature (°F/°C
+  toggle, default °F, remembered per device), respiratory rate, SpO₂, height (prefilled from the latest), weight and
+  a live BMI with its Asian category. Out-of-band values get an amber hint; hard limits and BP pairing block saving.
+  A dialog on desktop, a bottom sheet at phone width; Enter moves to the next field.
+- **One request per save**: the vitals and the visit's move to "Ready for doctor" go to the server as a single FHIR
+  `transaction` (an Observation per vital plus the Encounter update with `If-Match`). All or nothing — a version
+  conflict saves nothing and the form keeps its values.
+- **Vitals line in the queue**: e.g. `BP 148/92 ▲ · HR 72 · 98.6 °F · SpO₂ 96 %`, with flags.
+- **Clinic clock** beside the date on Queue and Appointments: real Asia/Kolkata time, e.g. "6:08 pm IST".
+- Vital-sign charts shade the **normal band** and flag the latest value ▲/▼ in maroon; "Today" replaces the date
+  for a reading taken today.
+
+### Changed
+- Vital-sign charts use **fixed clinical y-axis ranges** (widened only for an outlying reading) instead of
+  auto-scaling, so a 0.1 °C change no longer looks like a crisis. BMI bands use Asian cut-offs.
+- Numbers are no longer monospace: vital values use the display font; counters, ages, times and table values use
+  Mukta Malar with tabular numerals. Monospace remains only for FHIR ids and LOINC codes.
+- The Patients list is sorted by name (case-insensitive, initials ignored), across the pages loaded so far.
+- The queue's day request also returns the Observations recorded on the day's Encounters
+  (`_revinclude:iterate=Observation:encounter`); still one request.
+- The clinic lookup also returns Mr. Sheikh Rahman's Practitioner (the performer of desk vitals); still one request.
+
+### Fixed
+- Vital charts that looked half-width in headless full-page screenshots: a capture artifact (Chromium lays the page
+  out at 1 px wide during `captureBeyondViewport`), not an app bug — live layouts were full width throughout.
+
 ## [0.5.0] — 2026-11-19 — Demo cast and Indian names
 
 ### Added

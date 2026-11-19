@@ -219,6 +219,28 @@ export function patientDisplayName(patient: FhirPatient): string {
   return full || "Unnamed patient";
 }
 
+/** An initial: one or more single letters each followed by a dot, e.g. "M." or "K.R.". */
+const INITIAL_TOKEN = /^(?:\p{L}\.)+$/u;
+
+/**
+ * The key the Patients list sorts by: the display name without initials, lower-cased, so
+ * "M. Maragatham" sorts under M for Maragatham and "V. Joseph" under J.
+ */
+export function patientSortKey(patient: FhirPatient): string {
+  const words = patientDisplayName(patient).split(/\s+/).filter(Boolean);
+  const named = words.filter((w) => !INITIAL_TOKEN.test(w));
+  return (named.length ? named : words).join(" ").toLocaleLowerCase("en");
+}
+
+/** Patients by name (case-insensitive, initials ignored); ties keep their original order. */
+export function sortPatientsByName<T extends FhirPatient>(patients: T[]): T[] {
+  const collator = new Intl.Collator("en", { sensitivity: "base", numeric: true });
+  return patients
+    .map((p, i) => ({ p, i, key: patientSortKey(p) }))
+    .sort((a, b) => collator.compare(a.key, b.key) || a.i - b.i)
+    .map((x) => x.p);
+}
+
 /** Where the clinic's own patient photos are published (public/photos/ in this app). */
 export const CLINIC_PHOTO_ORIGIN = "https://phoenix-clinic.lovable.app";
 

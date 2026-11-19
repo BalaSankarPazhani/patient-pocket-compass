@@ -10,6 +10,7 @@ import {
   clinicQuery,
   dayVisitsKey,
   dayVisitsQuery,
+  useRecordVitals,
   useVisitActions,
 } from "./visit-queries";
 import { TOKEN_SYSTEM, queueStats, toVisits, type FhirAppointment } from "./visits";
@@ -20,6 +21,7 @@ afterEach(() => {
 
 const clinic = {
   doctor: { reference: "Practitioner/anu" },
+  frontDesk: { reference: "Practitioner/sheikh" },
   location: { reference: "Location/opd" },
   organization: { reference: "Organization/clinic" },
 };
@@ -36,6 +38,7 @@ describe("the day query", () => {
     expect(url).toBe(
       "/api/fhir/Appointment?date=ge2026-11-19T00:00:00+05:30&date=lt2026-11-20T00:00:00+05:30" +
         "&_include=Appointment:patient&_revinclude=Encounter:appointment" +
+        "&_revinclude:iterate=Observation:encounter" +
         "&_elements=Patient.name,Patient.gender,Patient.birthDate,Patient.photo&_count=200",
     );
     expect(dayVisitsQuery("2026-11-19").queryKey).toEqual(["visits", "day", "2026-11-19"]);
@@ -72,6 +75,7 @@ describe("booking", () => {
       })),
       encounters: [],
       patients: [],
+      observations: [],
       truncated: false,
     };
     client.setQueryData(dayVisitsKey(date), day);
@@ -126,6 +130,7 @@ describe("status changes", () => {
       },
     ],
     patients: [],
+    observations: [],
     truncated: false,
   });
 
@@ -202,5 +207,136 @@ describe("status changes", () => {
       "/api/fhir/Appointment/a1",
     ]);
     expect(visit().appointment.status).toBe("fulfilled");
+  });
+});
+
+describe("recording vitals", () => {
+  const date = clinicDate();
+  const arrivedAt = new Date(Date.now() - 10 * 60_000).toISOString();
+  const seed = (): DayVisitsResult => ({
+    appointments: [
+      {
+        resourceType: "Appointment",
+        id: "a1",
+        meta: { versionId: "2" },
+        status: "arrived",
+        start: arrivedAt,
+        identifier: [{ system: TOKEN_SYSTEM, value: `${date}/1` }],
+        participant: [{ actor: { reference: "Patient/p1" }, status: "accepted" }],
+      },
+    ],
+    encounters: [
+      {
+        resourceType: "Encounter",
+        id: "e1",
+        meta: { versionId: "4" },
+        status: "arrived",
+        appointment: [{ reference: "Appointment/a1" }],
+        statusHistory: [{ status: "arrived", period: { start: arrivedAt } }],
+      },
+    ],
+    patients: [],
+    observations: [],
+    truncated: false,
+  });
+
+  function setup(
+    respond: (body: {
+      entry: { resource: { resourceType: string } }[];
+    }) => Response | Promise<Response>,
+  ) {
+    const calls: { method: string; url: string }[] = [];
+    // What a refetch of the day returns: the seed plus whatever a successful save stored.
+    let server = seed();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init: RequestInit = {}) => {
+        calls.push({ method: init.method ?? "GET", url });
+        if ((init.method ?? "GET") === "GET") {
+          return json({
+            resourceType: "Bundle",
+            entry: [...server.appointments, ...server.encounters, ...server.observations].map(
+              (resource) => ({ resource }),
+            ),
+          });
+        }
+        const response = await respond(JSON.parse(String(init.body)));
+        if (response.ok) {
+          const saved = (await response.clone().json()) as {
+            entry: { resource: { resourceType: string } }[];
+          };
+          const resources = saved.entry.map((e) => e.resource);
+          server = {
+            ...server,
+            encounters: resources.filter(
+              (r) => r.resourceType === "Encounter",
+            ) as DayVisitsResult["encounters"],
+            observations: resources.filter(
+              (r) => r.resourceType === "Observation",
+            ) as DayVisitsResult["observations"],
+          };
+        }
+        return response;
+      }),
+    );
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    client.setQueryData(dayVisitsKey(date), seed());
+    client.setQueryData(clinicQuery.queryKey, clinic);
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    );
+    const { result } = renderHook(() => useRecordVitals(), { wrapper });
+    const visit = () => toVisits(client.getQueryData<DayVisitsResult>(dayVisitsKey(date))!)[0]!;
+    return { calls, client, result, visit };
+  }
+
+  it("saves everything in one transaction POST and moves the visit to Ready at once", async () => {
+    let release: () => void = () => {};
+    const gate = new Promise<void>((r) => (release = r));
+    const { calls, result, visit } = setup(async (body) => {
+      await gate;
+      return json({
+        resourceType: "Bundle",
+        type: "transaction-response",
+        entry: body.entry.map((e, i) => ({
+          resource:
+            e.resource.resourceType === "Encounter"
+              ? { ...e.resource, meta: { versionId: "5" } }
+              : { ...e.resource, id: `saved-${i}`, meta: { versionId: "1" } },
+          response: { status: "201 Created" },
+        })),
+      });
+    });
+
+    let saving: Promise<unknown> = Promise.resolve();
+    act(() => {
+      saving = result.current.mutateAsync({
+        visit: visit(),
+        values: { heartRate: 110, temperature: 37 },
+      });
+    });
+    await waitFor(() => expect(visit().stage).toBe("ready"));
+    expect(visit().observations).toHaveLength(2);
+
+    release();
+    await act(() => saving);
+    const writes = calls.filter((c) => c.method !== "GET");
+    expect(writes).toEqual([{ method: "POST", url: "/api/fhir" }]);
+    expect(visit().observations.map((o) => o.id)).toEqual(["saved-0", "saved-1"]);
+    expect(visit().observations[0]?.["performer"]).toEqual([{ reference: "Practitioner/sheikh" }]);
+  });
+
+  it("saves nothing and rolls back on a version conflict", async () => {
+    const { calls, result, visit } = setup(() =>
+      json({ resourceType: "OperationOutcome", issue: [{ diagnostics: "HAPI-0989" }] }, 409),
+    );
+    await act(async () => {
+      await expect(
+        result.current.mutateAsync({ visit: visit(), values: { heartRate: 72 } }),
+      ).rejects.toMatchObject({ status: 409 });
+    });
+    expect(visit().stage).toBe("front-desk");
+    expect(visit().observations).toEqual([]);
+    expect(calls.filter((c) => c.method !== "GET")).toHaveLength(1);
   });
 });

@@ -57,3 +57,27 @@ Tamil Nadu / Kerala names often have an initial and no family name (`M. Maragath
 titles (Mr., Dr.). **Decision:** family name is optional; the display form goes in `name.text` (initials + given +
 family) and the app shows `name.text` first; `given`/`family` stay as entered. **Consequence:** an unchanged name
 is never rewritten, so Synthea names keep their shape.
+
+## D-014 — Vitals saved as one FHIR transaction (2026-11-19)
+Recording vitals writes up to eight Observations and moves the Encounter on. **Decision:** one `transaction`
+Bundle (Observations with `urn:uuid` fullUrls, Encounter `PUT` with `ifMatch`). **Consequence:** one request per
+save in the network tab, and all or nothing — a stale visit (409) saves no orphan Observations.
+
+## D-015 — Temperature typed in °F, stored in °C (2026-11-19)
+Indian clinics commonly measure in °F; FHIR vitals and the existing charts use `Cel`. **Decision:** the form defaults
+to °F with a per-device °C toggle; the value is converted and stored in °C to one decimal. The queue line shows the
+device's unit; charts stay in °C.
+
+## D-016 — Asian BMI cut-offs (2026-11-19)
+WHO's Asian cut-offs (used in Indian practice) put overweight at ≥ 23 and obese at ≥ 25 kg/m². **Decision:** the
+normal band is 18.5–22.9, and the BMI category in the form uses these cut-offs; the chart says so.
+
+## D-017 — Clinical y-axis ranges, not auto-scaling (2026-11-19)
+Auto-scaled axes made a 0.1 °C change fill the chart. **Decision:** a fixed adult range per vital
+(`VITAL_RANGES` in `clinical.ts`), widened only to fit an outlying reading, with the normal band shaded; weight and
+height centre on the latest value ± 10. Paediatric ranges are out of scope.
+
+## D-018 — Queue vitals via `_revinclude:iterate` (2026-11-19)
+The queue row shows the visit's vitals after every 15 s refetch. **Decision:** add
+`_revinclude:iterate=Observation:encounter` to the existing day request rather than a second request. **Consequence:**
+still one request; its payload grows by the day's vitals (about eight small Observations per triaged visit).

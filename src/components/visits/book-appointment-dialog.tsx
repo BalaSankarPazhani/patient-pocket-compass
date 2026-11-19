@@ -220,7 +220,7 @@ function BookingForm({
         />
         <div className="flex justify-between text-sm">
           <span className="text-destructive">{errors.reason}</span>
-          <span className="font-mono text-muted-foreground">
+          <span className="text-muted-foreground">
             {reason.length}/{REASON_MAX}
           </span>
         </div>

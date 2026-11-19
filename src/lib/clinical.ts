@@ -30,6 +30,7 @@ export interface FhirResource {
 interface ObservationComponent {
   code?: FhirCodeableConcept;
   valueQuantity?: FhirQuantity;
+  interpretation?: FhirCodeableConcept[];
 }
 export interface FhirObservation extends FhirResource {
   resourceType: "Observation";
@@ -76,6 +77,115 @@ export const BP_PANEL_LOINCS = ["55284-4", "85354-9"];
 
 /** Codes requested from the server: the seven single vitals plus the blood-pressure panels. */
 export const VITALS_QUERY_CODES = [...SINGLE_VITALS.map((v) => v.loinc), ...BP_PANEL_LOINCS];
+
+// ---------------------------------------------------------------------------------------------
+// Clinical ranges (spec 03 A2)
+
+/** Every quantity the vitals screens chart or flag: the single vitals plus BP's two components. */
+export type RangeKey = SingleVitalKey | "systolic" | "diastolic";
+
+export interface VitalRange {
+  /** UCUM unit the range is written in; readings in any other unit are neither flagged nor fixed. */
+  unit: string;
+  /** Fixed y-axis [min, max], widened only to fit a reading outside it. Absent: centred on the latest. */
+  axis?: [number, number];
+  /** Half-width of the axis around the latest reading (weight, height). */
+  around?: number;
+  /** Normal band [low, high], inclusive. Absent: never flagged (weight, height). */
+  normal?: [number, number];
+}
+
+/**
+ * Adult ranges and normal bands. Paediatric ranges are out of scope: a child's heart rate or BMI
+ * would be flagged against adult bands. BMI uses the Asian cut-offs (WHO 2004 / Indian consensus):
+ * 18.5–22.9 normal, ≥ 23 overweight, ≥ 25 obese.
+ */
+export const VITAL_RANGES: Record<RangeKey, VitalRange> = {
+  systolic: { unit: "mm[Hg]", axis: [40, 200], normal: [90, 129] },
+  diastolic: { unit: "mm[Hg]", axis: [40, 200], normal: [60, 79] },
+  heartRate: { unit: "/min", axis: [40, 160], normal: [60, 100] },
+  temperature: { unit: "Cel", axis: [34, 41], normal: [36.1, 37.5] },
+  respiratoryRate: { unit: "/min", axis: [6, 40], normal: [12, 20] },
+  oxygenSaturation: { unit: "%", axis: [80, 100], normal: [95, 100] },
+  bmi: { unit: "kg/m2", axis: [12, 40], normal: [18.5, 22.9] },
+  weight: { unit: "kg", around: 10 },
+  height: { unit: "cm", around: 10 },
+};
+
+/** UCUM spellings servers use for the same unit. */
+const UNIT_ALIASES: Record<string, string> = {
+  mmHg: "mm[Hg]",
+  "beats/min": "/min",
+  "{beats}/min": "/min",
+  "kg/m^2": "kg/m2",
+};
+const sameUnit = (a: string, b: string) => (UNIT_ALIASES[a] ?? a) === (UNIT_ALIASES[b] ?? b);
+
+export type VitalFlag = "H" | "L";
+
+/** H above the normal band, L below it, null inside it, unbanded, or in an unexpected unit. */
+export function vitalFlag(
+  key: RangeKey,
+  value: number | null | undefined,
+  unit?: string,
+): VitalFlag | null {
+  const range = VITAL_RANGES[key];
+  if (typeof value !== "number" || !range.normal) return null;
+  if (unit !== undefined && !sameUnit(unit, range.unit)) return null;
+  if (value > range.normal[1]) return "H";
+  if (value < range.normal[0]) return "L";
+  return null;
+}
+
+/**
+ * The y-axis [min, max] for a chart of these keys: the fixed clinical range, widened (to a whole
+ * step of 5, or 1 for temperature) only when a reading falls outside it. Weight and height are
+ * centred on the latest reading ± 10. Readings in an unexpected unit get an auto axis ("auto").
+ */
+export function vitalAxisDomain(
+  keys: RangeKey[],
+  values: number[],
+  unit: string,
+  latest?: number,
+): [number, number] | ["auto", "auto"] {
+  const ranges = keys.map((k) => VITAL_RANGES[k]);
+  if (ranges.some((r) => !sameUnit(unit, r.unit))) return ["auto", "auto"];
+  let lo = Infinity;
+  let hi = -Infinity;
+  for (const r of ranges) {
+    if (r.axis) {
+      lo = Math.min(lo, r.axis[0]);
+      hi = Math.max(hi, r.axis[1]);
+    } else if (r.around !== undefined && latest !== undefined) {
+      lo = Math.min(lo, Math.floor(latest - r.around));
+      hi = Math.max(hi, Math.ceil(latest + r.around));
+    }
+  }
+  if (!Number.isFinite(lo) || !Number.isFinite(hi)) return ["auto", "auto"];
+  const step = keys.includes("temperature") ? 1 : 5;
+  const min = Math.min(...values);
+  const max = Math.max(...values);
+  if (values.length && min < lo) lo = Math.floor(min / step) * step;
+  if (values.length && max > hi) hi = Math.ceil(max / step) * step;
+  return [lo, hi];
+}
+
+const TICK_STEPS = [0.5, 1, 2, 5, 10, 20, 25, 50, 100];
+
+/** Round-number y-axis ticks inside [min, max]: the smallest step that gives at most `maxTicks`. */
+export function axisTicks(min: number, max: number, maxTicks = 7): number[] {
+  for (const step of TICK_STEPS) {
+    const first = Math.ceil(min / step);
+    const last = Math.floor(max / step);
+    if (last - first + 1 <= maxTicks) {
+      return Array.from(
+        { length: last - first + 1 },
+        (_, i) => Math.round((first + i) * step * 10) / 10,
+      );
+    }
+  }
+  return [min, max];
+}
 
 export interface VitalReading {
   /** The date/time exactly as recorded on the server. */

@@ -4,10 +4,12 @@ import { PatientAvatar } from "@/components/patients/patient-avatar";
 import { StageChip } from "@/components/visits/stage-chip";
 import { VisitActions } from "@/components/visits/visit-actions";
 import type { Role } from "@/hooks/use-role";
+import { useTempUnit } from "@/hooks/use-temp-unit";
 import { formatClinicTime, formatDuration } from "@/lib/clinic-time";
 import { ageInYears, patientDisplayName } from "@/lib/patient";
 import type { useVisitActions } from "@/lib/visit-queries";
 import { waitingMinutes, type Visit } from "@/lib/visits";
+import { vitalsLine } from "@/lib/vitals-entry";
 import { cn } from "@/lib/utils";
 
 type Variant = "queue" | "appointments";
@@ -56,6 +58,34 @@ function PatientCell({ visit, from }: { visit: Visit; from: Variant }) {
         <span className="block text-sm text-muted-foreground">{ageSex(visit)}</span>
       </div>
     </div>
+  );
+}
+
+/** The visit's vitals in one line, e.g. "BP 148/92 ▲ · HR 72 · 98.6 °F · SpO₂ 96 %". */
+function VitalsLine({ visit }: { visit: Visit }) {
+  const [tempUnit] = useTempUnit();
+  const items = vitalsLine(visit.observations, tempUnit);
+  if (items.length === 0) return null;
+  return (
+    <p className="mt-1 text-sm text-muted-foreground">
+      <span className="sr-only">Vitals: </span>
+      {items.map((item, i) => (
+        <span key={`${item.label}-${i}`}>
+          {/* The separator sits outside the no-wrap item, so the line can wrap between items. */}
+          {i > 0 && <span aria-hidden="true"> · </span>}
+          <span className={cn("whitespace-nowrap", item.flag && "font-medium text-primary")}>
+            {item.label && `${item.label} `}
+            {item.text}
+            {item.flag && (
+              <>
+                <span aria-hidden="true">{item.flag === "H" ? " ▲" : " ▼"}</span>
+                <span className="sr-only">{item.flag === "H" ? " (high)" : " (low)"}</span>
+              </>
+            )}
+          </span>
+        </span>
+      ))}
+    </p>
   );
 }
 
@@ -123,14 +153,17 @@ export function VisitList({
                 <PatientCell visit={v} from={variant} />
               </div>
 
-              <p
-                className={cn(
-                  "col-start-2 line-clamp-2 text-base md:col-start-auto",
-                  faded ? "text-muted-foreground" : "text-foreground",
-                )}
-              >
-                {v.reason || "—"}
-              </p>
+              <div className="col-start-2 min-w-0 md:col-start-auto">
+                <p
+                  className={cn(
+                    "line-clamp-2 text-base",
+                    faded ? "text-muted-foreground" : "text-foreground",
+                  )}
+                >
+                  {v.reason || "—"}
+                </p>
+                <VitalsLine visit={v} />
+              </div>
 
               {variant === "queue" ? (
                 <>

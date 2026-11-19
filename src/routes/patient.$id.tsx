@@ -143,7 +143,9 @@ function PatientDetailsPage() {
                     </Field>
                     <Field label="Date of birth">
                       {formatBirthDate(patient.birthDate)}
-                      {age !== null && <span className="ml-2 font-mono text-sm text-muted-foreground">{age}y</span>}
+                      {age !== null && (
+                        <span className="ml-2 text-sm text-muted-foreground">{age}y</span>
+                      )}
                     </Field>
                   </dl>
                 </div>

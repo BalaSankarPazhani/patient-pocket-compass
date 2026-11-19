@@ -2,6 +2,9 @@ import { describe, expect, it } from "vitest";
 
 import {
   VITALS_QUERY_CODES,
+  axisTicks,
+  vitalAxisDomain,
+  vitalFlag,
   extractVitalSeries,
   formatFhirDate,
   groupConditionRows,
@@ -197,5 +200,69 @@ describe("medications", () => {
 describe("formatFhirDate", () => {
   it("keeps the recorded calendar date regardless of timezone", () => {
     expect(formatFhirDate("2017-08-24T01:13:46+05:30")).toBe("24 Aug 2017");
+  });
+});
+
+describe("clinical ranges", () => {
+  it("flags readings outside the adult normal band, inclusive at the edges", () => {
+    expect(vitalFlag("systolic", 129, "mm[Hg]")).toBeNull();
+    expect(vitalFlag("systolic", 130, "mm[Hg]")).toBe("H");
+    expect(vitalFlag("diastolic", 80, "mm[Hg]")).toBe("H");
+    expect(vitalFlag("diastolic", 59, "mm[Hg]")).toBe("L");
+    expect(vitalFlag("heartRate", 101, "/min")).toBe("H");
+    expect(vitalFlag("temperature", 37.5, "Cel")).toBeNull();
+    expect(vitalFlag("temperature", 37.6, "Cel")).toBe("H");
+    expect(vitalFlag("oxygenSaturation", 94, "%")).toBe("L");
+    expect(vitalFlag("respiratoryRate", 21, "/min")).toBe("H");
+  });
+
+  it("uses the Asian BMI cut-offs", () => {
+    expect(vitalFlag("bmi", 22.9, "kg/m2")).toBeNull();
+    expect(vitalFlag("bmi", 23, "kg/m2")).toBe("H");
+    expect(vitalFlag("bmi", 18.4, "kg/m2")).toBe("L");
+  });
+
+  it("never flags weight or height, missing values, or readings in another unit", () => {
+    expect(vitalFlag("weight", 150, "kg")).toBeNull();
+    expect(vitalFlag("height", 40, "cm")).toBeNull();
+    expect(vitalFlag("heartRate", null)).toBeNull();
+    expect(vitalFlag("temperature", 101, "[degF]")).toBeNull();
+  });
+
+  it("accepts common unit spellings", () => {
+    expect(vitalFlag("systolic", 150, "mmHg")).toBe("H");
+    expect(vitalFlag("heartRate", 120, "beats/min")).toBe("H");
+  });
+
+  it("keeps the fixed axis when every reading fits", () => {
+    expect(vitalAxisDomain(["temperature"], [36.7, 36.8], "Cel")).toEqual([34, 41]);
+    expect(vitalAxisDomain(["systolic", "diastolic"], [136, 84], "mm[Hg]")).toEqual([40, 200]);
+    expect(vitalAxisDomain(["oxygenSaturation"], [98], "%")).toEqual([80, 100]);
+  });
+
+  it("widens the axis only as far as an outlying reading, to a whole step", () => {
+    expect(vitalAxisDomain(["heartRate"], [38, 172], "/min")).toEqual([35, 175]);
+    expect(vitalAxisDomain(["temperature"], [41.3], "Cel")).toEqual([34, 42]);
+    expect(vitalAxisDomain(["oxygenSaturation"], [76, 99], "%")).toEqual([75, 100]);
+  });
+
+  it("centres weight and height on the latest reading ± 10", () => {
+    expect(vitalAxisDomain(["weight"], [71, 72.4], "kg", 72.4)).toEqual([62, 83]);
+    expect(vitalAxisDomain(["weight"], [50, 72], "kg", 72)).toEqual([50, 82]);
+    expect(vitalAxisDomain(["height"], [154], "cm", 154)).toEqual([144, 164]);
+  });
+
+  it("falls back to an auto axis for an unexpected unit", () => {
+    expect(vitalAxisDomain(["temperature"], [98.6], "[degF]")).toEqual(["auto", "auto"]);
+  });
+});
+
+describe("axis ticks", () => {
+  it("lands on round numbers inside the domain", () => {
+    expect(axisTicks(34, 41)).toEqual([34, 36, 38, 40]);
+    expect(axisTicks(6, 40)).toEqual([10, 15, 20, 25, 30, 35, 40]);
+    expect(axisTicks(40, 160)).toEqual([40, 60, 80, 100, 120, 140, 160]);
+    expect(axisTicks(80, 100)).toEqual([80, 85, 90, 95, 100]);
+    expect(axisTicks(156, 176)).toEqual([160, 165, 170, 175]);
   });
 });
