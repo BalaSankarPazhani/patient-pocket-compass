@@ -3,7 +3,7 @@
  * one FHIR transaction that leaves the visit's record behind. Pure functions, tested beside this
  * file. No network here (see visit-queries.ts).
  */
-import { clinicDate, toClinicIso } from "./clinic-time";
+import { addDays, clinicDate, toClinicIso } from "./clinic-time";
 import { OUTPATIENT_NOTE_LOINC } from "./fhir-client";
 import {
   transitionAppointment,
@@ -14,6 +14,7 @@ import {
 } from "./visits";
 
 const SNOMED = "http://snomed.info/sct";
+const APPOINTMENT_TYPE_SYSTEM = "http://terminology.hl7.org/CodeSystem/v2-0276";
 const LOINC = "http://loinc.org";
 const UCUM = "http://unitsofmeasure.org";
 
@@ -130,6 +131,51 @@ export interface MedicineDraft {
   days: string;
 }
 
+// ---------------------------------------------------------------------------------------------
+// Follow-up (spec 05 B)
+
+export type FollowUpKey = "none" | "3d" | "1w" | "2w" | "1m" | "3m";
+
+export interface FollowUpOption {
+  key: FollowUpKey;
+  label: string;
+  /** Days from today to the middle of the requested window. */
+  days: number;
+  /** Days either side of the middle: ±1 for 3 days, ±2 otherwise. */
+  window: number;
+}
+
+/** The doctor's chips. A month counts as 30 days and three months as 90. */
+export const FOLLOW_UP_OPTIONS: FollowUpOption[] = [
+  { key: "3d", label: "3 days", days: 3, window: 1 },
+  { key: "1w", label: "1 week", days: 7, window: 2 },
+  { key: "2w", label: "2 weeks", days: 14, window: 2 },
+  { key: "1m", label: "1 month", days: 30, window: 2 },
+  { key: "3m", label: "3 months", days: 90, window: 2 },
+];
+
+export const FOLLOW_UP_FOR_MAX = 200;
+
+export interface FollowUp {
+  option: FollowUpOption;
+  /** What the follow-up is for, e.g. "BP review"; "" when not given. */
+  reason: string;
+}
+
+/** The requested window as clinic dates [start, end], inclusive. */
+export function followUpWindow(
+  option: FollowUpOption,
+  today: string,
+): { start: string; end: string } {
+  return {
+    start: addDays(today, option.days - option.window),
+    end: addDays(today, option.days + option.window),
+  };
+}
+
+/** "Follow-up in about 2 weeks": stored as the proposed Appointment's description. */
+export const followUpDescription = (option: FollowUpOption) => `Follow-up in about ${option.label}`;
+
 export interface FinishVisitDraft {
   complaint: string;
   findings: string;
@@ -138,6 +184,8 @@ export interface FinishVisitDraft {
   /** Names of already-active problems the doctor confirmed are still active. */
   stillActive: string[];
   medicines: MedicineDraft[];
+  followUp: FollowUpKey;
+  followUpFor: string;
 }
 
 export const emptyMedicine = (): MedicineDraft => ({ drug: "", dosage: "", days: "" });
@@ -160,11 +208,16 @@ export interface FinishVisitValues {
   diagnoses: DiagnosisEntry[];
   stillActive: string[];
   medicines: Medicine[];
+  /** Null when the doctor chose None. */
+  followUp?: FollowUp | null;
 }
 
 export interface FinishVisitCheck {
   values: FinishVisitValues | null;
-  /** Keys: "complaint" | "findings" | "plan" | `diagnosis-${i}` | `drug-${i}` | `dosage-${i}` | `days-${i}`. */
+  /**
+   * Keys: "complaint" | "findings" | "plan" | "followUpFor" | `diagnosis-${i}` | `drug-${i}` |
+   * `dosage-${i}` | `days-${i}`.
+   */
   errors: Record<string, string>;
 }
 
@@ -213,10 +266,21 @@ export function checkFinishVisit(draft: FinishVisitDraft): FinishVisitCheck {
     }
     medicines.push({ drug, dosage, days: n });
   });
+  const option = FOLLOW_UP_OPTIONS.find((o) => o.key === draft.followUp) ?? null;
+  const followUpFor = draft.followUpFor.trim();
+  if (option && followUpFor.length > FOLLOW_UP_FOR_MAX) {
+    errors["followUpFor"] = `Keep this under ${FOLLOW_UP_FOR_MAX} characters.`;
+  }
   return {
     values: Object.keys(errors).length
       ? null
-      : { ...notes, diagnoses, stillActive: draft.stillActive, medicines },
+      : {
+          ...notes,
+          diagnoses,
+          stillActive: draft.stillActive,
+          medicines,
+          followUp: option ? { option, reason: followUpFor } : null,
+        },
     errors,
   };
 }
@@ -282,10 +346,50 @@ const ifMatch = (r: { meta?: { versionId?: string } }) =>
   r.meta?.versionId ? { ifMatch: `W/"${r.meta.versionId}"` } : {};
 
 /**
+ * The doctor's follow-up request: a `proposed` Appointment with the requested window, the reason,
+ * Patient and Dr. Anu as participants (needs-action) and the visit's Encounter as supporting
+ * information. No start time and no token: the front desk books it at checkout (a token is
+ * given on the day, at check-in).
+ */
+export function buildFollowUpAppointment(input: {
+  followUp: FollowUp;
+  patient: Reference;
+  doctor: Reference;
+  encounterId: string;
+  now: Date;
+}): Resource {
+  const { followUp, patient, doctor, encounterId, now } = input;
+  const window = followUpWindow(followUp.option, clinicDate(now));
+  return {
+    resourceType: "Appointment",
+    status: "proposed",
+    appointmentType: {
+      coding: [
+        {
+          system: APPOINTMENT_TYPE_SYSTEM,
+          code: "FOLLOWUP",
+          display: "A follow up visit from a previous appointment",
+        },
+      ],
+    },
+    reasonCode: [{ text: followUp.reason || "Follow-up" }],
+    description: followUpDescription(followUp.option),
+    requestedPeriod: [window],
+    created: toClinicIso(now),
+    supportingInformation: [{ reference: `Encounter/${encounterId}` }],
+    participant: [
+      { actor: patient, required: "required", status: "needs-action" },
+      { actor: doctor, required: "required", status: "needs-action" },
+    ],
+  };
+}
+
+/**
  * One atomic FHIR transaction for "Finish visit": the outpatient note (DocumentReference, LOINC
  * 34108-1) when anything was written, a Condition per diagnosis made today, a MedicationRequest
- * per medicine, and the Encounter (finished) and Appointment (fulfilled) with their versions as
- * ifMatch. If anything fails, or either changed meanwhile, the server saves nothing.
+ * per medicine, the follow-up request (a proposed Appointment) when one was set, and the
+ * Encounter (finished) and Appointment (fulfilled) with their versions as ifMatch. If anything
+ * fails, or either changed meanwhile, the server saves nothing.
  */
 export function buildFinishVisitTransaction(input: FinishVisitInput): FinishVisitBundle {
   const { values, patient, encounter, appointment, doctor, now } = input;
@@ -383,6 +487,18 @@ export function buildFinishVisitTransaction(input: FinishVisitInput): FinishVisi
           }
         : {}),
     });
+  }
+
+  if (values.followUp) {
+    post(
+      buildFollowUpAppointment({
+        followUp: values.followUp,
+        patient,
+        doctor,
+        encounterId: encounter.id,
+        now,
+      }),
+    );
   }
 
   entries.push({

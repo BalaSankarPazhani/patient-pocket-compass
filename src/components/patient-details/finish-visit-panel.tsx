@@ -8,7 +8,7 @@ import {
   type SetStateAction,
 } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertCircle, Check, Loader2, Plus, X } from "lucide-react";
+import { AlertCircle, CalendarClock, Check, Loader2, Plus, X } from "lucide-react";
 
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -27,14 +27,18 @@ import { useIsMobile } from "@/hooks/use-mobile";
 import { groupConditionRows, toConditionRows, type ConditionRow } from "@/lib/clinical";
 import { isVersionConflict } from "@/lib/fhir-client";
 import {
+  FOLLOW_UP_FOR_MAX,
+  FOLLOW_UP_OPTIONS,
   checkFinishVisit,
   emptyMedicine,
+  followUpWindow,
   searchDiagnoses,
   type DiagnosisEntry,
   type DiagnosisOption,
   type FinishVisitDraft,
   type MedicineDraft,
 } from "@/lib/finish-visit";
+import { clinicDate, formatClinicDay } from "@/lib/clinic-time";
 import { patientDisplayName } from "@/lib/patient";
 import { conditionsQuery } from "@/lib/patient-queries";
 import { clinicQuery, useFinishVisit } from "@/lib/visit-queries";
@@ -65,6 +69,8 @@ export function FinishVisitPanel({ visit, open, onOpenChange, onFinished }: Prop
     diagnoses: [],
     stillActive: [],
     medicines: [emptyMedicine()],
+    followUp: "none",
+    followUpFor: "",
   }));
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
@@ -323,6 +329,14 @@ function FinishVisitForm({
           </Button>
         </fieldset>
 
+        <FollowUpField
+          value={draft.followUp}
+          reason={draft.followUpFor}
+          error={errors["followUpFor"]}
+          onChange={(followUp) => set("followUp", followUp)}
+          onReasonChange={(followUpFor) => set("followUpFor", followUpFor)}
+        />
+
         {submitted && Object.keys(check.errors).length > 0 && (
           <p className="text-sm text-destructive">Fix the fields marked above, then finish.</p>
         )}
@@ -349,6 +363,83 @@ function FinishVisitForm({
         </Button>
       </SheetFooter>
     </>
+  );
+}
+
+/** "Wed 2 Dec – Sun 6 Dec" for a requested window. */
+function windowText(start: string, end: string): string {
+  const short = (date: string) => {
+    const [weekday, day] = formatClinicDay(date).split(", ");
+    return `${weekday!.slice(0, 3)} ${day}`;
+  };
+  return `${short(start)} – ${short(end)}`;
+}
+
+/** The doctor's follow-up: None or a period, and optionally what it is for. */
+function FollowUpField({
+  value,
+  reason,
+  error,
+  onChange,
+  onReasonChange,
+}: {
+  value: FinishVisitDraft["followUp"];
+  reason: string;
+  error: string | undefined;
+  onChange: (value: FinishVisitDraft["followUp"]) => void;
+  onReasonChange: (reason: string) => void;
+}) {
+  const id = useId();
+  const option = FOLLOW_UP_OPTIONS.find((o) => o.key === value);
+  const window = option ? followUpWindow(option, clinicDate()) : null;
+  const chips = [{ key: "none" as const, label: "None" }, ...FOLLOW_UP_OPTIONS];
+  return (
+    <fieldset className="space-y-3">
+      <legend className="mb-1 flex items-center gap-2 font-display text-lg text-foreground">
+        <CalendarClock className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
+        Follow-up
+      </legend>
+      <div role="radiogroup" aria-label="Follow-up in" className="flex flex-wrap gap-2">
+        {chips.map((c) => (
+          <button
+            key={c.key}
+            type="button"
+            role="radio"
+            aria-checked={value === c.key}
+            onClick={() => onChange(c.key)}
+            className={cn(
+              "inline-flex min-h-11 items-center rounded-full border px-4 text-base",
+              "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+              value === c.key
+                ? "border-primary bg-primary text-primary-foreground"
+                : "border-border bg-card text-foreground hover:bg-muted",
+            )}
+          >
+            {c.label}
+          </button>
+        ))}
+      </div>
+      {window && (
+        <div className="space-y-1.5">
+          <p className="text-sm text-muted-foreground">
+            The front desk books it at checkout, between {windowText(window.start, window.end)}.
+          </p>
+          <Label htmlFor={id} className="text-base">
+            For <span className="text-sm font-normal text-muted-foreground">optional</span>
+          </Label>
+          <Input
+            id={id}
+            value={reason}
+            maxLength={FOLLOW_UP_FOR_MAX}
+            placeholder="e.g. BP review"
+            onChange={(e) => onReasonChange(e.target.value)}
+            aria-invalid={Boolean(error)}
+            className="h-11 text-base md:text-base"
+          />
+          {error && <p className="text-sm text-destructive">{error}</p>}
+        </div>
+      )}
+    </fieldset>
   );
 }
 
