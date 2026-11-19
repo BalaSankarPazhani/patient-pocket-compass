@@ -282,9 +282,11 @@ export function ConditionsTable({ patientId }: { patientId: string }) {
   );
 }
 
+// Distinct lightness, not just hue: active is dark maroon, on-hold mid turmeric, the rest
+// (completed, stopped…) the light muted default.
 const STATUS_STYLES: Record<string, string> = {
-  active: "border-primary/30 bg-accent text-accent-foreground",
-  "on-hold": "border-signal/40 bg-signal/15 text-signal-foreground",
+  active: "border-primary bg-primary text-primary-foreground",
+  "on-hold": "border-signal bg-signal text-signal-foreground",
 };
 
 function MedicationRows({ rows, muted = false }: { rows: MedicationRow[]; muted?: boolean }) {

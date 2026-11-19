@@ -104,7 +104,7 @@ export function PatientTable({ patients, isLoading, error, searchTerm, onRetry, 
           <TableHead>Gender</TableHead>
           <TableHead>Date of birth</TableHead>
           <TableHead className="hidden md:table-cell">FHIR id</TableHead>
-          <TableHead className="pr-6 text-right">
+          <TableHead className="pr-4 text-right">
             <span className="sr-only">Actions</span>
           </TableHead>
         </TableRow>
@@ -122,7 +122,9 @@ export function PatientTable({ patients, isLoading, error, searchTerm, onRetry, 
               <TableCell><Skeleton className="h-5 w-16 rounded-full" /></TableCell>
               <TableCell><Skeleton className="h-4 w-28" /></TableCell>
               <TableCell className="hidden md:table-cell"><Skeleton className="h-4 w-24" /></TableCell>
-              <TableCell className="pr-6"><Skeleton className="ml-auto h-8 w-16" /></TableCell>
+              <TableCell className="pr-4">
+                <Skeleton className="ml-auto h-11 w-36" />
+              </TableCell>
             </TableRow>
           ))}
 
@@ -187,19 +189,31 @@ export function PatientTable({ patients, isLoading, error, searchTerm, onRetry, 
                 <TableCell className="hidden max-w-[12rem] truncate font-mono text-sm text-muted-foreground md:table-cell">
                   {p.id ?? "—"}
                 </TableCell>
-                <TableCell className="pr-6 text-right">
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={() => onEdit(p)}
-                    disabled={!p.id}
-                    aria-label={`Edit ${patientDisplayName(p)}`}
-                  >
-                    <Pencil /> Edit
-                  </Button>
-                  {p.id && (
-                    <ChevronRight className="ml-2 inline h-4 w-4 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:text-primary" />
-                  )}
+                <TableCell className="pr-4 text-right">
+                  <div className="inline-flex items-center gap-1">
+                    <Button
+                      variant="outline"
+                      className="h-11 px-4"
+                      onClick={() => onEdit(p)}
+                      disabled={!p.id}
+                      aria-label={`Edit ${patientDisplayName(p)}`}
+                    >
+                      <Pencil /> Edit
+                    </Button>
+                    {p.id && (
+                      // A 44 px touch target for opening the patient. Keyboard and screen-reader
+                      // users already have the name link, so this one stays out of the tab order.
+                      <Link
+                        to="/patient/$id"
+                        params={{ id: p.id }}
+                        tabIndex={-1}
+                        aria-hidden="true"
+                        className="inline-flex h-11 w-11 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-primary"
+                      >
+                        <ChevronRight className="h-5 w-5 transition-transform group-hover:translate-x-0.5" />
+                      </Link>
+                    )}
+                  </div>
                 </TableCell>
               </TableRow>
             );
