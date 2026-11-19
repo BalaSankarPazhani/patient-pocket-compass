@@ -1,0 +1,65 @@
+# Operations
+
+## 1. Environments
+
+| | Development | Production |
+|---|---|---|
+| Host | CT110 `phoenix` (Debian 13 LXC, 192.168.0.110), user `dev`, repo `~/patient-pocket-compass` | Lovable (Cloudflare), `https://phoenix-clinic.lovable.app` |
+| Code | stage branches | GitHub `main` after **Publish** |
+| Secrets | `.env.local` (`FHIR_BASE_URL`, `FHIR_AUTH_TOKEN`) | Lovable Secrets (same names) |
+| Restore point | `pct snapshot 110 clean-base` (on the Proxmox host) | Lovable version history; `git revert` on `main` |
+
+Remotes on CT110: `github` (source of truth, Lovable syncs `main`) and `forgejo` (LAN mirror, pushed by hand).
+No Forgejo → GitHub push mirror on this repository.
+
+## 2. The stage loop
+
+1. Claudio writes `docs/specs/NN-*.md` on a branch.
+2. Codio implements on that branch (one commit per task, docs + CHANGELOG updated), verifies, writes its report,
+   pushes to both remotes.
+3. Claudio reviews; the Operator does any visual pass at `:8080`.
+4. Operator merges (CT110, as `dev`):
+   ```bash
+   cd ~/patient-pocket-compass
+   git fetch github && git checkout main && git merge --ff-only github/main \
+     && git merge --no-ff github/<branch> -m "Merge <branch>: <summary>" \
+     && bun run test && ./node_modules/.bin/tsc --noEmit && bun run build \
+     && git push github main && git push forgejo main
+   ```
+5. Lovable: wait for the merge to appear → **Publish changes**.
+6. Verify live (Claudio): screens, console, network request counts.
+7. Release: turn CHANGELOG **Unreleased** into a version, tag `main`, push the tag to both remotes.
+
+Never edit in the Lovable editor (its edits land on `main` directly). Use it only to publish and for settings.
+
+## 3. Operator scripts
+
+Run on CT110 after `set -a; source .env.local; set +a`. All use Node built-ins only and never print secrets. The
+tenant is shared with production: everything they write is live.
+
+| Script | Does | Idempotent |
+|---|---|---|
+| `node scripts/seed-clinic.mjs` | Creates Swasthya Clinic, OPD, Dr. Anu Darshini, Mr. Sheikh Rahman (+ roles) by conditional create | Yes (`exists` on re-run) |
+| `node scripts/seed-photos.mjs [--apply]` | Points `Patient.photo` at `/photos/<file>` per `public/photos/manifest.json`; dry run without `--apply` | Yes |
+| `node scripts/seed-demo-day.mjs [YYYY-MM-DD]` | Builds a realistic clinic morning (default today, IST) tagged `demo`; does nothing if the day already has appointments | Yes |
+| `node scripts/seed-demo-day.mjs [YYYY-MM-DD] --clear` | Deletes only that day's `demo`-tagged resources | — |
+
+Photos must be published to production **before** `seed-photos.mjs --apply` (their URLs point at the live site).
+
+## 4. Demo-day runbook (2026-12-03, demo 20:30 IST)
+
+- **T-7 (Nov 25):** demo-ready build live. After this only fixes.
+- **T-1 (Dec 1):** record the demo video; README and docs final; clean the tenant (no `ZZTest`, no stale demo
+  days); no publishing after this until after the demo.
+- **Dec 2 evening:** submit the form (hard deadline Dec 3, 10:29 IST).
+- **Demo day, morning:** `seed-demo-day.mjs --clear` for any stale day, then `seed-demo-day.mjs` for today; open the
+  live app on two devices (Doctor and Front desk); check the queue and three patient pages.
+- **T-3h:** re-check the live URL, console and request counts; have the video ready as a fallback.
+
+## 5. Rollback
+
+- **Bad publish:** Lovable → version history → restore the previous version; then `git revert -m 1 <merge>` on `main`
+  so GitHub matches.
+- **Bad data:** `--clear` the demo tags; re-run the seeds.
+- **CT110 broken:** `pct rollback 110 clean-base` on the Proxmox host (deploy keys and `.env.local` are inside the
+  snapshot only if they were created before it).

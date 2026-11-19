@@ -1,0 +1,68 @@
+# Changelog
+
+All notable changes to Phoenix. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
+Versions are per stage (0.x while in the challenge). Dates are IST.
+
+## [Unreleased]
+
+### Added
+- Documentation baseline: `docs/` (requirements, architecture, FHIR API, security, operations, decisions)
+  and this changelog. Documentation upkeep is now part of every spec's definition of done.
+
+## [0.4.0] — 2026-11-19 — Stage 2: the clinic runs
+
+### Added
+- **Queue is the home page** (`/`) for both roles: four tiles (Done, With front desk, With doctor, Total waiting),
+  average and longest current wait, today's visits ordered by stage, role-gated actions, "Call next" for the
+  doctor. Loads in one FHIR request; refreshes every 15 s; status changes are optimistic.
+- **Appointments** (`/appointments`): day view, Book appointment dialog (walk-in now or a later 15-min slot),
+  daily token numbers, Cancel and No-show.
+- **Visit model**: Appointment + Encounter with `statusHistory`; transitions Booked → Checked in → Sent to doctor
+  → With doctor → Done (+ No-show / Cancelled). Walk-ins are checked in on booking.
+- **Clinic resources** seeded idempotently: Swasthya Clinic (Organization), OPD (Location), Dr. Anu Darshini and
+  Mr. Sheikh Rahman (Practitioner + PractitionerRole).
+- **Patient photos** (`Patient.photo`), shown on Patients, Queue and Appointments with an initials fallback.
+- Role switcher now decides which actions a device shows (front desk vs doctor).
+- Operator scripts: `seed-clinic.mjs`, `seed-photos.mjs`, `seed-demo-day.mjs` (+ `--clear`).
+
+### Changed
+- Patients list moved to `/patients`; FHIR id column removed.
+- Numerals are lining and tabular everywhere.
+
+## [0.3.0] — 2026-11-19 — Phoenix brand
+
+### Added
+- Phoenix identity: name, titles, kolam favicon and mark.
+- Clinic shell: maroon top bar, kolam strip, navigation, Doctor / Front desk switcher (remembered per device).
+
+### Changed
+- Palette (rice-flour cream, kolam maroon, turmeric, kohl) and type (DM Serif Display, Mukta Malar); 16 px
+  tables, 44 px touch targets; contrast ≥ 4.5:1 for all text pairs.
+- Conditions split into **Problems** and **Social & other findings** by an explicit SNOMED allow-list of social
+  and administrative codes (Prediabetes and obesity now show as problems).
+
+### Fixed
+- Save stays disabled after a version conflict until the patient is reloaded.
+
+## [0.2.0] — 2026-11-19 — Stage 1 foundations
+
+### Added
+- "Show history" for conditions and medications (fetched only when asked).
+- Edit loads a fresh copy of the patient and saves with `If-Match`; a conflict (HAPI 409, or 412) shows
+  "changed elsewhere" with Reload.
+- Hover / keyboard-focus prefetch of patient details.
+
+### Changed
+- Patient details show **active** conditions (`clinical-status=active`) and medications (`status=active`).
+- Patient list requests only `name, gender, birthDate` (`_elements`): first page 37.2 KB → 7.8 KB.
+- React Query defaults: 60 s freshness, no refetch on focus, no silent retries (removed duplicate list requests).
+
+### Security
+- Saving refuses any `SUBSETTED` (partial) Patient, so trimmed list copies can never overwrite a record.
+
+## [0.1.0] — 2026-11-18 — Challenge weeks 1–2 (Lovable)
+
+### Added
+- Patient registry: list, search by name (server-side), create and edit with validation.
+- Patient details: demographics, vital-sign charts and table, conditions, medications.
+- Server-side FHIR proxy (`/api/fhir/*`) that adds the Authorization header.

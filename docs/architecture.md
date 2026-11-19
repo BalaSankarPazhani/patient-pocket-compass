@@ -1,0 +1,76 @@
+# Architecture
+
+## 1. System context
+
+```mermaid
+flowchart LR
+  FD[Front desk device] --> APP
+  DR[Doctor device] --> APP
+  subgraph Lovable["Lovable hosting (Cloudflare Workers)"]
+    APP[Phoenix web app<br/>TanStack Start SSR + React] --> PROXY["/api/fhir/* proxy<br/>adds Authorization"]
+  end
+  PROXY -->|HTTPS + Bearer token| HAPI[(Medblocks challenge FHIR server<br/>HAPI FHIR 8.8, R4<br/>per-account tenant)]
+  subgraph Homelab["Homelab (development only)"]
+    CT110[CT110 phoenix<br/>dev server :8080, Codio] -->|same tenant| HAPI
+  end
+  GH[(GitHub main)] -->|two-way sync| Lovable
+  CT110 -->|branches| GH
+  CT110 -->|mirror push| FJ[(Forgejo)]
+```
+
+- **Production** is the Lovable deployment (`phoenix-clinic.lovable.app`), built from GitHub `main` and published
+  manually. It is what judges use; it never depends on the homelab.
+- **Development** is CT110 (an LXC on the homelab Proxmox). Codio (Claude Code) implements specs on branches; the
+  Operator tests at `192.168.0.110:8080`, merges to `main`, and publishes in Lovable.
+- **Data**: one FHIR tenant on the challenge server, shared by production and development.
+
+## 2. Application structure
+
+| Layer | Where | Responsibility |
+|---|---|---|
+| Routes (pages) | `src/routes/` | `/` Queue · `/patients` · `/appointments` · `/patient/$id` · `api/fhir/$` (proxy) |
+| Shell | `src/components/app-shell.tsx` | Top bar, navigation, role switcher, kolam strip |
+| Components | `src/components/patients`, `patient-details`, … | Render rows prepared by the lib layer |
+| FHIR client | `src/lib/fhir-client.ts` | Every URL the browser builds; fetch wrapper; error mapping (`FhirRequestError`, version conflicts) |
+| Domain logic | `src/lib/patient.ts`, `clinical.ts`, `visits.ts`, `clinic-time.ts` | Pure functions with tests: validation, resource building, vitals by LOINC, problem/finding grouping, visit transitions, clinic-local time |
+| Query layer | `src/lib/patient-queries.ts`, `visit-queries.ts` | React Query option factories (shared keys), mutations, optimistic updates, prefetch |
+| Proxy | `src/lib/fhir-proxy.ts` | Forwards to `FHIR_BASE_URL`, adds `Authorization`, forwards selected headers (`If-Match`, `ETag`, …), rewrites absolute server URLs in responses to `/api/fhir` |
+| Operator scripts | `scripts/*.mjs` | Seeding and demo data; Node built-ins only |
+
+Rules: URL building only in `fhir-client.ts`; data shaping only in the lib layer, with tests beside it; components
+render. All query keys sit under `["patients", …]` or the visit/day keys so saving invalidates the right caches.
+
+## 3. Data flow and performance
+
+- **Client-side fetching** with React Query (the proxy is a relative URL, so pages fetch after hydration).
+- **Defaults**: data is fresh for 60 s; no refetch on window focus; no silent retries. Clinic resources are cached
+  for the session.
+- **Queue**: one search — today's Appointments with `_include=Appointment:patient` and
+  `_revinclude=Encounter:appointment`, trimmed with type-qualified `_elements` — refetched every 15 s while visible.
+- **Patient details**: four parallel requests (Patient, vital-sign Observations, active Conditions, active
+  MedicationRequests with `_include`); history views only on demand.
+- **Perceived speed**: details prefetched on row hover (150 ms dwell) or keyboard focus; optimistic status changes
+  with rollback; skeletons only when nothing is cached.
+- **Writes**: PUT with `If-Match: W/"<versionId>"`; HAPI returns 409 on a stale version (the spec suggests 412 —
+  both are handled).
+
+## 4. Time
+
+The clinic runs on **Asia/Kolkata**. "Today", day boundaries and displayed times are clinic-local
+(`src/lib/clinic-time.ts`); FHIR instants are compared as instants, never as strings (the server echoes `+05:30`).
+
+## 5. Environments
+
+| | Development (CT110) | Production (Lovable) |
+|---|---|---|
+| URL | `http://192.168.0.110:8080` | `https://phoenix-clinic.lovable.app` |
+| Code | any branch | `main`, after Publish |
+| Secrets | `.env.local` | Lovable Secrets |
+| Transport | HTTP/1.1 dev server | HTTP/2+ (Cloudflare) |
+| FHIR tenant | shared | shared |
+
+## 6. Design system
+
+Tokens in `src/styles.css` (cream `#FBF5EA`, maroon `#7A1F2B`, turmeric `#E9B44C` for fills only, kohl `#2A1A17`;
+radius 14 px); DM Serif Display (headings, numbers) and Mukta Malar (UI; supports Tamil); IBM Plex Mono for FHIR ids
+only. Lovable's `src/components/ui/*` are restyled through tokens, never edited.

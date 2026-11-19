@@ -1,0 +1,78 @@
+# Requirements
+
+## 1. Context
+
+**Business case.** A single-doctor outpatient clinic in a tier-2 Indian city (and similar settings, e.g. Liberia):
+60+ patients a morning, about three minutes per patient, one front-desk person who also takes vitals, cheap
+tablets on patchy Wi-Fi, and patients whose history sits at other facilities. Phoenix gives that clinic a queue,
+appointments and an at-a-glance patient view on open standards (FHIR R4), so records can move between facilities.
+
+**The clinic in the demo.** Swasthya Clinic, Pondicherry — Dr. Anu Darshini (doctor), Mr. Sheikh Rahman (front
+desk). All patients and records are synthetic.
+
+## 2. Users
+
+| Role | Does | Device |
+|---|---|---|
+| Front desk (Mr. Sheikh Rahman) | Registers patients, books appointments and walk-ins, checks patients in, takes vitals, sends them to the doctor | Desktop or tablet at the desk |
+| Doctor (Dr. Anu Darshini) | Sees the queue, calls patients in, reviews history and today's vitals, finishes visits | Desktop or tablet in the room |
+| Patient | Waits; sees their token called (planned waiting-room screen) | TV in the waiting room |
+| Operator (Bala) | Seeds the clinic and demo data, deploys | CT110 / Lovable |
+
+## 3. Challenge requirements (Medblocks FHIR challenge)
+
+| ID | Requirement | Status | Delivered by |
+|---|---|---|---|
+| CH-1 | List patients with name, gender, date of birth | Done | 0.1.0; photos 0.4.0 |
+| CH-2 | Create patients with validated fields (DOB not in future, fixed gender set) | Done | 0.1.0 |
+| CH-3 | Edit patients and save back to the server | Done | 0.1.0; safe edit 0.2.0 |
+| CH-4 | Search patients by name (server-side, partial) | Done | 0.1.0 |
+| CH-5 | Patient details: demographics at top | Done | 0.1.0 |
+| CH-6 | Vital signs: BP, HR, temperature, RR, SpO₂, height, weight, BMI | Done | 0.1.0 |
+| CH-7 | Active conditions and diagnoses | Done | 0.2.0, grouping 0.3.0 |
+| CH-8 | Active medications | Done | 0.2.0 |
+| CH-9 | Server-side proxy adds the Authorization header; browser calls the proxy | Done | 0.1.0 |
+
+Judging (10 points each): basic requirements · performant FHIR use (network tab, perceived speed) · deployed and
+accessible · visual design and UX · business use case. Submission includes a demo video.
+
+## 4. Clinic requirements
+
+| ID | Requirement | Status | Spec |
+|---|---|---|---|
+| CL-1 | Queue is the home page for every role | Done (0.4.0) | 02 |
+| CL-2 | Queue tiles: Done, With front desk, With doctor, Total waiting; average and longest wait | Done (0.4.0) | 02 |
+| CL-3 | Book an appointment with a reason for visit; walk-in or later slot; daily token numbers | Done (0.4.0) | 02 |
+| CL-4 | Check in → send to doctor → call in → finish, recorded with timestamps | Done (0.4.0) | 02 |
+| CL-5 | Role-appropriate actions for front desk and doctor | Done (0.4.0, no real auth) | 02 |
+| CL-6 | Patient photos with initials fallback | Done (0.4.0) | 02 |
+| CL-7 | Indian names: optional family name, initials | Planned | 02b |
+| CL-8 | Clinic's own demo patients with realistic local histories | Planned | 02b |
+| CL-9 | Front desk records vitals as FHIR Observations linked to the visit | Planned | 03 |
+| CL-10 | Doctor's at-a-glance view: today's vitals vs last visit, flags, problems, medications | Partly (details page) | 04 |
+| CL-11 | Waiting-room token screen | Planned | 05 |
+| CL-12 | Optional AI "check during this visit" suggestions (MedGemma), each linked to its source record, off by default | Planned | 06 |
+
+## 5. Non-functional requirements
+
+| ID | Requirement |
+|---|---|
+| NF-1 | Performance: each screen loads with the fewest FHIR requests (queue: 1; patient details: 4, in parallel); no duplicate requests; perceived instant navigation (prefetch, caching, optimistic updates) |
+| NF-2 | Usability: body text ≥ 16 px, touch targets ≥ 44 px, contrast ≥ 4.5:1, works at 375 px wide with no sideways scroll |
+| NF-3 | Availability: the judged app (Lovable) never depends on the homelab |
+| NF-4 | Data integrity: no blind overwrites (`If-Match`), never save partial resources, server-side filtering |
+| NF-5 | Standards: FHIR R4 resources with SNOMED CT and LOINC codes where available |
+| NF-6 | Security: secrets server-side only; supply-chain policy (see security.md) |
+
+## 6. Out of scope (for the challenge)
+
+Real authentication and authorisation, billing, lab ordering, e-prescription printing, multi-clinic, offline mode,
+Tamil and other localisation (planned later; the UI font already supports Tamil).
+
+## 7. Original Week 1 brief (as given to Lovable)
+
+List patients (name, gender, DOB); create with validation (given + family, gender from male/female/other/unknown,
+DOB) and POST a valid Patient; edit and PUT by id; search with the FHIR `name` parameter (partial); a backend proxy
+that adds `Authorization: Bearer`; loading states and clear errors; `name[0].given` / `name[0].family`, `gender`,
+`birthDate` (YYYY-MM-DD). Week 2: patient details page with demographics, the eight vital signs, active
+conditions and active medications; presentation is free and can be domain-specific.
