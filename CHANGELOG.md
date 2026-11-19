@@ -5,6 +5,8 @@ Versions are per stage (0.x while in the challenge). Dates are IST.
 
 ## [Unreleased]
 
+## [0.5.0] — 2026-11-19 — Demo cast and Indian names
+
 ### Added
 - Documentation baseline: `docs/` (requirements, architecture, FHIR API, security, operations, decisions)
   and this changelog. Documentation upkeep is now part of every spec's definition of done.
