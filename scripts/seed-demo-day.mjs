@@ -1,7 +1,10 @@
 #!/usr/bin/env node
-// Creates a realistic clinic morning for the demo: the 10 seeded patients + Claudio Ponti
-// (public/photos/manifest.json) as 3 done, 1 with doctor, 2 ready for doctor, 2 with front desk,
-// 2 booked later today and 1 no-show, with arrivals and statusHistory over the past ~2 hours.
+// Creates a realistic clinic morning for the demo from Swasthya Clinic's own patients (the demo
+// cast, seeded by seed-demo-patients.mjs): 3 done, 1 with doctor, 3 ready for doctor, 2 with
+// front desk and 1 booked later, plus two earlier-registered patients (public/photos/manifest.json)
+// booked later and one Synthea no-show, with arrivals and statusHistory over the past ~2 hours.
+// Each cast patient's reason is their `visitReason`; those past the front desk also get today's
+// vital signs (`todaysVitals`) on today's Encounter, so the doctor sees today's numbers and trend.
 // Every resource it creates carries meta.tag https://phoenix-clinic.lovable.app/tag|demo.
 //
 //   set -a; source .env.local; set +a
@@ -14,7 +17,9 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { ID_SYSTEM, TAG_SYSTEM, TOKEN_SYSTEM, fhir, searchAll } from "./lib/fhir.mjs";
+import { clinicRefs } from "./lib/clinic.mjs";
+import { displayName, findCastPatient, loadCast, vitalSignObservations } from "./lib/demo-cast.mjs";
+import { TAG_SYSTEM, TOKEN_SYSTEM, fhir, searchAll } from "./lib/fhir.mjs";
 
 const OFFSET_MIN = 330; // Asia/Kolkata, no DST
 const MINUTE = 60_000;
@@ -38,20 +43,27 @@ const dayBounds = (date) => [`${date}T00:00:00+05:30`, `${nextDay(date)}T00:00:0
 const q = (s) => encodeURIComponent(s);
 
 // Minutes relative to "now". Doctor sees one patient at a time; done visits take 8–15 min.
-// [stage, patient file, reason, type, arrived, triaged, called in, finished | start for booked]
+// [stage, who, type, arrived, triaged, called in, finished | start for booked]
+// `who` is a cast MRN (reason = the cast's visitReason) or [photo file, reason] for a patient
+// registered earlier (Synthea / Claudio Ponti, found through public/photos/manifest.json).
 const PLAN = [
-  ["done", "jody-monahan.webp", "BP review", "ROUTINE", -120, -112, -95, -85],
-  ["done", "eliseo-nader.webp", "Sugar follow-up, fasting report", "WALKIN", -105, -96, -80, -68],
-  ["done", "lindsay-zieme.webp", "Fever and sore throat for 2 days", "WALKIN", -90, -82, -64, -56],
-  ["with-doctor", "rosario-ortiz.webp", "Knee pain, difficulty walking", "ROUTINE", -70, -55, -12],
-  ["ready", "shalanda-treutel.webp", "Headache for 2 days", "WALKIN", -50, -38],
-  ["ready", "cristobal-montero.webp", "Breathlessness on climbing stairs", "ROUTINE", -35, -22],
-  ["front-desk", "ezekiel-walter.webp", "Cut on left hand, needs dressing", "WALKIN", -15],
-  ["front-desk", "wilfredo-fritsch.webp", "Ankle sprain at football", "WALKIN", -6],
-  ["booked", "clarinda-oconnell.webp", "Thyroid report review", "ROUTINE", 30],
-  ["booked", "claudio-ponti.webp", "General check-up", "ROUTINE", 60],
-  ["no-show", "eunice-fay.webp", "Skin rash on arms", "ROUTINE", -60],
+  ["done", "SWC-0109", "WALKIN", -120, -112, -95, -85], // S. Nikhil Kumar
+  ["done", "SWC-0102", "ROUTINE", -105, -96, -80, -68], // Aishwarya Nair
+  ["done", "SWC-0108", "ROUTINE", -90, -82, -64, -56], // R. Karthikeyan
+  ["with-doctor", "SWC-0103", "ROUTINE", -70, -55, -12], // Fathima Beevi
+  ["ready", "SWC-0106", "WALKIN", -50, -38], // Meenakshi Ammal
+  ["ready", "SWC-0104", "ROUTINE", -42, -30], // G. Subramania Iyer
+  ["ready", "SWC-0107", "WALKIN", -35, -22], // P. Shruthi
+  ["front-desk", "SWC-0110", "WALKIN", -15], // V. Joseph
+  ["front-desk", "SWC-0101", "WALKIN", -6], // Aditya Varma
+  ["booked", "SWC-0105", "ROUTINE", 30], // M. Maragatham
+  ["booked", ["clarinda-oconnell.webp", "Thyroid report review"], "ROUTINE", 60],
+  ["booked", ["claudio-ponti.webp", "General check-up"], "ROUTINE", 90],
+  ["no-show", ["ezekiel-walter.webp", "Cut on left hand, needs dressing"], "ROUTINE", -60],
 ];
+
+/** Stages whose patients are past the front desk, so today's vitals have been taken. */
+const VITALS_TAKEN = new Set(["done", "with-doctor", "ready"]);
 
 const TYPE_DISPLAY = {
   WALKIN: "A previously unscheduled walk-in visit",
@@ -67,23 +79,6 @@ function parseArgs() {
   return { date, clear };
 }
 
-async function clinicRefs() {
-  const bundle = await fhir(
-    "GET",
-    `PractitionerRole?identifier=${q(`${ID_SYSTEM}|anu-darshini-doctor`)}` +
-      "&_include=PractitionerRole:practitioner&_include=PractitionerRole:location" +
-      "&_include=PractitionerRole:organization",
-  );
-  const find = (t) => bundle.body?.entry?.find((e) => e.resource.resourceType === t)?.resource;
-  const [doc, loc, org] = [find("Practitioner"), find("Location"), find("Organization")];
-  if (!doc || !loc || !org) throw new Error("clinic resources missing: run seed-clinic.mjs first");
-  return {
-    doctor: { reference: `Practitioner/${doc.id}`, display: "Dr. Anu Darshini" },
-    location: { reference: `Location/${loc.id}`, display: "Swasthya Clinic OPD" },
-    organization: { reference: `Organization/${org.id}`, display: "Swasthya Clinic" },
-  };
-}
-
 const hasDemoTag = (r) => r.meta?.tag?.some((t) => t.system === TAG_SYSTEM && t.code === "demo");
 
 async function clear(date) {
@@ -95,15 +90,20 @@ async function clear(date) {
   const encs = await searchAll(
     `Encounter?date=ge${q(start)}&date=lt${q(end)}&_tag=${tag}&_count=200`,
   );
-  // Encounters first (they reference the Appointments). Re-check the tag on every resource.
+  const obs = await searchAll(
+    `Observation?date=ge${q(start)}&date=lt${q(end)}&_tag=${tag}&_count=200`,
+  );
+  // Children first: Observations reference Encounters, which reference Appointments.
+  // Re-check the tag on every resource.
   let deleted = 0;
-  for (const r of [...encs, ...appts]) {
+  for (const r of [...obs, ...encs, ...appts]) {
     if (!hasDemoTag(r)) continue;
     await fhir("DELETE", `${r.resourceType}/${r.id}`);
     deleted += 1;
   }
   console.log(
-    `cleared ${date}: ${encs.length} encounters, ${appts.length} appointments (${deleted} deleted)`,
+    `cleared ${date}: ${obs.length} observations, ${encs.length} encounters, ` +
+      `${appts.length} appointments (${deleted} deleted)`,
   );
 }
 
@@ -148,31 +148,48 @@ async function seed(date) {
   const manifest = JSON.parse(
     await readFile(path.join(root, "public/photos/manifest.json"), "utf8"),
   );
-  const patientFor = (file) => {
-    const entry = manifest.find((m) => m.file === file);
-    if (!entry) throw new Error(`no manifest entry for ${file}`);
-    return entry.patientId;
-  };
+  const cast = await loadCast();
+  const castByMrn = new Map(cast.patients.map((p) => [p.mrn, p]));
   const clinic = await clinicRefs();
 
+  // Resolve every patient before writing anything, so a missing one stops the run cleanly.
+  const plan = [];
+  for (const [stage, who, type, ...mins] of PLAN) {
+    if (typeof who === "string") {
+      const entry = castByMrn.get(who);
+      const patient = await findCastPatient(who);
+      if (!entry || !patient) {
+        throw new Error(`demo cast patient ${who} not found: run seed-demo-patients.mjs first`);
+      }
+      plan.push({ stage, type, mins, patient, reason: entry.visitReason, cast: entry });
+    } else {
+      const [file, reason] = who;
+      const m = manifest.find((x) => x.file === file);
+      if (!m) throw new Error(`no manifest entry for ${file}`);
+      const patient = (await fhir("GET", `Patient/${m.patientId}?_elements=name`)).body;
+      plan.push({ stage, type, mins, patient, reason, cast: null });
+    }
+  }
+
   // Appointment start: arrival for walk-ins, the booked slot otherwise. Tokens follow start time.
-  const visits = PLAN.map(([stage, file, reason, type, ...mins]) => {
-    const booked = stage === "booked" || stage === "no-show";
-    const startAt =
-      stage === "booked"
-        ? inSession(slot(mins[0]))
-        : booked || type === "ROUTINE"
-          ? slot(mins[0])
-          : at(mins[0]);
-    return { stage, patientId: patientFor(file), reason, type, mins, startAt };
-  }).sort((a, b) => a.startAt - b.startAt);
+  const visits = plan
+    .map(({ stage, type, mins, ...rest }) => {
+      const booked = stage === "booked" || stage === "no-show";
+      const startAt =
+        stage === "booked"
+          ? inSession(slot(mins[0]))
+          : booked || type === "ROUTINE"
+            ? slot(mins[0])
+            : at(mins[0]);
+      return { stage, type, mins, startAt, ...rest };
+    })
+    .sort((a, b) => a.startAt - b.startAt);
 
   let token = 0;
   for (const v of visits) {
     token += 1;
-    const patient = await fhir("GET", `Patient/${v.patientId}?_elements=name`);
-    const n = patient.body.name?.[0];
-    const display = [...(n?.given ?? []), n?.family ?? ""].join(" ").trim();
+    const patientId = v.patient.id;
+    const display = displayName(v.patient);
     const apptStatus =
       {
         done: "fulfilled",
@@ -200,7 +217,7 @@ async function seed(date) {
       created: clinicIso(at(Math.min(-130, v.mins[0] - 10))),
       participant: [
         {
-          actor: { reference: `Patient/${v.patientId}`, display },
+          actor: { reference: `Patient/${patientId}`, display },
           required: "required",
           status: "accepted",
         },
@@ -238,7 +255,7 @@ async function seed(date) {
           code: "AMB",
           display: "ambulatory",
         },
-        subject: { reference: `Patient/${v.patientId}`, display },
+        subject: { reference: `Patient/${patientId}`, display },
         appointment: [{ reference: `Appointment/${created.body.id}` }],
         participant: [{ individual: clinic.doctor }],
         serviceProvider: clinic.organization,
@@ -248,8 +265,26 @@ async function seed(date) {
           ...(status === "finished" ? { end: clinicIso(at(v.mins[3])) } : {}),
         },
       };
-      await fhir("POST", "Encounter", { body: encounter });
+      const enc = await fhir("POST", "Encounter", {
+        body: encounter,
+        headers: { prefer: "return=representation" },
+      });
       encounterNote = ` + Encounter ${status}`;
+
+      const todays = v.cast && cast.todaysVitals?.[v.cast.mrn];
+      if (VITALS_TAKEN.has(v.stage) && todays) {
+        // Taken at the front desk, just before the patient was ready for the doctor.
+        const set = vitalSignObservations({
+          v: todays,
+          heightCm: v.cast.heightCm,
+          when: clinicIso(at(v.mins[1] - 2)),
+          subject: { reference: `Patient/${patientId}`, display },
+          encounter: { reference: `Encounter/${enc.body.id}` },
+          meta: { tag: [DEMO_TAG] },
+        });
+        await Promise.all(set.map((o) => fhir("POST", "Observation", { body: o })));
+        encounterNote += ` + ${set.length} vitals`;
+      }
     }
     console.log(
       `token ${String(token).padStart(2)} ${v.stage.padEnd(11)} ${display}${encounterNote}`,
