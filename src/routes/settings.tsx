@@ -1,0 +1,192 @@
+import { useEffect, useState, type FormEvent } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { createFileRoute } from "@tanstack/react-router";
+import { AlertCircle, Loader2, ShieldCheck } from "lucide-react";
+
+import { AppShell } from "@/components/app-shell";
+import { SectionError } from "@/components/patient-details/section-state";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Skeleton } from "@/components/ui/skeleton";
+import { FEE_MAX } from "@/lib/checkout";
+import { PAYMENT_MODES, readClinicSettings, type PaymentMode } from "@/lib/clinic-settings";
+import { isVersionConflict } from "@/lib/fhir-client";
+import { clinicOrganizationQuery, useSaveClinicSettings } from "@/lib/visit-queries";
+import { cn } from "@/lib/utils";
+
+export const Route = createFileRoute("/settings")({
+  head: () => ({
+    meta: [
+      { title: "Settings · Phoenix" },
+      { name: "description", content: "Swasthya Clinic's settings: what Phoenix records." },
+      { property: "og:title", content: "Settings · Phoenix" },
+      { property: "og:description", content: "Swasthya Clinic's settings: what Phoenix records." },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary_large_image" },
+    ],
+  }),
+  component: SettingsPage,
+});
+
+/**
+ * Clinic settings (spec 05 E), stored on the clinic's Organization. Both roles can open it: there
+ * is no authentication in the demo (security.md).
+ */
+function SettingsPage() {
+  const query = useQuery(clinicOrganizationQuery);
+  return (
+    <AppShell>
+      <main className="mx-auto max-w-3xl px-4 py-8 sm:px-6 sm:py-10">
+        <h1 className="font-display text-4xl tracking-tight text-foreground sm:text-5xl">
+          Settings
+        </h1>
+        <p className="mt-2 text-base text-muted-foreground">
+          Swasthya Clinic · saved on the clinic's Organization record.
+        </p>
+        <section className="mt-8 rounded-xl border border-border bg-card p-5 shadow-card sm:p-7">
+          {query.error ? (
+            <SectionError
+              title="Couldn't load the settings"
+              error={query.error}
+              onRetry={() => void query.refetch()}
+            />
+          ) : !query.data ? (
+            <div className="space-y-3" aria-busy="true">
+              <Skeleton className="h-7 w-40" />
+              <Skeleton className="h-12 w-full" />
+              <Skeleton className="h-12 w-full" />
+              <Skeleton className="h-12 w-full" />
+            </div>
+          ) : (
+            <PaymentsForm
+              key={query.data.meta?.versionId ?? "v"}
+              initial={readClinicSettings(query.data)}
+            />
+          )}
+        </section>
+      </main>
+    </AppShell>
+  );
+}
+
+function PaymentsForm({
+  initial,
+}: {
+  initial: { paymentMode: PaymentMode; defaultFee: number | null };
+}) {
+  const save = useSaveClinicSettings();
+  const [mode, setMode] = useState<PaymentMode>(initial.paymentMode);
+  const [fee, setFee] = useState(initial.defaultFee !== null ? String(initial.defaultFee) : "");
+  const [feeError, setFeeError] = useState<string | null>(null);
+  useEffect(() => setFeeError(null), [mode, fee]);
+
+  const dirty =
+    mode !== initial.paymentMode ||
+    (mode === "amounts" &&
+      fee.trim() !== (initial.defaultFee !== null ? String(initial.defaultFee) : ""));
+
+  const onSubmit = (e: FormEvent) => {
+    e.preventDefault();
+    let defaultFee = initial.defaultFee;
+    if (mode === "amounts") {
+      const t = fee.trim();
+      const n = /^\d+$/.test(t) ? Number(t) : NaN;
+      if (t && !(n > 0 && n <= FEE_MAX)) {
+        setFeeError(`Enter the fee in whole rupees, 1 to ${FEE_MAX}, or leave it empty.`);
+        return;
+      }
+      defaultFee = t ? n : null;
+    }
+    save.mutate({ paymentMode: mode, defaultFee });
+  };
+
+  return (
+    <form onSubmit={onSubmit} noValidate className="space-y-5">
+      <div>
+        <h2 className="font-display text-2xl text-foreground">Payments</h2>
+        <p className="mt-1 flex items-start gap-2 text-base text-foreground">
+          <ShieldCheck className="mt-1 h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
+          Phoenix does not need to know what the clinic earns. Choose what to record.
+        </p>
+      </div>
+      <fieldset>
+        <legend className="sr-only">What to record at checkout</legend>
+        <div role="radiogroup" className="space-y-2">
+          {PAYMENT_MODES.map((m) => (
+            <button
+              key={m.value}
+              type="button"
+              role="radio"
+              aria-checked={mode === m.value}
+              onClick={() => setMode(m.value)}
+              className={cn(
+                "flex min-h-14 w-full flex-col items-start rounded-lg border px-4 py-3 text-left",
+                "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                mode === m.value
+                  ? "border-primary bg-primary/5 ring-1 ring-primary"
+                  : "border-border bg-card hover:bg-muted",
+              )}
+            >
+              <span className="flex items-center gap-2 text-base font-medium text-foreground">
+                <span
+                  aria-hidden="true"
+                  className={cn(
+                    "inline-block h-4 w-4 rounded-full border-2",
+                    mode === m.value ? "border-primary bg-primary" : "border-muted-foreground",
+                  )}
+                />
+                {m.label}
+                {m.value === "off" && (
+                  <span className="text-sm font-normal text-muted-foreground">(default)</span>
+                )}
+              </span>
+              <span className="mt-0.5 pl-6 text-sm text-muted-foreground">{m.hint}</span>
+            </button>
+          ))}
+        </div>
+      </fieldset>
+
+      {mode === "amounts" && (
+        <div className="space-y-1.5">
+          <Label htmlFor="default-fee" className="text-base">
+            Default consultation fee (₹)
+          </Label>
+          <Input
+            id="default-fee"
+            inputMode="numeric"
+            value={fee}
+            onChange={(e) => setFee(e.target.value)}
+            maxLength={String(FEE_MAX).length}
+            placeholder="e.g. 300"
+            aria-invalid={Boolean(feeError)}
+            className="h-11 w-40 text-base md:text-base"
+          />
+          <p className="text-sm text-muted-foreground">
+            Prefilled at checkout; can be changed there.
+          </p>
+          {feeError && <p className="text-sm text-destructive">{feeError}</p>}
+        </div>
+      )}
+
+      {save.error && (
+        <Alert variant="destructive">
+          <AlertCircle className="h-4 w-4" />
+          <AlertDescription>
+            {isVersionConflict(save.error)
+              ? "The settings were changed on another device. The latest are loaded above; choose again and save."
+              : save.error.message}
+          </AlertDescription>
+        </Alert>
+      )}
+
+      <div className="flex justify-end">
+        <Button type="submit" className="h-11 px-5 text-base" disabled={!dirty || save.isPending}>
+          {save.isPending && <Loader2 className="animate-spin" />}
+          Save
+        </Button>
+      </div>
+    </form>
+  );
+}

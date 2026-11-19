@@ -541,10 +541,3 @@ export async function postBatch(
     );
   });
 }
-
-/** Reads one resource by type and id (e.g. the clinic's Organization before saving settings). */
-export function getResource<T>(type: string, id: string): Promise<T> {
-  return fhirFetch<T>(`${PROXY}/${type}/${encodeURIComponent(id)}`, {
-    headers: { "Cache-Control": "no-cache" },
-  });
-}

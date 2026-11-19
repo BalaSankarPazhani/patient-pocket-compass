@@ -17,7 +17,13 @@ import { useOpenVisit } from "@/hooks/use-open-visit";
 import { useRole } from "@/hooks/use-role";
 import { clinicDate, formatDuration } from "@/lib/clinic-time";
 import { patientDisplayName } from "@/lib/patient";
-import { dayVisitsQuery, useVisitActions } from "@/lib/visit-queries";
+import { formatRupees } from "@/lib/checkout";
+import {
+  collectedTodayQuery,
+  dayVisitsQuery,
+  useClinicSettings,
+  useVisitActions,
+} from "@/lib/visit-queries";
 import { nextToCall, queueStats, sortQueue, toVisits, waitingMinutes } from "@/lib/visits";
 
 export const Route = createFileRoute("/")({
@@ -52,6 +58,10 @@ function QueuePage() {
   const openVisit = useOpenVisit();
 
   const query = useQuery(dayVisitsQuery(today, queryClient, true));
+  // "Collected today": only when the clinic records amounts, only for the front desk.
+  const { settings } = useClinicSettings();
+  const showCollected = role === "front-desk" && settings.paymentMode === "amounts";
+  const collected = useQuery({ ...collectedTodayQuery(today), enabled: showCollected });
   const visits = useMemo(() => (query.data ? sortQueue(toVisits(query.data)) : []), [query.data]);
   const stats = query.data ? queueStats(visits, now) : null;
   const next = role === "doctor" ? nextToCall(visits) : null;
@@ -106,12 +116,22 @@ function QueuePage() {
         <QueueTiles
           stats={stats}
           extra={
-            role === "front-desk" && followUpsToBook > 0 ? (
-              <Link to="/appointments" className="underline-offset-4 hover:underline">
-                Follow-ups to book:{" "}
-                <span className="font-medium text-foreground">{followUpsToBook}</span>
-              </Link>
-            ) : null
+            <>
+              {role === "front-desk" && followUpsToBook > 0 && (
+                <Link to="/appointments" className="underline-offset-4 hover:underline">
+                  Follow-ups to book:{" "}
+                  <span className="font-medium text-foreground">{followUpsToBook}</span>
+                </Link>
+              )}
+              {showCollected && collected.data !== undefined && (
+                <span>
+                  Collected today{" "}
+                  <span className="font-medium text-foreground">
+                    {formatRupees(collected.data)}
+                  </span>
+                </span>
+              )}
+            </>
           }
         />
 

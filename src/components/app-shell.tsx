@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { Link, useLocation } from "@tanstack/react-router";
+import { Settings } from "lucide-react";
 
 import { ROLES, useRole } from "@/hooks/use-role";
 import { cn } from "@/lib/utils";
@@ -46,7 +47,7 @@ function KolamStrip() {
 
 const navItem = "inline-flex min-h-11 items-center gap-2 rounded-full px-3 text-base";
 
-export type Section = "queue" | "patients" | "appointments";
+export type Section = "queue" | "patients" | "appointments" | "settings";
 
 const SECTIONS: { value: Section; label: string; to: "/" | "/patients" | "/appointments" }[] = [
   { value: "queue", label: "Queue", to: "/" },
@@ -58,6 +59,7 @@ const SECTIONS: { value: Section; label: string; to: "/" | "/patients" | "/appoi
 function sectionFor(pathname: string, from: unknown): Section {
   if (pathname.startsWith("/patients")) return "patients";
   if (pathname.startsWith("/appointments")) return "appointments";
+  if (pathname.startsWith("/settings")) return "settings";
   if (pathname.startsWith("/patient/") && (from === "patients" || from === "appointments")) {
     return from;
   }
@@ -135,6 +137,21 @@ export function AppShell({ children }: { children: ReactNode }) {
               </ul>
             </nav>
             <RoleSwitcher />
+            <Link
+              to="/settings"
+              aria-label="Settings"
+              title="Settings"
+              aria-current={section === "settings" ? "page" : undefined}
+              className={cn(
+                "inline-flex h-11 w-11 items-center justify-center rounded-full",
+                "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F3E3CF]",
+                section === "settings"
+                  ? "bg-background text-primary"
+                  : "text-primary-foreground hover:bg-white/10",
+              )}
+            >
+              <Settings className="h-5 w-5" aria-hidden="true" />
+            </Link>
           </div>
         </div>
       </header>

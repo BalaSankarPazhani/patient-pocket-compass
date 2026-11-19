@@ -12,6 +12,7 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AppointmentsRouteImport } from './routes/appointments'
 import { Route as PatientsRouteImport } from './routes/patients'
+import { Route as SettingsRouteImport } from './routes/settings'
 import { Route as PatientIdRouteImport } from './routes/patient.$id'
 import { Route as ApiFhirIndexRouteImport } from './routes/api/fhir/index'
 import { Route as ApiFhirSplatRouteImport } from './routes/api/fhir/$'
@@ -30,6 +31,11 @@ const AppointmentsRoute = AppointmentsRouteImport.update({
 const PatientsRoute = PatientsRouteImport.update({
   id: '/patients',
   path: '/patients',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SettingsRoute = SettingsRouteImport.update({
+  id: '/settings',
+  path: '/settings',
   getParentRoute: () => rootRouteImport,
 } as any)
 const PatientIdRoute = PatientIdRouteImport.update({
@@ -57,6 +63,7 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/appointments': typeof AppointmentsRoute
   '/patients': typeof PatientsRoute
+  '/settings': typeof SettingsRoute
   '/patient/$id': typeof PatientIdRoute
   '/api/fhir/$': typeof ApiFhirSplatRoute
   '/visit/$encounterId/print': typeof VisitEncounterIdPrintRoute
@@ -66,6 +73,7 @@ export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/appointments': typeof AppointmentsRoute
   '/patients': typeof PatientsRoute
+  '/settings': typeof SettingsRoute
   '/patient/$id': typeof PatientIdRoute
   '/api/fhir/$': typeof ApiFhirSplatRoute
   '/visit/$encounterId/print': typeof VisitEncounterIdPrintRoute
@@ -76,6 +84,7 @@ export interface FileRoutesById {
   '/': typeof IndexRoute
   '/appointments': typeof AppointmentsRoute
   '/patients': typeof PatientsRoute
+  '/settings': typeof SettingsRoute
   '/patient/$id': typeof PatientIdRoute
   '/api/fhir/$': typeof ApiFhirSplatRoute
   '/visit/$encounterId/print': typeof VisitEncounterIdPrintRoute
@@ -87,6 +96,7 @@ export interface FileRouteTypes {
     | '/'
     | '/appointments'
     | '/patients'
+    | '/settings'
     | '/patient/$id'
     | '/api/fhir/$'
     | '/visit/$encounterId/print'
@@ -96,6 +106,7 @@ export interface FileRouteTypes {
     | '/'
     | '/appointments'
     | '/patients'
+    | '/settings'
     | '/patient/$id'
     | '/api/fhir/$'
     | '/visit/$encounterId/print'
@@ -105,6 +116,7 @@ export interface FileRouteTypes {
     | '/'
     | '/appointments'
     | '/patients'
+    | '/settings'
     | '/patient/$id'
     | '/api/fhir/$'
     | '/visit/$encounterId/print'
@@ -115,6 +127,7 @@ export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AppointmentsRoute: typeof AppointmentsRoute
   PatientsRoute: typeof PatientsRoute
+  SettingsRoute: typeof SettingsRoute
   PatientIdRoute: typeof PatientIdRoute
   ApiFhirSplatRoute: typeof ApiFhirSplatRoute
   VisitEncounterIdPrintRoute: typeof VisitEncounterIdPrintRoute
@@ -142,6 +155,13 @@ declare module '@tanstack/react-router' {
       path: '/patients'
       fullPath: '/patients'
       preLoaderRoute: typeof PatientsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/settings': {
+      id: '/settings'
+      path: '/settings'
+      fullPath: '/settings'
+      preLoaderRoute: typeof SettingsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/patient/$id': {
@@ -179,6 +199,7 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AppointmentsRoute: AppointmentsRoute,
   PatientsRoute: PatientsRoute,
+  SettingsRoute: SettingsRoute,
   PatientIdRoute: PatientIdRoute,
   ApiFhirSplatRoute: ApiFhirSplatRoute,
   VisitEncounterIdPrintRoute: VisitEncounterIdPrintRoute,

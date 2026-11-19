@@ -27,7 +27,6 @@ import {
   buildVisitRecordBatch,
   createResource,
   getDayVisits,
-  getResource,
   isVersionConflict,
   postBatch,
   postTransaction,
@@ -709,20 +708,26 @@ export function useClinicSettings(): { settings: ClinicSettings; isPending: bool
 }
 
 /**
- * Saves the settings onto a fresh copy of the Organization with If-Match, so a change made on
- * another device meanwhile is refused (409) instead of overwritten.
+ * Saves the settings onto the Organization as it was loaded (with its version as If-Match), so a
+ * change made on another device meanwhile is refused (409) instead of overwritten.
  */
 export function useSaveClinicSettings() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (settings: ClinicSettings) => {
-      const cached = await queryClient.fetchQuery(clinicOrganizationQuery);
-      const fresh = await getResource<FhirOrganization>("Organization", cached.id!);
-      return updateResource({ ...withClinicSettings(fresh, settings), id: fresh.id! });
+      const loaded =
+        queryClient.getQueryData<FhirOrganization>(clinicOrganizationKey) ??
+        (await queryClient.fetchQuery(clinicOrganizationQuery));
+      return updateResource({ ...withClinicSettings(loaded, settings), id: loaded.id! });
     },
     onSuccess: (saved) => {
       queryClient.setQueryData(clinicOrganizationKey, saved);
       toast.success("Settings saved");
+    },
+    onError: (error) => {
+      if (isVersionConflict(error)) {
+        void queryClient.invalidateQueries({ queryKey: clinicOrganizationKey });
+      }
     },
   });
 }
