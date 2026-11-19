@@ -66,3 +66,18 @@ cd <repository-name>
 npm i
 npm run dev
 ```
+
+## Operator scripts
+
+Node scripts (built-ins only, no packages) for the Operator. Each reads `FHIR_BASE_URL` and
+`FHIR_AUTH_TOKEN` from the environment and never prints them. The tenant is shared with the live
+app, so everything they write shows up there.
+
+```sh
+set -a; source .env.local; set +a
+```
+
+- `node scripts/seed-clinic.mjs`: creates Swasthya Clinic's Organization, OPD Location,
+  Dr. Anu Darshini and Mr. Sheikh Rahman (Practitioner + PractitionerRole). Each is a conditional
+  create on its `https://phoenix-clinic.lovable.app/id` identifier, so running it again prints
+  `exists` for all six and changes nothing. The app only looks these up; it never creates them.
