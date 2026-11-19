@@ -96,7 +96,7 @@ export interface PatientPage {
 }
 
 /** Fields the patient list shows. id and meta always come back. Never save these results. */
-const LIST_ELEMENTS = "name,gender,birthDate";
+const LIST_ELEMENTS = "name,gender,birthDate,photo";
 
 export function buildPatientSearchUrl(name: string): string {
   const params = new URLSearchParams({ _count: String(PAGE_SIZE), _elements: LIST_ELEMENTS });

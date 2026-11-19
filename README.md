@@ -81,3 +81,10 @@ set -a; source .env.local; set +a
   Dr. Anu Darshini and Mr. Sheikh Rahman (Practitioner + PractitionerRole). Each is a conditional
   create on its `https://phoenix-clinic.lovable.app/id` identifier, so running it again prints
   `exists` for all six and changes nothing. The app only looks these up; it never creates them.
+- `node scripts/seed-photos.mjs [--apply]`: points `Patient.photo` at
+  `https://phoenix-clinic.lovable.app/photos/<file>` for each entry in
+  `public/photos/manifest.json` (`[{ "patientId": "…", "file": "…" }]`). Without `--apply` it only
+  shows what would change. GET → set `photo` → PUT with `If-Match`; nothing else on the patient
+  changes, and a patient already pointing at its photo is skipped. Images: square, ≥ 256 px,
+  `.webp`/`.jpg`, ≤ 60 KB (never commit one over 100 KB). The app loads these clinic URLs from its
+  own `/photos/` path, so they also work in local dev.

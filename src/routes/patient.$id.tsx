@@ -4,6 +4,7 @@ import { Link, createFileRoute, useNavigate } from "@tanstack/react-router";
 import { ArrowLeft, UserX } from "lucide-react";
 
 import { AppShell } from "@/components/app-shell";
+import { PatientAvatar } from "@/components/patients/patient-avatar";
 import { ConditionsTable, MedicationsTable } from "@/components/patient-details/clinical-tables";
 import { SectionError } from "@/components/patient-details/section-state";
 import type { VitalsView } from "@/components/patient-details/vital-card";
@@ -12,7 +13,7 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { FhirRequestError } from "@/lib/fhir-client";
 import { patientQuery as patientQueryOptions } from "@/lib/patient-queries";
-import { ageInYears, formatBirthDate, patientDisplayName, patientInitials } from "@/lib/patient";
+import { ageInYears, formatBirthDate, patientDisplayName } from "@/lib/patient";
 
 /** `from`: the list the patient was opened from; the back link returns there (default: queue). */
 interface PatientSearch {
@@ -123,9 +124,7 @@ function PatientDetailsPage() {
               </div>
             ) : (
               <div className="flex flex-col gap-6 sm:flex-row sm:items-center">
-                <span className="flex h-16 w-16 shrink-0 items-center justify-center rounded-full bg-accent font-mono text-lg font-medium text-accent-foreground">
-                  {patientInitials(patient)}
-                </span>
+                <PatientAvatar patient={patient} size="lg" />
                 <div className="min-w-0 flex-1">
                   <p className="eyebrow">Patient · <span className="normal-case tracking-normal">{id}</span></p>
                   <h1 className="mt-1 font-display text-3xl tracking-tight text-foreground sm:text-4xl">

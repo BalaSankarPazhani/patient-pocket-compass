@@ -19,6 +19,7 @@ export interface FhirPatient {
   name?: FhirHumanName[];
   gender?: string;
   birthDate?: string;
+  photo?: { url?: string; contentType?: string }[];
   [key: string]: unknown;
 }
 
@@ -134,6 +135,30 @@ export function patientDisplayName(patient: FhirPatient): string {
   if (!name) return "Unnamed patient";
   const full = [...(name.given ?? []), name.family ?? ""].join(" ").trim();
   return full || name.text?.trim() || "Unnamed patient";
+}
+
+/** Where the clinic's own patient photos are published (public/photos/ in this app). */
+export const CLINIC_PHOTO_ORIGIN = "https://phoenix-clinic.lovable.app";
+
+/**
+ * The URL to load a patient's photo from, or null when there is none. Photos stored as the
+ * clinic's absolute URL load from this app's own /photos/ path, so they work in local dev and
+ * preview deploys too. Any other http(s) URL is used as-is.
+ */
+export function patientPhotoSrc(patient: FhirPatient): string | null {
+  const url = patient.photo?.find((p) => p.url)?.url;
+  if (!url) return null;
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return null;
+  }
+  if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return null;
+  if (parsed.origin === CLINIC_PHOTO_ORIGIN && parsed.pathname.startsWith("/photos/")) {
+    return parsed.pathname;
+  }
+  return parsed.href;
 }
 
 export function patientInitials(patient: FhirPatient): string {
