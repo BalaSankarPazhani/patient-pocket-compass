@@ -6,7 +6,7 @@ import { VisitActions } from "@/components/visits/visit-actions";
 import type { Role } from "@/hooks/use-role";
 import { useTempUnit } from "@/hooks/use-temp-unit";
 import { formatClinicTime, formatDuration } from "@/lib/clinic-time";
-import { ageInYears, patientDisplayName } from "@/lib/patient";
+import { patientAgeText, patientDisplayName } from "@/lib/patient";
 import type { useVisitActions } from "@/lib/visit-queries";
 import { waitingMinutes, type Visit } from "@/lib/visits";
 import { vitalsLine } from "@/lib/vitals-entry";
@@ -28,7 +28,7 @@ const HEADERS: Record<Variant, string[]> = {
 function ageSex(visit: Visit): string {
   const p = visit.patient;
   if (!p) return "";
-  const age = ageInYears(p.birthDate);
+  const age = patientAgeText(p);
   const sex = p.gender === "male" ? "M" : p.gender === "female" ? "F" : "";
   return [age !== null ? `${age}y` : null, sex || null].filter(Boolean).join(" · ");
 }

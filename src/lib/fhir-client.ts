@@ -124,6 +124,37 @@ export async function searchPatients(opts: { name: string; pageUrl?: string | un
   };
 }
 
+// ---------------------------------------------------------------------------------------------
+// Duplicate check while registering (spec 05 A)
+
+/** Fields a possible-match row shows. Results are SUBSETTED and never saved. */
+const MATCH_ELEMENTS = "name,gender,birthDate,photo,telecom";
+const MATCH_PAGE_SIZE = 20;
+
+/**
+ * One duplicate-check search: `given` (HAPI matches the start of a given name, case-insensitive),
+ * `phone` (+91… exactly) or `email` (exactly; Phoenix stores emails lower-cased).
+ */
+export function buildPatientMatchUrl(by: "given" | "phone" | "email", value: string): string {
+  const params = new URLSearchParams({
+    [by]: value,
+    _count: String(MATCH_PAGE_SIZE),
+    _elements: MATCH_ELEMENTS,
+  });
+  return `${PROXY}/Patient?${params.toString()}`;
+}
+
+/** The newest Encounters of a few patients, for each one's "last visit" date. */
+export function buildLastVisitsUrl(patientIds: string[]): string {
+  const params = new URLSearchParams({
+    patient: patientIds.join(","),
+    _sort: "-date",
+    _count: "50",
+    _elements: "subject,period",
+  });
+  return `${PROXY}/Encounter?${params.toString()}`;
+}
+
 const writeHeaders = {
   "Content-Type": "application/fhir+json",
   Prefer: "return=representation",

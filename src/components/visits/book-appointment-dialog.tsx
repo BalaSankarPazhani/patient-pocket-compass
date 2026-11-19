@@ -25,7 +25,7 @@ import {
   formatClinicTime,
 } from "@/lib/clinic-time";
 import { searchPatients } from "@/lib/fhir-client";
-import { ageInYears, patientDisplayName, type FhirPatient } from "@/lib/patient";
+import { patientAgeText, patientDisplayName, type FhirPatient } from "@/lib/patient";
 import { bookVisit, clinicQuery } from "@/lib/visit-queries";
 import { REASON_MAX, type VisitType } from "@/lib/visits";
 import { cn } from "@/lib/utils";
@@ -65,7 +65,7 @@ function useDebounced<T>(value: T, delay = 250): T {
 }
 
 function patientSummary(p: FhirPatient): string {
-  const age = ageInYears(p.birthDate);
+  const age = patientAgeText(p);
   const sex = p.gender === "male" ? "M" : p.gender === "female" ? "F" : (p.gender ?? "");
   return [age !== null ? `${age}y` : null, sex || null].filter(Boolean).join(" · ");
 }
@@ -150,6 +150,10 @@ function BookingForm({
         onDone={() => setCreating(false)}
         onSaved={(saved) => {
           if (saved?.id) pick(saved as PickedPatient);
+        }}
+        onUseExisting={(existing) => {
+          setCreating(false);
+          pick(existing);
         }}
       />
     );

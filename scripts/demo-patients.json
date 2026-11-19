@@ -44,6 +44,7 @@
       "gender": "female",
       "birthDate": "2002-03-08",
       "address": "Muthialpet, Puducherry 605003",
+      "email": "aishwarya.nair@example.com",
       "heightCm": 158,
       "conditions": [
         { "code": "87522002", "text": "Iron deficiency anemia", "onset": "2025-09-15", "status": "active" },
@@ -254,6 +255,7 @@
       "gender": "male",
       "birthDate": "1997-05-05",
       "address": "Kalapet, Puducherry 605014",
+      "email": "nikhil.kumar@example.com",
       "heightCm": 176,
       "conditions": [
         { "code": "279039007", "text": "Low back pain", "onset": "2026-09-20", "status": "active" },

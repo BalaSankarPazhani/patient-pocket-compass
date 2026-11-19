@@ -15,7 +15,13 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { ageInYears, formatBirthDate, patientDisplayName, type FhirPatient } from "@/lib/patient";
+import {
+  formatBirthDate,
+  isBirthDateEstimated,
+  patientAgeText,
+  patientDisplayName,
+  type FhirPatient,
+} from "@/lib/patient";
 import { prefetchPatientDetails } from "@/lib/patient-queries";
 
 /** How long the pointer must rest on a row before its details are prefetched. */
@@ -151,7 +157,7 @@ export function PatientTable({ patients, isLoading, error, searchTerm, onRetry, 
 
             {!isLoading &&
               patients.map((p, i) => {
-                const age = ageInYears(p.birthDate);
+                const age = patientAgeText(p);
                 return (
                   <TableRow
                     key={p.id ?? `row-${i}`}
@@ -193,7 +199,9 @@ export function PatientTable({ patients, isLoading, error, searchTerm, onRetry, 
                       </span>
                     </TableCell>
                     <TableCell>
-                      <span className="text-foreground">{formatBirthDate(p.birthDate)}</span>
+                      <span className="text-foreground">
+                        {formatBirthDate(p.birthDate, isBirthDateEstimated(p))}
+                      </span>
                       {age !== null && (
                         <span className="ml-2 text-sm text-muted-foreground">{age}y</span>
                       )}
@@ -255,7 +263,7 @@ const SEX_LABEL: Record<string, string> = { male: "Male", female: "Female", othe
 
 /** "Female · 52y": sex and age on one line, either part left out when unknown. */
 function sexAge(p: FhirPatient): string {
-  const age = ageInYears(p.birthDate);
+  const age = patientAgeText(p);
   return [SEX_LABEL[p.gender ?? ""], age !== null ? `${age}y` : null].filter(Boolean).join(" · ");
 }
 
@@ -331,7 +339,7 @@ function PatientCards({
                 )}
                 {details && <span className="block text-sm text-muted-foreground">{details}</span>}
                 <span className="block text-sm text-muted-foreground">
-                  Born {formatBirthDate(p.birthDate)}
+                  Born {formatBirthDate(p.birthDate, isBirthDateEstimated(p))}
                 </span>
               </div>
               {p.id && (

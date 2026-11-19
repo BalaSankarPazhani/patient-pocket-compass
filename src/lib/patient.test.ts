@@ -1,6 +1,16 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  BIRTHDATE_ESTIMATED_URL,
+  ageInYears,
+  formatBirthDate,
+  formatMobile,
+  isBirthDateEstimated,
+  maskMobile,
+  parseBirthDate,
+  patientAgeText,
+  patientEmail,
+  patientMobile,
   patientPhotoSrc,
   buildPatientResource,
   createPatientFormSchema,
@@ -290,5 +300,180 @@ describe("sorting patients by name", () => {
   it("keeps equal names in their original order", () => {
     const sorted = sortPatientsByName([p("Ravi", "2"), p("ravi", "1")]);
     expect(sorted.map((x) => x.id)).toEqual(["2", "1"]);
+  });
+});
+
+describe("contact details", () => {
+  const base = { ...valid, gender: "female" as const };
+
+  it("validates an Indian mobile (10 digits, 6–9) and a simple email; both optional", () => {
+    expect(schema.safeParse({ ...valid, mobile: "", email: "" }).success).toBe(true);
+    expect(schema.safeParse({ ...valid, mobile: "98765 43210" }).success).toBe(true);
+    expect(schema.safeParse({ ...valid, mobile: "+91 98765 43210" }).success).toBe(true);
+    expect(schema.safeParse({ ...valid, mobile: "58765 43210" }).success).toBe(false);
+    expect(schema.safeParse({ ...valid, mobile: "98765" }).success).toBe(false);
+    expect(schema.safeParse({ ...valid, email: "name@example.com" }).success).toBe(true);
+    expect(schema.safeParse({ ...valid, email: "name@example" }).success).toBe(false);
+    const parsed = schema.parse({ ...valid, mobile: "98765-43210", email: " A.B@Example.COM " });
+    expect(parsed.mobile).toBe("9876543210");
+    expect(parsed.email).toBe("a.b@example.com");
+  });
+
+  it("stores telecom: mobile as +91…, email; keeps other contact points", () => {
+    const r = buildPatientResource({ ...base, mobile: "9876543210", email: "a@example.com" });
+    expect(r.telecom).toEqual([
+      { system: "phone", use: "mobile", value: "+919876543210" },
+      { system: "email", value: "a@example.com" },
+    ]);
+    const existing: FhirPatient = {
+      resourceType: "Patient",
+      id: "s1",
+      telecom: [{ system: "phone", value: "555-123-4567", use: "home" }],
+    };
+    const edited = buildPatientResource({ ...base, mobile: "9876543210", email: "" }, existing);
+    expect(edited.telecom).toEqual([
+      { system: "phone", value: "555-123-4567", use: "home" },
+      { system: "phone", use: "mobile", value: "+919876543210" },
+    ]);
+    const cleared = buildPatientResource({ ...base, mobile: "", email: "" }, edited);
+    expect(cleared.telecom).toEqual([{ system: "phone", value: "555-123-4567", use: "home" }]);
+    expect(buildPatientResource({ ...base, mobile: "", email: "" }).telecom).toBeUndefined();
+  });
+
+  it("formats and masks mobiles; reads them back into the form", () => {
+    expect(formatMobile("+919876543210")).toBe("+91 98765 43210");
+    expect(maskMobile("+919876543210")).toBe("+91 ••••• •3210");
+    const p: FhirPatient = {
+      resourceType: "Patient",
+      telecom: [
+        { system: "phone", use: "mobile", value: "+919876543210" },
+        { system: "email", value: "a@example.com" },
+      ],
+    };
+    expect(patientMobile(p)).toBe("+919876543210");
+    expect(patientEmail(p)).toBe("a@example.com");
+    expect(patientToFormValues(p)).toMatchObject({ mobile: "9876543210", email: "a@example.com" });
+  });
+});
+
+describe("partial and estimated birth dates", () => {
+  const TODAY = "2026-11-19";
+  const female = { ...valid, gender: "female" as const };
+  const ext = { url: BIRTHDATE_ESTIMATED_URL, valueBoolean: true };
+  const estimated: FhirPatient = {
+    resourceType: "Patient",
+    id: "e1",
+    name: [{ text: "Murugan", given: ["Murugan"] }],
+    gender: "male",
+    birthDate: "1951",
+    _birthDate: { extension: [ext] },
+  };
+
+  it("parses YYYY, YYYY-MM and YYYY-MM-DD", () => {
+    expect(parseBirthDate("1951")).toEqual({ year: 1951, month: null, day: null });
+    expect(parseBirthDate("1951-03")).toEqual({ year: 1951, month: 3, day: null });
+    expect(parseBirthDate("1951-03-09")).toEqual({ year: 1951, month: 3, day: 9 });
+    expect(parseBirthDate("1951-13")).toBeNull();
+    expect(parseBirthDate("1951-02-30")).toBeNull();
+    expect(parseBirthDate("03/1951")).toBeNull();
+  });
+
+  it("works out ages from partial dates", () => {
+    expect(ageInYears("1951", TODAY)).toBe(75);
+    expect(ageInYears("1951", "2026-01-01")).toBe(75);
+    expect(ageInYears("1951-12", TODAY)).toBe(74);
+    expect(ageInYears("1951-11", TODAY)).toBe(75);
+    expect(ageInYears("1951-11-20", TODAY)).toBe(74);
+    expect(ageInYears("2027", TODAY)).toBeNull();
+  });
+
+  it("displays ~75 and 'about 1951' only when estimated", () => {
+    expect(patientAgeText(estimated, TODAY)).toBe("~75");
+    const { _birthDate: _flag, ...unflagged } = estimated;
+    expect(patientAgeText(unflagged, TODAY)).toBe("75");
+    expect(formatBirthDate("1951", true)).toBe("about 1951");
+    expect(formatBirthDate("1951")).toBe("1951");
+    expect(formatBirthDate("1951-03")).toBe("Mar 1951");
+    expect(formatBirthDate("1951-03-09")).toBe("9 Mar 1951");
+    expect(isBirthDateEstimated(estimated)).toBe(true);
+  });
+
+  it("sorts partial dates by year then month (birth-year order of matches)", () => {
+    const years = ["1951-03-09", "1950", "1951", "1951-01"].sort((a, b) => {
+      const pa = parseBirthDate(a)!;
+      const pb = parseBirthDate(b)!;
+      return pa.year - pb.year || (pa.month ?? 0) - (pb.month ?? 0);
+    });
+    expect(years).toEqual(["1950", "1951", "1951-01", "1951-03-09"]);
+  });
+
+  it("'Age only: 75' in 2026 is stored as birthDate 1951 with the estimate flag", () => {
+    const r = buildPatientResource(
+      { ...female, birthMode: "age", age: "75", birthDate: "" },
+      undefined,
+      TODAY,
+    );
+    expect(r.birthDate).toBe("1951");
+    expect(r._birthDate).toEqual({ extension: [ext] });
+  });
+
+  it("validates the age: whole years 0–120", () => {
+    for (const age of ["0", "75", "120"]) {
+      expect(schema.safeParse({ ...valid, birthMode: "age", age, birthDate: "" }).success).toBe(
+        true,
+      );
+    }
+    for (const age of ["", "-1", "121", "7.5", "seventy"]) {
+      expect(schema.safeParse({ ...valid, birthMode: "age", age, birthDate: "" }).success).toBe(
+        false,
+      );
+    }
+  });
+
+  it("round-trips an estimated patient through the form without moving the year", () => {
+    const form = patientToFormValues(estimated, TODAY);
+    expect(form).toMatchObject({ birthMode: "age", age: "75", birthDate: "" });
+    const saved = buildPatientResource(
+      { ...(form as typeof form & { gender: "male" }), family: "" },
+      estimated,
+      "2027-06-01",
+    );
+    // Age now reads 76 next year, so the unchanged form (75) is a deliberate change… unless
+    // read on the same day: the same day keeps the stored year exactly.
+    const sameDay = buildPatientResource(
+      { ...(form as typeof form & { gender: "male" }) },
+      estimated,
+      TODAY,
+    );
+    expect(sameDay.birthDate).toBe("1951");
+    expect(sameDay._birthDate).toEqual({ extension: [ext] });
+    expect(saved.birthDate).toBe("1952");
+  });
+
+  it("switching to Exact date drops the flag; an exact patient never becomes an estimate", () => {
+    const exact = buildPatientResource(
+      { ...valid, gender: "male" as const, birthMode: "exact", birthDate: "1951-03-09" },
+      estimated,
+      TODAY,
+    );
+    expect(exact.birthDate).toBe("1951-03-09");
+    expect(exact._birthDate).toBeUndefined();
+    const { _birthDate: _ext, ...rest } = estimated;
+    const plain: FhirPatient = { ...rest, birthDate: "1951-03-09" };
+    const form = patientToFormValues(plain, TODAY);
+    expect(form.birthMode).toBe("exact");
+    const again = buildPatientResource(
+      { ...(form as typeof form & { gender: "male" }) },
+      plain,
+      TODAY,
+    );
+    expect(again.birthDate).toBe("1951-03-09");
+    expect(again._birthDate).toBeUndefined();
+  });
+
+  it("lets an edited patient keep a stored partial date in Exact mode", () => {
+    const keep = createPatientFormSchema(TODAY, "1951-03");
+    expect(keep.safeParse({ ...valid, birthDate: "1951-03" }).success).toBe(true);
+    expect(schema.safeParse({ ...valid, birthDate: "1951-03" }).success).toBe(false);
   });
 });
