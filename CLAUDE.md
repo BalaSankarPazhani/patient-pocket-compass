@@ -69,7 +69,10 @@ bun run lint
 bun run build
 ```
 
-All five must pass before you report a task done. Kill dev servers by PID, never with
+`test`, `tsc` and `build` must pass. **Lint has a pre-existing baseline** (formatting errors in
+Lovable-generated files, measured 2026-11-19): record the error count before you start; the count
+after must be ≤ baseline, and code you write or change must be prettier-clean. Do not reformat
+files you are not otherwise changing (big diffs on Lovable files cause sync conflicts). Kill dev servers by PID, never with
 `pkill -f` and a regex (scar-tissue, 2026-10-22).
 
 ## 7. How to work a spec
