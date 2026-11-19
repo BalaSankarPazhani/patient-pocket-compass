@@ -44,8 +44,6 @@ function PatientsPage() {
     queryFn: ({ pageParam }) => searchPatients({ name: term, pageUrl: pageParam }),
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (last) => last.nextUrl ?? undefined,
-    retry: false,
-    refetchOnWindowFocus: false,
   });
 
   const patients = query.data?.pages.flatMap((p) => p.patients) ?? [];

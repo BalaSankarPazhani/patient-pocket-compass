@@ -24,8 +24,6 @@ export function VitalsSection({ patientId, view, onViewChange }: Props) {
   const query = useQuery({
     queryKey: ["patients", "detail", patientId, "vitals"],
     queryFn: () => searchAll<FhirObservation>(buildVitalsUrl(patientId, VITALS_QUERY_CODES)),
-    retry: false,
-    refetchOnWindowFocus: false,
   });
   const series = query.data ? extractVitalSeries(query.data.resources) : null;
 

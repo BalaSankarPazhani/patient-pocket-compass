@@ -44,8 +44,6 @@ function PatientDetailsPage() {
   const patientQuery = useQuery({
     queryKey: ["patients", "detail", id],
     queryFn: () => getPatient(id),
-    retry: false,
-    refetchOnWindowFocus: false,
   });
   const patient = patientQuery.data;
   const notFound =

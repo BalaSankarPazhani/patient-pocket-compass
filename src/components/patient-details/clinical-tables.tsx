@@ -198,15 +198,11 @@ export function ConditionsTable({ patientId }: { patientId: string }) {
   const query = useQuery({
     queryKey: ["patients", "detail", patientId, "conditions"],
     queryFn: () => searchAll<FhirResource>(buildConditionsUrl(patientId)),
-    retry: false,
-    refetchOnWindowFocus: false,
   });
   const historyQuery = useQuery({
     queryKey: ["patients", "detail", patientId, "conditions", "all"],
     queryFn: () => searchAll<FhirResource>(buildConditionsUrl(patientId, { includeHistory: true })),
     enabled: showHistory,
-    retry: false,
-    refetchOnWindowFocus: false,
   });
 
   const rows = query.data ? toConditionRows(query.data.resources) : [];
@@ -322,16 +318,12 @@ export function MedicationsTable({ patientId }: { patientId: string }) {
   const query = useQuery({
     queryKey: ["patients", "detail", patientId, "medications"],
     queryFn: () => searchAll<FhirResource>(buildMedicationsUrl(patientId)),
-    retry: false,
-    refetchOnWindowFocus: false,
   });
   const historyQuery = useQuery({
     queryKey: ["patients", "detail", patientId, "medications", "all"],
     queryFn: () =>
       searchAll<FhirResource>(buildMedicationsUrl(patientId, { includeHistory: true })),
     enabled: showHistory,
-    retry: false,
-    refetchOnWindowFocus: false,
   });
 
   const rows = query.data ? toMedicationRows(query.data.resources) : [];

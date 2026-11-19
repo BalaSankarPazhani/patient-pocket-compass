@@ -73,8 +73,6 @@ function EditPatient({ patientId, onDone }: { patientId: string; onDone: () => v
   const query = useQuery({
     queryKey: ["patients", "detail", patientId],
     queryFn: () => getPatient(patientId),
-    retry: false,
-    refetchOnWindowFocus: false,
   });
   // Bumped by "Reload" so the form restarts from the freshly fetched version.
   const [reloads, setReloads] = useState(0);
