@@ -88,3 +88,17 @@ set -a; source .env.local; set +a
   changes, and a patient already pointing at its photo is skipped. Images: square, ≥ 256 px,
   `.webp`/`.jpg`, ≤ 60 KB (never commit one over 100 KB). The app loads these clinic URLs from its
   own `/photos/` path, so they also work in local dev.
+- `node scripts/seed-demo-day.mjs [YYYY-MM-DD]`: if that clinic day (default: today, Asia/Kolkata)
+  has no Phoenix appointments, creates a realistic morning for the 10 seeded patients + Claudio
+  Ponti: 3 done, 1 with the doctor, 2 ready for the doctor, 2 with the front desk, 2 booked later
+  and 1 no-show, with arrivals and status history over the past ~2 hours. For a day other than
+  today, "now" is 11:30. Every resource it creates is tagged
+  `https://phoenix-clinic.lovable.app/tag|demo`.
+- `node scripts/seed-demo-day.mjs [YYYY-MM-DD] --clear`: deletes only that day's resources carrying
+  the demo tag. Nothing else is touched.
+
+## Roles
+
+The "Dr. Anu Darshini / Front desk" switch in the top bar is a demo convenience, not
+authentication: it only decides which actions this device shows (front desk books and checks in;
+the doctor calls in and finishes visits) and is remembered per device.
