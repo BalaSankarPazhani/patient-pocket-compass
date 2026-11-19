@@ -146,7 +146,7 @@ export function PossibleMatches({
           return (
             <li key={patient.id} className="flex flex-wrap items-center gap-x-3 gap-y-2 p-2.5">
               <PatientAvatar patient={patient} />
-              <div className="min-w-0 flex-1">
+              <div className="min-w-0 flex-1 basis-48">
                 <p className="truncate text-base font-medium text-foreground">
                   {patientDisplayName(patient)}
                 </p>
@@ -162,7 +162,7 @@ export function PossibleMatches({
               <Button
                 type="button"
                 variant="outline"
-                className="h-11 shrink-0"
+                className="h-11 w-full shrink-0 sm:w-auto"
                 onClick={() => onUse(patient)}
                 aria-label={`Use ${patientDisplayName(patient)}`}
               >

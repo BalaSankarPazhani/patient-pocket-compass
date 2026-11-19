@@ -59,7 +59,7 @@ function QueuePage() {
 
   const query = useQuery(dayVisitsQuery(today, queryClient, true));
   // "Collected today": only when the clinic records amounts, only for the front desk.
-  const { settings } = useClinicSettings();
+  const { settings } = useClinicSettings(role === "front-desk");
   const showCollected = role === "front-desk" && settings.paymentMode === "amounts";
   const collected = useQuery({ ...collectedTodayQuery(today), enabled: showCollected });
   const visits = useMemo(() => (query.data ? sortQueue(toVisits(query.data)) : []), [query.data]);

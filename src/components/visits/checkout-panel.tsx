@@ -1,5 +1,5 @@
-import { useMemo, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useEffect, useMemo, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertCircle, CalendarCheck, Check, Loader2, Printer } from "lucide-react";
 
 import { SectionError } from "@/components/patient-details/section-state";
@@ -34,7 +34,7 @@ import type { PaymentMode } from "@/lib/clinic-settings";
 import { clinicInstant, formatClinicTime } from "@/lib/clinic-time";
 import { isVersionConflict } from "@/lib/fhir-client";
 import { patientDisplayName } from "@/lib/patient";
-import { useCheckout, useClinicSettings, visitRecordQuery } from "@/lib/visit-queries";
+import { clinicQuery, useCheckout, useClinicSettings, visitRecordQuery } from "@/lib/visit-queries";
 import { medicineLine } from "@/lib/visit-record";
 import type { FhirAppointment, Visit } from "@/lib/visits";
 import { cn } from "@/lib/utils";
@@ -91,6 +91,11 @@ function CheckoutForm({ visit, now, onDone }: { visit: Visit; now: Date; onDone:
   const record = useQuery({ ...visitRecordQuery(encounterId), enabled: Boolean(encounterId) });
   const { settings, isPending: settingsPending } = useClinicSettings();
   const checkout = useCheckout();
+  const queryClient = useQueryClient();
+  // Warm the clinic lookup (front desk, OPD) so "Complete checkout" is a single request.
+  useEffect(() => {
+    void queryClient.prefetchQuery(clinicQuery);
+  }, [queryClient]);
 
   const followUp: FhirAppointment | null = visit.followUp ?? record.data?.followUp ?? null;
   const request = useMemo(() => (followUp ? followUpRequest(followUp) : null), [followUp]);

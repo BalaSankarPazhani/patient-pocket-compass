@@ -688,6 +688,8 @@ export const clinicOrganizationKey = ["clinic", "organization"] as const;
 /** The clinic's Organization, whole (its extensions hold the settings). */
 export const clinicOrganizationQuery = queryOptions({
   queryKey: clinicOrganizationKey,
+  // Settings rarely change; saving here updates the cache at once.
+  staleTime: 5 * 60_000,
   queryFn: async (): Promise<FhirOrganization> => {
     const [org] = (await searchBundleResources(buildClinicOrganizationUrl(ID_SYSTEM))).filter(
       (r) => r.resourceType === "Organization",
@@ -701,9 +703,15 @@ export const clinicOrganizationQuery = queryOptions({
   },
 });
 
-/** The clinic's settings; payments read as Off until the Organization says otherwise. */
-export function useClinicSettings(): { settings: ClinicSettings; isPending: boolean } {
-  const query = useQuery(clinicOrganizationQuery);
+/**
+ * The clinic's settings; payments read as Off until the Organization says otherwise. `enabled`
+ * false skips the request (e.g. the doctor's queue, which shows nothing about payments).
+ */
+export function useClinicSettings(enabled = true): {
+  settings: ClinicSettings;
+  isPending: boolean;
+} {
+  const query = useQuery({ ...clinicOrganizationQuery, enabled });
   return { settings: readClinicSettings(query.data), isPending: query.isPending };
 }
 
@@ -843,7 +851,7 @@ export function useCheckout() {
         appointment: appointments.find((a) => a.id === visit.id),
         followUp: appointments.find((a) => a.id !== visit.id),
         slot,
-        paid: Boolean(invoice),
+        amount: invoice ? (payment?.amount ?? null) : null,
       };
     },
     onMutate: async ({ visit }) => {
@@ -863,18 +871,27 @@ export function useCheckout() {
     onError: (_error, _input, context) => {
       if (context?.previous) queryClient.setQueryData(dayVisitsKey(context.date), context.previous);
     },
-    onSuccess: ({ appointment, followUp, slot, paid }, { visit }) => {
+    onSuccess: ({ appointment, followUp, slot, amount }, { visit }) => {
       const date = visitDate(visit);
       patchDay(queryClient, date, {
         ...(appointment ? { appointment } : {}),
         ...(followUp ? { followUp } : {}),
       });
       if (visit.encounter?.id) {
-        void queryClient.invalidateQueries({ queryKey: visitRecordKey(visit.encounter.id) });
+        // Refetched when next opened (the panel is closing): no request now.
+        void queryClient.invalidateQueries({
+          queryKey: visitRecordKey(visit.encounter.id),
+          refetchType: "none",
+        });
       }
       if (followUp) void queryClient.invalidateQueries({ queryKey: FOLLOW_UPS_KEY });
       if (slot) void queryClient.invalidateQueries({ queryKey: dayVisitsKey(slot.date) });
-      if (paid) void queryClient.invalidateQueries({ queryKey: ["visits", "invoices", date] });
+      // "Collected today" adds this payment's amount locally: no refetch.
+      if (amount !== null) {
+        queryClient.setQueryData<number>(collectedTodayQuery(date).queryKey, (total) =>
+          typeof total === "number" ? total + amount : total,
+        );
+      }
       const who = visit.patient ? patientDisplayName(visit.patient) : "Patient";
       toast.success(`Checked out: ${who}`);
     },

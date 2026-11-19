@@ -1,5 +1,5 @@
-import { useMemo, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useEffect, useMemo, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertCircle, CalendarPlus, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 
@@ -20,7 +20,7 @@ import { followUpRequest, shortDay, windowText } from "@/lib/checkout";
 import { clinicInstant, formatClinicTime } from "@/lib/clinic-time";
 import { isVersionConflict } from "@/lib/fhir-client";
 import { patientDisplayName, type FhirPatient } from "@/lib/patient";
-import { followUpsToBookQuery, useBookFollowUp } from "@/lib/visit-queries";
+import { clinicQuery, followUpsToBookQuery, useBookFollowUp } from "@/lib/visit-queries";
 import { appointmentPatientRef, type FhirAppointment } from "@/lib/visits";
 
 type Proposed = FhirAppointment & { id: string };
@@ -141,6 +141,11 @@ function BookFollowUpForm({
   const request = useMemo(() => followUpRequest(proposed), [proposed]);
   const [slot, setSlot] = useState<Slot | null>(null);
   const book = useBookFollowUp();
+  const queryClient = useQueryClient();
+  // Warm the clinic lookup (the OPD is added to the booking) so Book is a single request.
+  useEffect(() => {
+    void queryClient.prefetchQuery(clinicQuery);
+  }, [queryClient]);
   const ready = slot && slot.time ? slot : null;
   const error = book.error
     ? isVersionConflict(book.error)
