@@ -41,7 +41,11 @@ function PatientCell({ visit, from }: { visit: Visit; from: Variant }) {
           <Link
             to="/patient/$id"
             params={{ id: visit.patientId }}
-            search={from === "appointments" ? { from: "appointments" } : {}}
+            search={{
+              ...(from === "appointments" ? { from: "appointments" as const } : {}),
+              // A visit with the doctor opens with its "Finish visit" bar.
+              ...(visit.stage === "with-doctor" ? { visit: visit.id } : {}),
+            }}
             className="block truncate text-base font-medium text-foreground underline-offset-4 hover:text-primary hover:underline"
           >
             {name}

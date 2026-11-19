@@ -1,4 +1,3 @@
-import { useNavigate } from "@tanstack/react-router";
 import {
   Ban,
   DoorOpen,
@@ -17,25 +16,13 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { useOpenVisit } from "@/hooks/use-open-visit";
 import type { Role } from "@/hooks/use-role";
 import { patientDisplayName } from "@/lib/patient";
 import type { useVisitActions } from "@/lib/visit-queries";
 import { canCheckIn, canMarkNoShow, type Visit } from "@/lib/visits";
 
 type Actions = ReturnType<typeof useVisitActions>;
-
-/** Opens the patient page for a visit the doctor is seeing; it shows the "Finish visit" bar. */
-export function useOpenVisit() {
-  const navigate = useNavigate();
-  return (visit: Visit) => {
-    if (!visit.patientId) return;
-    void navigate({
-      to: "/patient/$id",
-      params: { id: visit.patientId },
-      search: { visit: visit.id },
-    });
-  };
-}
 
 /**
  * The buttons a row offers the current role. Front desk: Check in, Send to doctor, and No-show /

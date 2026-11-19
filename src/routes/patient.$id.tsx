@@ -5,6 +5,7 @@ import { ArrowLeft, UserX } from "lucide-react";
 
 import { AppShell } from "@/components/app-shell";
 import { PatientAvatar } from "@/components/patients/patient-avatar";
+import { VisitBar } from "@/components/visits/visit-bar";
 import { ConditionsTable, MedicationsTable } from "@/components/patient-details/clinical-tables";
 import { SectionError } from "@/components/patient-details/section-state";
 import type { VitalsView } from "@/components/patient-details/vital-card";
@@ -63,7 +64,7 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
 
 function PatientDetailsPage() {
   const { id } = Route.useParams();
-  const { view = "chart", from } = Route.useSearch();
+  const { view = "chart", from, visit } = Route.useSearch();
   const back = BACK_LINKS[from ?? "queue"];
   const navigate = useNavigate({ from: Route.fullPath });
 
@@ -109,6 +110,7 @@ function PatientDetailsPage() {
 
   return (
     <AppShell>
+      {visit && <VisitBar appointmentId={visit} />}
       <main className="mx-auto max-w-6xl space-y-12 px-4 py-8 sm:px-6 sm:py-10">
         <div>
           {backLink}

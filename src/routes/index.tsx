@@ -1,6 +1,23 @@
+import { useMemo, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
+import { ChevronDown, DoorOpen, Loader2, Plus, Sun } from "lucide-react";
 
 import { AppShell } from "@/components/app-shell";
+import { SectionError } from "@/components/patient-details/section-state";
+import { PatientAvatar } from "@/components/patients/patient-avatar";
+import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
+import { BookAppointmentDialog } from "@/components/visits/book-appointment-dialog";
+import { QueueTiles } from "@/components/visits/queue-tiles";
+import { VisitList } from "@/components/visits/visit-list";
+import { useNow } from "@/hooks/use-now";
+import { useOpenVisit } from "@/hooks/use-open-visit";
+import { useRole } from "@/hooks/use-role";
+import { clinicDate, formatClinicDay, formatDuration } from "@/lib/clinic-time";
+import { patientDisplayName } from "@/lib/patient";
+import { dayVisitsQuery, useVisitActions } from "@/lib/visit-queries";
+import { nextToCall, queueStats, sortQueue, toVisits, waitingMinutes } from "@/lib/visits";
 
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -23,11 +40,140 @@ export const Route = createFileRoute("/")({
 });
 
 function QueuePage() {
+  // Waiting minutes tick every 30 s on the client; data refetches every 15 s while visible.
+  const now = useNow();
+  const today = clinicDate(now);
+  const [role] = useRole();
+  const [booking, setBooking] = useState(false);
+  const [showClosed, setShowClosed] = useState(false);
+  const queryClient = useQueryClient();
+  const actions = useVisitActions();
+  const openVisit = useOpenVisit();
+
+  const query = useQuery(dayVisitsQuery(today, queryClient, true));
+  const visits = useMemo(() => (query.data ? sortQueue(toVisits(query.data)) : []), [query.data]);
+  const stats = query.data ? queueStats(visits, now) : null;
+  const next = role === "doctor" ? nextToCall(visits) : null;
+
+  const open = visits.filter((v) => v.stage !== "no-show" && v.stage !== "cancelled");
+  const closed = visits.filter((v) => v.stage === "no-show" || v.stage === "cancelled");
+
   return (
     <AppShell>
-      <main className="mx-auto max-w-6xl px-4 py-8 sm:px-6 sm:py-10">
-        <h1 className="font-display text-4xl tracking-tight text-foreground sm:text-5xl">Queue</h1>
+      <main className="mx-auto max-w-6xl space-y-8 px-4 py-8 sm:px-6 sm:py-10">
+        <header className="flex flex-col gap-5 sm:flex-row sm:items-end sm:justify-between">
+          <div>
+            <h1 className="font-display text-4xl tracking-tight text-foreground sm:text-5xl">
+              Queue
+            </h1>
+            <p className="mt-2 text-lg text-muted-foreground">{formatClinicDay(today)}</p>
+          </div>
+          {role === "front-desk" && (
+            <Button size="lg" className="h-12 px-5 text-base" onClick={() => setBooking(true)}>
+              <Plus /> Book appointment
+            </Button>
+          )}
+          {role === "doctor" && next && (
+            <Button
+              size="lg"
+              className="h-auto min-h-14 gap-3 px-5 py-2 text-left text-base"
+              disabled={actions.pendingIds.has(next.id)}
+              onClick={() => {
+                actions.run("call-in", next);
+                openVisit(next);
+              }}
+            >
+              <DoorOpen className="!size-6" />
+              <span>
+                <span className="block text-lg font-semibold leading-tight">Call next</span>
+                <span className="block text-sm font-normal opacity-90">
+                  Token {next.token ?? "—"} ·{" "}
+                  {next.patient ? patientDisplayName(next.patient) : "patient"}
+                  {(() => {
+                    const w = waitingMinutes(next, now);
+                    return w !== null ? ` · waited ${formatDuration(w)}` : "";
+                  })()}
+                </span>
+              </span>
+              <PatientAvatar patient={next.patient} className="ml-1 hidden sm:flex" />
+            </Button>
+          )}
+        </header>
+
+        <QueueTiles stats={stats} />
+
+        <section className="overflow-hidden rounded-xl border border-border bg-card shadow-card">
+          <div className="flex items-center justify-between gap-3 border-b border-border px-4 py-3 sm:px-6">
+            <h2 className="font-display text-2xl text-foreground">Today's visits</h2>
+            <span className="flex items-center gap-2 font-mono text-sm text-muted-foreground">
+              {query.isFetching && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+              {query.data ? `${visits.length} visit${visits.length === 1 ? "" : "s"}` : null}
+            </span>
+          </div>
+
+          {query.error && !query.data ? (
+            <div className="p-6">
+              <SectionError
+                title="Couldn't load the queue"
+                error={query.error}
+                onRetry={() => void query.refetch()}
+              />
+            </div>
+          ) : !query.data ? (
+            <div className="space-y-3 p-6" aria-busy="true">
+              {Array.from({ length: 4 }).map((_, i) => (
+                <Skeleton key={i} className="h-14 w-full" />
+              ))}
+            </div>
+          ) : visits.length === 0 ? (
+            <div className="px-6 py-16 text-center">
+              <Sun className="mx-auto mb-3 h-9 w-9 text-signal" />
+              <p className="font-display text-2xl text-foreground">No patients yet today</p>
+              <p className="mt-1 text-base text-muted-foreground">
+                {role === "front-desk"
+                  ? "Book the first walk-in or appointment and it appears here."
+                  : "Patients appear here as soon as the front desk checks them in."}
+              </p>
+              {role === "front-desk" && (
+                <Button className="mt-5 h-11 px-5 text-base" onClick={() => setBooking(true)}>
+                  <Plus /> Book appointment
+                </Button>
+              )}
+            </div>
+          ) : (
+            <>
+              <VisitList visits={open} variant="queue" role={role} now={now} actions={actions} />
+              {closed.length > 0 && (
+                <div className="border-t border-border">
+                  <button
+                    type="button"
+                    aria-expanded={showClosed}
+                    onClick={() => setShowClosed((s) => !s)}
+                    className="flex min-h-12 w-full items-center gap-2 px-4 text-left text-base text-muted-foreground hover:bg-muted/60 sm:px-6"
+                  >
+                    <ChevronDown
+                      className={`h-4 w-4 transition-transform ${showClosed ? "rotate-180" : ""}`}
+                    />
+                    No-show / cancelled ({closed.length})
+                  </button>
+                  {showClosed && (
+                    <VisitList
+                      visits={closed}
+                      variant="queue"
+                      role={role}
+                      now={now}
+                      actions={actions}
+                      className="border-t border-border"
+                    />
+                  )}
+                </div>
+              )}
+            </>
+          )}
+        </section>
       </main>
+
+      <BookAppointmentDialog open={booking} onOpenChange={setBooking} date={today} />
     </AppShell>
   );
 }
