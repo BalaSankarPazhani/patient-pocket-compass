@@ -1,0 +1,172 @@
+import { useEffect, useState, type ReactNode } from "react";
+import { Link, useLocation } from "@tanstack/react-router";
+
+import { cn } from "@/lib/utils";
+
+const ROLE_KEY = "phoenix.role";
+const ROLES = [
+  { value: "doctor", label: "Dr. Anu Darshini" },
+  { value: "front-desk", label: "Front desk" },
+] as const;
+type Role = (typeof ROLES)[number]["value"];
+
+function readRole(): Role | null {
+  try {
+    const stored = window.localStorage.getItem(ROLE_KEY);
+    return ROLES.some((r) => r.value === stored) ? (stored as Role) : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeRole(role: Role) {
+  try {
+    window.localStorage.setItem(ROLE_KEY, role);
+  } catch {
+    // Storage blocked (private mode, quota): the choice just isn't remembered.
+  }
+}
+
+/** The kolam mark without its background square, for use on the maroon bar. */
+function KolamMark({ className }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 96 96" className={className} aria-hidden="true" focusable="false">
+      <g fill="none" stroke="#FBF5EA" strokeWidth="5" strokeLinecap="round">
+        <path d="M48 14 C66 14 66 38 48 38 C30 38 30 14 48 14 Z" />
+        <path d="M82 48 C82 66 58 66 58 48 C58 30 82 30 82 48 Z" />
+        <path d="M48 82 C30 82 30 58 48 58 C66 58 66 82 48 82 Z" />
+        <path d="M14 48 C14 30 38 30 38 48 C38 66 14 66 14 48 Z" />
+      </g>
+      <circle cx="48" cy="48" r="7" fill="#E9B44C" />
+    </svg>
+  );
+}
+
+function KolamStrip() {
+  return (
+    <svg className="block h-[22px] w-full bg-background" aria-hidden="true" focusable="false">
+      <defs>
+        <pattern id="phoenix-kolam-strip" width="28" height="22" patternUnits="userSpaceOnUse">
+          <rect
+            x="6"
+            y="3"
+            width="16"
+            height="16"
+            rx="5"
+            transform="rotate(45 14 11)"
+            fill="none"
+            stroke="var(--primary)"
+            strokeOpacity="0.55"
+            strokeWidth="1.3"
+          />
+          <circle cx="14" cy="11" r="1.8" fill="var(--primary)" />
+        </pattern>
+      </defs>
+      <rect width="100%" height="100%" fill="url(#phoenix-kolam-strip)" />
+    </svg>
+  );
+}
+
+const navItem = "inline-flex min-h-11 items-center gap-2 rounded-full px-3 text-base";
+
+function SoonItem({ label }: { label: string }) {
+  return (
+    <li>
+      <span aria-disabled="true" className={cn(navItem, "cursor-default text-[#F3E3CF]")}>
+        {label}
+        <span className="rounded-full border border-[#F3E3CF]/50 px-1.5 text-sm leading-5">
+          Soon
+        </span>
+      </span>
+    </li>
+  );
+}
+
+function RoleSwitcher() {
+  // Default on the server and the first client render; the stored choice is read after
+  // hydration so both renders match.
+  const [role, setRole] = useState<Role>("doctor");
+  useEffect(() => {
+    const stored = readRole();
+    if (stored) setRole(stored);
+  }, []);
+
+  return (
+    <div role="group" aria-label="Working as" className="inline-flex rounded-full bg-black/20 p-1">
+      {ROLES.map((r) => (
+        <button
+          key={r.value}
+          type="button"
+          aria-pressed={role === r.value}
+          onClick={() => {
+            setRole(r.value);
+            writeRole(r.value);
+          }}
+          className={cn(
+            "min-h-11 rounded-full px-4 text-base font-medium transition-colors",
+            "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F3E3CF]",
+            role === r.value
+              ? "bg-signal text-foreground"
+              : "text-primary-foreground hover:bg-white/10",
+          )}
+        >
+          {r.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** Clinic top bar and kolam strip around every screen. Children render below the strip. */
+export function AppShell({ children }: { children: ReactNode }) {
+  const pathname = useLocation({ select: (l) => l.pathname });
+  const onPatients = pathname === "/" || pathname.startsWith("/patient/");
+
+  return (
+    <div className="min-h-screen bg-background">
+      <header className="bg-primary text-primary-foreground">
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-6 gap-y-1 px-4 py-2 sm:px-6">
+          <div className="flex flex-wrap items-center gap-x-4">
+            <Link
+              to="/"
+              activeOptions={{ exact: true, includeSearch: false }}
+              className="flex min-h-11 items-center gap-2.5 rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F3E3CF]"
+            >
+              <KolamMark className="h-[34px] w-[34px] shrink-0" />
+              <span className="font-display text-2xl leading-none">Phoenix</span>
+            </Link>
+            <span className="text-sm text-[#F3E3CF]">Swasthya Clinic · Pondicherry</span>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 lg:ml-auto">
+            <nav aria-label="Main">
+              <ul className="flex flex-wrap items-center gap-1">
+                <SoonItem label="Queue" />
+                <li>
+                  <Link
+                    to="/"
+                    activeOptions={{ exact: true, includeSearch: false }}
+                    aria-current={onPatients ? "page" : undefined}
+                    className={cn(
+                      navItem,
+                      "font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F3E3CF]",
+                      onPatients
+                        ? "bg-background text-primary"
+                        : "text-primary-foreground hover:bg-white/10",
+                    )}
+                  >
+                    Patients
+                  </Link>
+                </li>
+                <SoonItem label="Appointments" />
+              </ul>
+            </nav>
+            <RoleSwitcher />
+          </div>
+        </div>
+      </header>
+      <KolamStrip />
+      {children}
+    </div>
+  );
+}

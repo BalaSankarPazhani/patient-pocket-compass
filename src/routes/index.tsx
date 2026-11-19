@@ -3,6 +3,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { AlertCircle, Loader2, Plus, Search, X } from "lucide-react";
 
+import { AppShell } from "@/components/app-shell";
 import { PatientFormDialog } from "@/components/patients/patient-form-dialog";
 import { PatientTable } from "@/components/patients/patient-table";
 import { Button } from "@/components/ui/button";
@@ -61,8 +62,8 @@ function PatientsPage() {
   };
 
   return (
-    <div className="min-h-screen bg-ledger">
-      <main className="mx-auto max-w-6xl px-4 py-10 sm:px-6 sm:py-14">
+    <AppShell>
+      <main className="mx-auto max-w-6xl px-4 py-8 sm:px-6 sm:py-10">
         <header className="flex flex-col gap-6 sm:flex-row sm:items-end sm:justify-between">
           <div>
             <h1 className="font-display text-4xl tracking-tight text-foreground sm:text-5xl">
@@ -150,6 +151,6 @@ function PatientsPage() {
       </main>
 
       <PatientFormDialog open={dialogOpen} onOpenChange={setDialogOpen} patientId={editingId} />
-    </div>
+    </AppShell>
   );
 }

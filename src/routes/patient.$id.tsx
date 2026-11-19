@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Link, createFileRoute, useNavigate } from "@tanstack/react-router";
 import { ArrowLeft, UserX } from "lucide-react";
 
+import { AppShell } from "@/components/app-shell";
 import { ConditionsTable, MedicationsTable } from "@/components/patient-details/clinical-tables";
 import { SectionError } from "@/components/patient-details/section-state";
 import type { VitalsView } from "@/components/patient-details/vital-card";
@@ -66,8 +67,8 @@ function PatientDetailsPage() {
 
   if (notFound) {
     return (
-      <div className="min-h-screen bg-ledger">
-        <main className="mx-auto max-w-6xl px-4 py-10 sm:px-6 sm:py-14">
+      <AppShell>
+        <main className="mx-auto max-w-6xl px-4 py-8 sm:px-6 sm:py-10">
           {backLink}
           <div className="mt-10 rounded-xl border border-border bg-card px-6 py-16 text-center shadow-card">
             <UserX className="mx-auto h-8 w-8 text-muted-foreground" />
@@ -77,15 +78,15 @@ function PatientDetailsPage() {
             </p>
           </div>
         </main>
-      </div>
+      </AppShell>
     );
   }
 
   const age = ageInYears(patient?.birthDate);
 
   return (
-    <div className="min-h-screen bg-ledger">
-      <main className="mx-auto max-w-6xl space-y-12 px-4 py-10 sm:px-6 sm:py-14">
+    <AppShell>
+      <main className="mx-auto max-w-6xl space-y-12 px-4 py-8 sm:px-6 sm:py-10">
         <div>
           {backLink}
           <section className="mt-4 rounded-xl border border-border bg-card p-6 shadow-card sm:p-8">
@@ -141,6 +142,6 @@ function PatientDetailsPage() {
           <MedicationsTable patientId={id} />
         </div>
       </main>
-    </div>
+    </AppShell>
   );
 }
