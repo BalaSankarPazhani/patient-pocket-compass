@@ -8,6 +8,20 @@ Versions are per stage (0.x while in the challenge). Dates are IST.
 ### Added
 - Documentation baseline: `docs/` (requirements, architecture, FHIR API, security, operations, decisions)
   and this changelog. Documentation upkeep is now part of every spec's definition of done.
+- **Swasthya Clinic's own patients** (spec 02b): ten invented Pondicherry residents (MRN `SWC-0101`…`0110`) with
+  problems, medications, labs, smoking status and 1–2 past visits with full vital signs each, seeded by
+  `scripts/seed-demo-patients.mjs` (idempotent; `--clear` removes only `demo-cast`-tagged resources).
+- **Indian names**: optional Initial(s) field (`G.`, `S.R.`) on the patient form; family name is now optional.
+- **Patients at phone width**: below 640 px each patient is a stacked card with a full-width 44 px Edit button.
+
+### Changed
+- Patient names display `name.text` when present (e.g. "M. Maragatham"), else given + family. Saving a changed
+  name writes `name.text` = initials + given + family; an unchanged name (e.g. a Synthea patient) is left as is.
+- Initials avatar without a family name uses the first two letters of the given name (`MA`).
+- `seed-demo-day.mjs` builds the morning from the demo cast with their visit reasons, and writes today's vital
+  signs for patients past the front desk; a Synthea no-show and two earlier patients booked later remain.
+  `--clear` also deletes that day's demo Observations.
+- Arrived / Waiting / appointment and booking times use Mukta Malar (tabular numerals) instead of IBM Plex Mono.
 
 ## [0.4.0] — 2026-11-19 — Stage 2: the clinic runs
 

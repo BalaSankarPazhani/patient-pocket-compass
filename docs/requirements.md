@@ -46,8 +46,8 @@ accessible · visual design and UX · business use case. Submission includes a d
 | CL-4 | Check in → send to doctor → call in → finish, recorded with timestamps | Done (0.4.0) | 02 |
 | CL-5 | Role-appropriate actions for front desk and doctor | Done (0.4.0, no real auth) | 02 |
 | CL-6 | Patient photos with initials fallback | Done (0.4.0) | 02 |
-| CL-7 | Indian names: optional family name, initials | Planned | 02b |
-| CL-8 | Clinic's own demo patients with realistic local histories | Planned | 02b |
+| CL-7 | Indian names: optional family name, initials | Done (unreleased) | 02b |
+| CL-8 | Clinic's own demo patients with realistic local histories | Done (unreleased) | 02b |
 | CL-9 | Front desk records vitals as FHIR Observations linked to the visit | Planned | 03 |
 | CL-10 | Doctor's at-a-glance view: today's vitals vs last visit, flags, problems, medications | Partly (details page) | 04 |
 | CL-11 | Waiting-room token screen | Planned | 05 |

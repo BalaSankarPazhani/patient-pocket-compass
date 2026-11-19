@@ -116,9 +116,7 @@ export function VisitList({
               </span>
 
               {variant === "appointments" && (
-                <span className="font-mono text-base text-foreground">
-                  {formatClinicTime(v.start)}
-                </span>
+                <span className="text-base text-foreground">{formatClinicTime(v.start)}</span>
               )}
 
               <div className="col-start-2 md:col-start-auto">
@@ -138,17 +136,13 @@ export function VisitList({
                 <>
                   <span className="col-start-2 text-base md:col-start-auto">
                     <MobileLabel>Arrived</MobileLabel>
-                    <span className="font-mono">
-                      {v.arrivedAt ? formatClinicTime(v.arrivedAt) : "—"}
-                    </span>
+                    <span>{v.arrivedAt ? formatClinicTime(v.arrivedAt) : "—"}</span>
                   </span>
                   <span className="col-start-2 text-base md:col-start-auto">
                     {waiting !== null ? (
                       <>
                         <MobileLabel>Waiting</MobileLabel>
-                        <span
-                          className={cn("font-mono", waiting >= 30 && "font-semibold text-primary")}
-                        >
+                        <span className={cn(waiting >= 30 && "font-semibold text-primary")}>
                           {formatDuration(waiting)}
                         </span>
                       </>

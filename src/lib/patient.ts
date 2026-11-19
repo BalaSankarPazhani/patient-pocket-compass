@@ -24,7 +24,10 @@ export interface FhirPatient {
 }
 
 export interface PatientFormValues {
+  /** Tamil/Kerala-style initial(s) before the given name, e.g. "G." or "S.R."; may be empty. */
+  initials: string;
   given: string;
+  /** May be empty: many patients have no family name. */
   family: string;
   gender: Gender;
   birthDate: string;
@@ -32,6 +35,8 @@ export interface PatientFormValues {
 
 export const EARLIEST_BIRTH_DATE = "1900-01-01";
 const NAME_PATTERN = /^[\p{L}\p{M}][\p{L}\p{M}' .-]*$/u;
+/** 1–6 letters and dots with at least one letter, e.g. "G.", "S.R." or "KR". */
+const INITIALS_PATTERN = /^(?=.*\p{L})[\p{L}\p{M}.]{1,6}$/u;
 
 export function todayIso(now: Date = new Date()): string {
   const y = now.getFullYear();
@@ -57,8 +62,25 @@ const namePart = (label: string) =>
 
 export function createPatientFormSchema(today: string = todayIso()) {
   return z.object({
+    initials: z
+      .string()
+      .trim()
+      .refine(
+        (v) => v === "" || INITIALS_PATTERN.test(v),
+        "Initials are 1–6 letters and dots, e.g. G. or S.R.",
+      ),
     given: namePart("given name"),
-    family: namePart("family name"),
+    family: z
+      .string()
+      .trim()
+      .refine(
+        (v) => v === "" || v.length <= 100,
+        "The family name must be 100 characters or fewer.",
+      )
+      .refine(
+        (v) => v === "" || NAME_PATTERN.test(v),
+        "The family name can only contain letters, spaces, hyphens and apostrophes.",
+      ),
     gender: z.enum(GENDERS, { errorMap: () => ({ message: "Select a gender." }) }),
     birthDate: z
       .string()
@@ -70,21 +92,46 @@ export function createPatientFormSchema(today: string = todayIso()) {
   });
 }
 
+/** The display form of a name, e.g. "G. Subramania Iyer": initials, given names, family. */
+export function buildNameText(initials: string, given: string[], family: string): string {
+  return [initials.trim(), ...given, family.trim()].filter(Boolean).join(" ");
+}
+
+function splitGiven(given: string): string[] {
+  return given.trim().split(/\s+/).filter(Boolean);
+}
+
 /**
  * Builds an R4 Patient resource. When editing, other fields already on the
- * server's resource are kept; only name[0], gender and birthDate change.
+ * server's resource are kept; only name[0], gender and birthDate change. name[0] is left
+ * exactly as it was when the name fields are unchanged (e.g. a Synthea patient without
+ * name.text); otherwise it gets the typed given/family and name.text as the display form.
  */
-export function buildPatientResource(values: PatientFormValues, existing?: FhirPatient): FhirPatient {
-  const given = values.given.trim().split(/\s+/).filter(Boolean);
+export function buildPatientResource(
+  values: PatientFormValues,
+  existing?: FhirPatient,
+): FhirPatient {
+  const given = splitGiven(values.given);
   const family = values.family.trim();
+  const initials = values.initials.trim();
 
   const resource: FhirPatient = existing ? { ...existing } : { resourceType: "Patient" };
   delete resource["meta"];
   delete resource["text"];
 
   const [firstName, ...otherNames] = existing?.name ?? [];
-  const name0: FhirHumanName = { ...(firstName ?? { use: "official" }), given, family };
-  delete name0.text;
+  let name0: FhirHumanName;
+  if (firstName && nameUnchanged(firstName, { initials, given, family })) {
+    name0 = firstName;
+  } else {
+    name0 = {
+      ...(firstName ?? { use: "official" }),
+      text: buildNameText(initials, given, family),
+      given,
+      family,
+    };
+    if (!family) delete name0.family;
+  }
 
   return {
     ...resource,
@@ -93,6 +140,39 @@ export function buildPatientResource(values: PatientFormValues, existing?: FhirP
     gender: values.gender,
     birthDate: values.birthDate.trim(),
   };
+}
+
+function nameUnchanged(
+  name: FhirHumanName,
+  typed: { initials: string; given: string[]; family: string },
+): boolean {
+  const before = nameToFormParts(name);
+  return (
+    before.initials === typed.initials &&
+    before.family === typed.family &&
+    splitGiven(before.given).join(" ") === typed.given.join(" ")
+  );
+}
+
+/**
+ * The form's name fields for a stored name. Initials are whatever name.text has before the
+ * given and family names, when that looks like initials ("M." in "M. Maragatham").
+ */
+function nameToFormParts(name: FhirHumanName | undefined): {
+  initials: string;
+  given: string;
+  family: string;
+} {
+  const given = (name?.given ?? []).join(" ");
+  const family = name?.family ?? "";
+  const text = name?.text?.trim().replace(/\s+/g, " ") ?? "";
+  const rest = [...splitGiven(given), family.trim()].filter(Boolean).join(" ");
+  let initials = "";
+  if (text && rest && text.endsWith(` ${rest}`)) {
+    const lead = text.slice(0, -rest.length - 1).trim();
+    if (INITIALS_PATTERN.test(lead)) initials = lead;
+  }
+  return { initials, given, family };
 }
 
 const SUBSETTED_SYSTEM = "http://terminology.hl7.org/CodeSystem/v3-ObservationValue";
@@ -115,26 +195,28 @@ export function patientVersionId(patient: FhirPatient): string | undefined {
 }
 
 export function patientToFormValues(patient: FhirPatient): {
+  initials: string;
   given: string;
   family: string;
   gender: Gender | "";
   birthDate: string;
 } {
-  const name = patient.name?.[0];
   const gender = GENDERS.find((g) => g === patient.gender) ?? "";
   return {
-    given: (name?.given ?? []).join(" "),
-    family: name?.family ?? "",
+    ...nameToFormParts(patient.name?.[0]),
     gender,
     birthDate: patient.birthDate ?? "",
   };
 }
 
+/** name.text when present (e.g. "M. Maragatham"), else given names + family. */
 export function patientDisplayName(patient: FhirPatient): string {
   const name = patient.name?.[0];
   if (!name) return "Unnamed patient";
+  const text = name.text?.trim();
+  if (text) return text;
   const full = [...(name.given ?? []), name.family ?? ""].join(" ").trim();
-  return full || name.text?.trim() || "Unnamed patient";
+  return full || "Unnamed patient";
 }
 
 /** Where the clinic's own patient photos are published (public/photos/ in this app). */
@@ -161,11 +243,16 @@ export function patientPhotoSrc(patient: FhirPatient): string | null {
   return parsed.href;
 }
 
+/**
+ * Avatar letters: first given name's first letter + family's first letter, or the first two
+ * letters of the given name when there is no family name ("MA" for M. Maragatham).
+ */
 export function patientInitials(patient: FhirPatient): string {
   const name = patient.name?.[0];
-  const first = name?.given?.[0]?.[0] ?? "";
-  const last = name?.family?.[0] ?? "";
-  return (first + last).toUpperCase() || "?";
+  const first = name?.given?.[0]?.trim() ?? "";
+  const family = name?.family?.trim() ?? "";
+  const letters = family ? (first[0] ?? "") + family[0] : first.slice(0, 2);
+  return letters.toUpperCase() || "?";
 }
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];

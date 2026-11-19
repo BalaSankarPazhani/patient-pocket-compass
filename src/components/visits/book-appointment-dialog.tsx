@@ -263,7 +263,7 @@ function BookingForm({
                 value={laterDate}
                 min={today}
                 onChange={(e) => e.target.value && setLaterDate(e.target.value)}
-                className="h-11 font-mono"
+                className="h-11 text-base"
               />
             </div>
             <div className="space-y-1.5">
@@ -278,7 +278,7 @@ function BookingForm({
                   if (errors.slot) setErrors((x) => ({ ...x, slot: undefined }));
                 }}
                 aria-invalid={Boolean(errors.slot)}
-                className="flex h-11 w-full rounded-md border border-input bg-card px-3 font-mono text-base focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="flex h-11 w-full rounded-md border border-input bg-card px-3 text-base focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
                 <option value="">{slots.length ? "Choose a time" : "No times left"}</option>
                 {slots.map((t) => (

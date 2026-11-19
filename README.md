@@ -54,14 +54,25 @@ set -a; source .env.local; set +a
   changes, and a patient already pointing at its photo is skipped. Images: square, ≥ 256 px,
   `.webp`/`.jpg`, ≤ 60 KB (never commit one over 100 KB). The app loads these clinic URLs from its
   own `/photos/` path, so they also work in local dev.
+- `node scripts/seed-demo-patients.mjs`: creates or updates Swasthya Clinic's own patients from
+  `scripts/demo-patients.json` (invented people, invented records): Patient (MRN
+  `https://phoenix-clinic.lovable.app/mrn|SWC-01xx`), Conditions, MedicationRequests, lab and
+  smoking Observations, and each past visit as a finished Encounter with a full vital-signs set.
+  Every resource has an identifier derived from the cast data and is tagged
+  `https://phoenix-clinic.lovable.app/tag|demo-cast`. Re-running creates and changes nothing; an
+  edited JSON entry is updated in place. Needs `seed-clinic.mjs` first.
+- `node scripts/seed-demo-patients.mjs --clear`: deletes only `demo-cast`-tagged resources, children
+  first. Clear any demo day that uses the cast first (its visits reference the cast patients).
 - `node scripts/seed-demo-day.mjs [YYYY-MM-DD]`: if that clinic day (default: today, Asia/Kolkata)
-  has no Phoenix appointments, creates a realistic morning for the 10 seeded patients + Claudio
-  Ponti: 3 done, 1 with the doctor, 2 ready for the doctor, 2 with the front desk, 2 booked later
-  and 1 no-show, with arrivals and status history over the past ~2 hours. For a day other than
-  today, "now" is 11:30. Every resource it creates is tagged
-  `https://phoenix-clinic.lovable.app/tag|demo`.
+  has no Phoenix appointments, creates a realistic morning from the demo cast (needs
+  `seed-demo-patients.mjs` first): 3 done, 1 with the doctor, 3 ready for the doctor, 2 with the
+  front desk, 1 booked later, plus Clarinda O'Connell and Claudio Ponti booked later and Ezekiel
+  Walter (Synthea) as a no-show, with arrivals and status history over the past ~2 hours. Cast
+  patients get their `visitReason`, and those past the front desk get today's vital signs
+  (`todaysVitals`) on today's Encounter. For a day other than today, "now" is 11:30. Every resource
+  it creates is tagged `https://phoenix-clinic.lovable.app/tag|demo`.
 - `node scripts/seed-demo-day.mjs [YYYY-MM-DD] --clear`: deletes only that day's resources carrying
-  the demo tag. Nothing else is touched.
+  the demo tag (Observations, Encounters, Appointments). Nothing else is touched.
 
 ## Roles
 

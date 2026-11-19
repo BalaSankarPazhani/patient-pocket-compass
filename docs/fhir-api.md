@@ -9,9 +9,10 @@ challenge server.
 | System | Used on | Values |
 |---|---|---|
 | `https://phoenix-clinic.lovable.app/id` | Organization, Location, Practitioner, PractitionerRole | `swasthya-clinic`, `swasthya-opd`, `anu-darshini`, `sheikh-rahman`, `anu-darshini-doctor`, `sheikh-rahman-frontdesk` |
+| `https://phoenix-clinic.lovable.app/id` | Demo cast records (seed only) | `<MRN>/condition/<snomed>`, `<MRN>/medication/<slug>`, `<MRN>/lab/<loinc>/<date>`, `<MRN>/smoking`, `<MRN>/visit/<date>` (Encounter), `<MRN>/vitals/<date>/<loinc>` |
 | `https://phoenix-clinic.lovable.app/token` | Appointment.identifier | `YYYY-MM-DD/N` (clinic-local day; N shown as the token) |
-| `https://phoenix-clinic.lovable.app/mrn` | Patient.identifier (clinic patients, planned 02b) | `SWC-0101` … |
-| `https://phoenix-clinic.lovable.app/tag` | meta.tag | `demo` (demo-day visits), `demo-cast` (clinic demo patients, planned) |
+| `https://phoenix-clinic.lovable.app/mrn` | Patient.identifier (clinic demo patients) | `SWC-0101` … `SWC-0110` |
+| `https://phoenix-clinic.lovable.app/tag` | meta.tag | `demo` (demo-day visits and today's vitals), `demo-cast` (clinic demo patients and all their records) |
 
 ## 2. Reads
 
@@ -29,8 +30,8 @@ challenge server.
 
 | Action | Requests | Resource changes |
 |---|---|---|
-| Create patient | `POST Patient` | — |
-| Edit patient | `PUT Patient/{id}` + `If-Match` | Merged onto the fresh server copy; unshown fields kept |
+| Create patient | `POST Patient` | `name[0]`: `use` official, `given`, `family` (only if entered), `text` = initials + given + family |
+| Edit patient | `PUT Patient/{id}` + `If-Match` | Merged onto the fresh server copy; unshown fields kept. `name[0]` is kept exactly when the name fields are unchanged; otherwise rebuilt as above |
 | Book (later) | `POST Appointment` | `status: booked`, `appointmentType` ROUTINE, `reasonCode[0].text`, participants (Patient, Dr. Anu, OPD), token identifier |
 | Book walk-in | `POST Appointment` + `POST Encounter` | Appointment `arrived` (WALKIN); Encounter `arrived`, `period.start` = now |
 | Check in | `PUT Appointment` + `POST Encounter` | Appointment `arrived`; Encounter `arrived` |
@@ -58,6 +59,9 @@ stateDiagram-v2
 ```
 (Appointment holds booked / arrived / fulfilled / noshow / cancelled; the Encounter holds arrived / triaged /
 in-progress / finished / cancelled.)
+
+Names display as `name[0].text` when present, else given + family. Initials are never stored in `prefix` (that is
+for titles); the form reads them back from the part of `name.text` before the given and family names.
 
 ## 5. Errors
 

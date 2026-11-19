@@ -51,3 +51,9 @@ are shown; documented as a known gap in security.md.
 ## D-012 — Clinic's own demo patients alongside Synthea (2026-11-19)
 Synthea patients are US records. **Decision:** add ten invented Pondicherry patients (MRN `SWC-01xx`, tagged
 `demo-cast`) for the demo story; keep Synthea patients as "registered earlier, records from other facilities".
+
+## D-013 — Initials live in `name.text`, not `name.prefix` (2026-11-19)
+Tamil Nadu / Kerala names often have an initial and no family name (`M. Maragatham`). `HumanName.prefix` means
+titles (Mr., Dr.). **Decision:** family name is optional; the display form goes in `name.text` (initials + given +
+family) and the app shows `name.text` first; `given`/`family` stay as entered. **Consequence:** an unchanged name
+is never rewritten, so Synthea names keep their shape.
