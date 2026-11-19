@@ -69,8 +69,18 @@ export function VitalsSection({ patientId, view, onViewChange }: Props) {
                 diastolic: r.diastolic,
               }))}
               series={[
-                { key: "systolic", label: "Systolic", color: "var(--chart-1)" },
-                { key: "diastolic", label: "Diastolic", color: "var(--chart-2)" },
+                {
+                  key: "systolic",
+                  label: "Systolic",
+                  color: "var(--chart-1)",
+                  rangeKey: "systolic",
+                },
+                {
+                  key: "diastolic",
+                  label: "Diastolic",
+                  color: "var(--chart-2)",
+                  rangeKey: "diastolic",
+                },
               ]}
             />
             {SINGLE_VITALS.map((def) => {
@@ -82,8 +92,19 @@ export function VitalsSection({ patientId, view, onViewChange }: Props) {
                   loinc={def.loinc}
                   unit={readings[0]?.unit ?? def.defaultUnit}
                   view={view}
-                  points={readings.map<VitalPoint>((r) => ({ date: r.date, time: r.time, value: r.value }))}
-                  series={[{ key: "value", label: def.label, color: "var(--chart-1)" }]}
+                  points={readings.map<VitalPoint>((r) => ({
+                    date: r.date,
+                    time: r.time,
+                    value: r.value,
+                  }))}
+                  series={[
+                    { key: "value", label: def.label, color: "var(--chart-1)", rangeKey: def.key },
+                  ]}
+                  {...(def.key === "bmi"
+                    ? {
+                        note: "Band: Asian cut-offs — 18.5–22.9 normal, ≥ 23 overweight, ≥ 25 obese.",
+                      }
+                    : {})}
                 />
               );
             })}

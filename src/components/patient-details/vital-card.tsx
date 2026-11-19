@@ -1,8 +1,20 @@
-import { CartesianGrid, Line, LineChart, XAxis, YAxis } from "recharts";
+import { CartesianGrid, Line, LineChart, ReferenceArea, XAxis, YAxis } from "recharts";
 
 import { ChartContainer, ChartLegend, ChartLegendContent, ChartTooltip, type ChartConfig } from "@/components/ui/chart";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { formatFhirDate, formatFhirTime, formatUnit } from "@/lib/clinical";
+import { useNow } from "@/hooks/use-now";
+import { clinicDate } from "@/lib/clinic-time";
+import {
+  VITAL_RANGES,
+  axisTicks,
+  formatFhirDate,
+  formatFhirTime,
+  formatUnit,
+  vitalAxisDomain,
+  vitalFlag,
+  type RangeKey,
+} from "@/lib/clinical";
+import { cn } from "@/lib/utils";
 
 export type VitalsView = "chart" | "table";
 
@@ -16,6 +28,8 @@ export interface VitalSeriesDef {
   key: string;
   label: string;
   color: string;
+  /** Which clinical range sets the axis, the shaded normal band and the flags. */
+  rangeKey: RangeKey;
 }
 
 interface Props {
@@ -25,6 +39,8 @@ interface Props {
   points: VitalPoint[];
   series: VitalSeriesDef[];
   view: VitalsView;
+  /** A short note under the chart, e.g. which cut-offs the band uses. */
+  note?: string;
 }
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -41,14 +57,33 @@ function formatValue(v: number | string | null | undefined): string {
   return Number.isInteger(v) ? String(v) : String(Math.round(v * 100) / 100);
 }
 
-export function VitalCard({ title, loinc, unit, points, series, view }: Props) {
+const FLAG_TEXT = { H: { arrow: "▲", label: "high" }, L: { arrow: "▼", label: "low" } } as const;
+
+export function VitalCard({ title, loinc, unit, points, series, view, note }: Props) {
+  const now = useNow();
   const shownUnit = formatUnit(unit);
   const latest = points.at(-1);
   const config: ChartConfig = Object.fromEntries(series.map((s) => [s.key, { label: s.label, color: s.color }]));
   const span = points.length > 1 ? points.at(-1)!.time - points[0]!.time : 0;
-  const latestText = latest
-    ? series.map((s) => formatValue(latest[s.key])).join(" / ")
-    : null;
+  const values = points.flatMap((p) =>
+    series.map((s) => p[s.key]).filter((v): v is number => typeof v === "number"),
+  );
+  const latestFirst = latest?.[series[0]!.key];
+  const domain = vitalAxisDomain(
+    series.map((s) => s.rangeKey),
+    values,
+    unit,
+    typeof latestFirst === "number" ? latestFirst : undefined,
+  );
+  // Bands only make sense on the fixed clinical axis, i.e. when the unit is the expected one.
+  const bands =
+    domain[0] === "auto"
+      ? []
+      : series.flatMap((s) => {
+          const normal = VITAL_RANGES[s.rangeKey].normal;
+          return normal ? [{ key: s.key, normal }] : [];
+        });
+  const latestToday = latest ? clinicDate(new Date(latest.time)) === clinicDate(now) : false;
 
   return (
     <article className="flex flex-col rounded-xl border border-border bg-card p-5 shadow-card">
@@ -57,13 +92,37 @@ export function VitalCard({ title, loinc, unit, points, series, view }: Props) {
           <h3 className="font-display text-lg text-foreground">{title}</h3>
           <p className="font-mono text-[0.68rem] uppercase tracking-wider text-muted-foreground">LOINC {loinc}</p>
         </div>
-        {latestText && latest && (
+        {latest && (
           <div className="text-right">
-            <p className="font-mono text-xl font-medium text-foreground">
-              {latestText}
+            <p className="whitespace-nowrap font-mono text-xl font-medium text-foreground">
+              {series.map((s, i) => {
+                const value = latest[s.key];
+                const flag = vitalFlag(s.rangeKey, typeof value === "number" ? value : null, unit);
+                return (
+                  <span key={s.key}>
+                    {i > 0 && " / "}
+                    <span className={cn(flag && "text-primary")}>
+                      {formatValue(value)}
+                      {flag && (
+                        <span className="ml-0.5 text-base">
+                          <span aria-hidden="true">{FLAG_TEXT[flag].arrow}</span>
+                          <span className="sr-only"> ({FLAG_TEXT[flag].label})</span>
+                        </span>
+                      )}
+                    </span>
+                  </span>
+                );
+              })}
               <span className="ml-1 text-sm text-muted-foreground">{shownUnit}</span>
             </p>
-            <p className="text-sm text-muted-foreground">Latest · {formatFhirDate(latest.date)}</p>
+            <p className="text-sm text-muted-foreground">
+              Latest ·{" "}
+              {latestToday ? (
+                <span className="font-medium text-foreground">Today</span>
+              ) : (
+                formatFhirDate(latest.date)
+              )}
+            </p>
           </div>
         )}
       </header>
@@ -92,9 +151,23 @@ export function VitalCard({ title, loinc, unit, points, series, view }: Props) {
               axisLine={false}
               width={44}
               fontSize={11}
-              domain={["auto", "auto"]}
+              domain={domain}
+              {...(domain[0] === "auto"
+                ? {}
+                : { ticks: axisTicks(domain[0], domain[1] as number) })}
               tickFormatter={(v: number) => formatValue(v)}
             />
+            {bands.map((b) => (
+              <ReferenceArea
+                key={`band-${b.key}`}
+                y1={b.normal[0]}
+                y2={b.normal[1]}
+                fill="var(--secondary)"
+                fillOpacity={0.55}
+                stroke="none"
+                ifOverflow="hidden"
+              />
+            ))}
             <ChartTooltip
               content={({ active, payload }) => {
                 const point = payload?.[0]?.payload as VitalPoint | undefined;
@@ -168,6 +241,7 @@ export function VitalCard({ title, loinc, unit, points, series, view }: Props) {
           </Table>
         </div>
       )}
+      {note && points.length > 0 && <p className="mt-2 text-sm text-muted-foreground">{note}</p>}
     </article>
   );
 }
