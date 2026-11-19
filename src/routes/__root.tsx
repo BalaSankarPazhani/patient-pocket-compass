@@ -82,19 +82,25 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
     meta: [
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
-      { title: "Patient Registry — FHIR R4" },
-      { name: "description", content: "List, search, create and edit patients on your FHIR R4 server." },
-      { property: "og:title", content: "Patient Registry — FHIR R4" },
-      { property: "og:description", content: "List, search, create and edit patients on your FHIR R4 server." },
+      { title: "Phoenix · Swasthya Clinic" },
+      {
+        name: "description",
+        content: "Clinic EHR for Swasthya Clinic, Pondicherry — built on FHIR R4.",
+      },
+      { property: "og:title", content: "Phoenix · Swasthya Clinic" },
+      {
+        property: "og:description",
+        content: "Clinic EHR for Swasthya Clinic, Pondicherry — built on FHIR R4.",
+      },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
-      { name: "twitter:site", content: "@Lovable" },
     ],
     links: [
       {
         rel: "stylesheet",
         href: appCss,
       },
+      { rel: "icon", href: "/favicon.svg", type: "image/svg+xml" },
       { rel: "icon", href: "/favicon.ico", type: "image/x-icon" },
       { rel: "preconnect", href: "https://fonts.googleapis.com" },
       { rel: "preconnect", href: "https://fonts.gstatic.com", crossOrigin: "anonymous" },

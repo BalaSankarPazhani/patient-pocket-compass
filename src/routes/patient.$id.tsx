@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link, createFileRoute, useNavigate } from "@tanstack/react-router";
 import { ArrowLeft, UserX } from "lucide-react";
@@ -17,9 +18,9 @@ export const Route = createFileRoute("/patient/$id")({
     search["view"] === "table" ? { view: "table" } : {},
   head: () => ({
     meta: [
-      { title: "Patient details — Patient Registry" },
+      { title: "Patient · Phoenix" },
       { name: "description", content: "Demographics, vital-sign trends, conditions and medications from your FHIR R4 server." },
-      { property: "og:title", content: "Patient details — Patient Registry" },
+      { property: "og:title", content: "Patient · Phoenix" },
       { property: "og:description", content: "Demographics, vital-sign trends, conditions and medications from your FHIR R4 server." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
@@ -44,6 +45,13 @@ function PatientDetailsPage() {
 
   const patientQuery = useQuery(patientQueryOptions(id));
   const patient = patientQuery.data;
+  const displayName = patient ? patientDisplayName(patient) : null;
+  // The patient loads client-side, so head() can only give the fallback title. React rewrites
+  // <title> only when the route's title string changes, so this survives until navigation.
+  useEffect(() => {
+    document.title = displayName ? `${displayName} · Phoenix` : "Patient · Phoenix";
+  }, [displayName]);
+
   const notFound =
     patientQuery.error instanceof FhirRequestError &&
     (patientQuery.error.status === 404 || patientQuery.error.status === 410);

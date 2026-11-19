@@ -13,9 +13,9 @@ import type { FhirPatient } from "@/lib/patient";
 export const Route = createFileRoute("/")({
   head: () => ({
     meta: [
-      { title: "Patient Registry — FHIR R4" },
+      { title: "Patients · Phoenix" },
       { name: "description", content: "Search, add and update patients stored on your FHIR R4 server." },
-      { property: "og:title", content: "Patient Registry — FHIR R4" },
+      { property: "og:title", content: "Patients · Phoenix" },
       { property: "og:description", content: "Search, add and update patients stored on your FHIR R4 server." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
@@ -65,12 +65,11 @@ function PatientsPage() {
       <main className="mx-auto max-w-6xl px-4 py-10 sm:px-6 sm:py-14">
         <header className="flex flex-col gap-6 sm:flex-row sm:items-end sm:justify-between">
           <div>
-            <p className="eyebrow">FHIR R4 · Patient resource</p>
-            <h1 className="mt-2 font-display text-4xl font-semibold tracking-tight text-foreground sm:text-5xl">
-              Patient registry
+            <h1 className="font-display text-4xl font-semibold tracking-tight text-foreground sm:text-5xl">
+              Patients
             </h1>
             <p className="mt-2 max-w-xl text-muted-foreground">
-              Every record here is read from and saved to your FHIR server.
+              Swasthya Clinic's patient register — read from and saved to FHIR R4.
             </p>
           </div>
           <Button size="lg" onClick={openCreate} className="px-5">
