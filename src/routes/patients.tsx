@@ -101,7 +101,7 @@ function PatientsPage() {
                 </button>
               )}
             </div>
-            <div className="flex items-center gap-2 font-mono text-sm text-muted-foreground">
+            <div className="flex items-center gap-2 text-sm text-muted-foreground">
               {query.isFetching && !query.isPending ? (
                 <>
                   <Loader2 className="h-3.5 w-3.5 animate-spin" /> Refreshing…

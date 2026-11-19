@@ -105,7 +105,7 @@ function QueuePage() {
         <section className="overflow-hidden rounded-xl border border-border bg-card shadow-card">
           <div className="flex items-center justify-between gap-3 border-b border-border px-4 py-3 sm:px-6">
             <h2 className="font-display text-2xl text-foreground">Today's visits</h2>
-            <span className="flex items-center gap-2 font-mono text-sm text-muted-foreground">
+            <span className="flex items-center gap-2 text-sm text-muted-foreground">
               {query.isFetching && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
               {query.data ? `${visits.length} visit${visits.length === 1 ? "" : "s"}` : null}
             </span>

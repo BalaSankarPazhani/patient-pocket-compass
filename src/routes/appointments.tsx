@@ -91,7 +91,7 @@ function AppointmentsPage() {
                 value={date}
                 onChange={(e) => e.target.value && goTo(e.target.value)}
                 aria-label="Show appointments for date"
-                className="h-11 w-48 pl-9 font-mono text-base"
+                className="h-11 w-48 pl-9 text-base"
               />
             </div>
             <Button
@@ -107,7 +107,7 @@ function AppointmentsPage() {
                 Today
               </Button>
             )}
-            <span className="ml-auto flex items-center gap-2 font-mono text-sm text-muted-foreground">
+            <span className="ml-auto flex items-center gap-2 text-sm text-muted-foreground">
               {query.isFetching && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
               {query.data ? `${visits.length} appointment${visits.length === 1 ? "" : "s"}` : null}
             </span>

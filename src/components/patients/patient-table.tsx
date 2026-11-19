@@ -195,7 +195,7 @@ export function PatientTable({ patients, isLoading, error, searchTerm, onRetry, 
                     <TableCell>
                       <span className="text-foreground">{formatBirthDate(p.birthDate)}</span>
                       {age !== null && (
-                        <span className="ml-2 font-mono text-sm text-muted-foreground">{age}y</span>
+                        <span className="ml-2 text-sm text-muted-foreground">{age}y</span>
                       )}
                     </TableCell>
                     <TableCell className="pr-4 text-right">

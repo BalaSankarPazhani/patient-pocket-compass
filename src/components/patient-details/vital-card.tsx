@@ -94,7 +94,7 @@ export function VitalCard({ title, loinc, unit, points, series, view, note }: Pr
         </div>
         {latest && (
           <div className="text-right">
-            <p className="whitespace-nowrap font-mono text-xl font-medium text-foreground">
+            <p className="whitespace-nowrap font-display text-2xl leading-tight text-foreground">
               {series.map((s, i) => {
                 const value = latest[s.key];
                 const flag = vitalFlag(s.rangeKey, typeof value === "number" ? value : null, unit);
@@ -176,13 +176,15 @@ export function VitalCard({ title, loinc, unit, points, series, view, note }: Pr
                   <div className="rounded-lg border border-border bg-popover px-3 py-2 text-sm shadow-md">
                     <p className="font-medium text-foreground">
                       {formatFhirDate(point.date)}
-                      <span className="ml-1.5 font-mono text-muted-foreground">{formatFhirTime(point.date)}</span>
+                      <span className="ml-1.5 text-muted-foreground">
+                        {formatFhirTime(point.date)}
+                      </span>
                     </p>
                     {series.map((s) => (
                       <p key={s.key} className="mt-1 flex items-center gap-2 text-muted-foreground">
                         <span className="h-2 w-2 rounded-full" style={{ background: s.color }} />
                         {series.length > 1 && <span>{s.label}</span>}
-                        <span className="ml-auto font-mono text-foreground">
+                        <span className="ml-auto text-foreground">
                           {formatValue(point[s.key])} {shownUnit}
                         </span>
                       </p>
@@ -225,12 +227,12 @@ export function VitalCard({ title, loinc, unit, points, series, view, note }: Pr
                 <TableRow key={`${p.time}-${i}`}>
                   <TableCell>
                     {formatFhirDate(p.date)}
-                    <span className="ml-2 font-mono text-sm text-muted-foreground">
+                    <span className="ml-2 text-sm text-muted-foreground">
                       {formatFhirTime(p.date)}
                     </span>
                   </TableCell>
                   {series.map((s) => (
-                    <TableCell key={s.key} className="text-right font-mono">
+                    <TableCell key={s.key} className="text-right">
                       {formatValue(p[s.key])}{" "}
                       <span className="text-sm text-muted-foreground">{shownUnit}</span>
                     </TableCell>
