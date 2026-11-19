@@ -170,4 +170,217 @@ that in Lovable settings).
 
 ## Codio report
 
-_To be filled in by Codio._
+Codio, CT110, 2026-11-19. Branch `stage1c-phoenix-brand`, branched from `github/stage1c-phoenix-brand` and then
+merged with `github/main` (`ee7aba7`, which contains the `stage1-foundations` merge). One commit per task,
+`stage1c(A)`…`stage1c(F)`. No packages were installed.
+
+### Checks
+
+| Check | Result |
+|---|---|
+| `bun run test` | 6 files, 37 tests pass |
+| `tsc --noEmit` | clean |
+| `bun run build` | succeeds |
+| `bun run lint` | 53 errors / 6 warnings (baseline before this spec: 60 / 6). Every line I added or changed is prettier-clean; I didn't reformat other lines |
+
+### Task A — problems vs social findings
+
+- `ConditionRow` now carries `code`, the SNOMED CT code from `Condition.code` (only a coding whose system is
+  `http://snomed.info/sct` counts).
+- `groupConditionRows` returns `{ problems, findings }`. A row goes to findings only if its code is in
+  `SOCIAL_FINDING_CODES`, a `Set` in `src/lib/clinical.ts` with the display text beside each code. Everything else,
+  including rows with no code, goes to problems. I removed `semanticTag`; nothing uses it now.
+- Visible group labels: **Problems (n)** and **Social & other findings (n)**.
+- Tests: a social code goes to findings; Prediabetes `714628002` and BMI 30+ `162864005` go to problems; a row
+  without a code goes to problems; the SNOMED code is read from a multi-coding `Condition.code`.
+
+Every distinct finding/situation code on the tenant, from all 267 Conditions read through `/api/fhir`:
+
+| Code | Display | Count | Patients | Group |
+|---|---|---|---|---|
+| 314529007 | Medication review due (situation) | 43 | 10 | social/admin |
+| 160903007 | Full-time employment (finding) | 19 | 8 | social/admin |
+| 73595000 | Stress (finding) | 18 | 7 | social/admin |
+| 160904001 | Part-time employment (finding) | 13 | 6 | social/admin |
+| 423315002 | Limited social contact (finding) | 9 | 6 | social/admin |
+| 422650009 | Social isolation (finding) | 9 | 6 | social/admin |
+| 714628002 | Prediabetes (finding) | 6 | 6 | **problem** |
+| 162864005 | Body mass index 30+ - obesity (finding) | 5 | 5 | **problem** |
+| 473461003 | Educated to high school level (finding) | 4 | 4 | social/admin |
+| 741062008 | Not in labor force (finding) | 4 | 3 | social/admin |
+| 424393004 | Reports of violence in the environment (finding) | 4 | 4 | social/admin |
+| 224299000 | Received higher education (finding) | 4 | 4 | social/admin |
+| 274531002 | Abnormal findings diagnostic imaging heart+coronary circulat (finding) | 3 | 3 | **problem** |
+| 706893006 | Victim of intimate partner abuse (finding) | 3 | 3 | social/admin |
+| 72892002 | Normal pregnancy (finding) | 3 | 1 | **problem** |
+| 160968000 | Risk activity involvement (finding) | 3 | 2 | **problem** (open question) |
+| 73438004 | Unemployed (finding) | 2 | 2 | social/admin |
+| 266948004 | Has a criminal record (finding) | 2 | 2 | social/admin |
+| 105531004 | Housing unsatisfactory (finding) | 2 | 2 | social/admin |
+| 713458007 | Lack of access to transportation (finding) | 1 | 1 | social/admin |
+| 266934004 | Transport problem (finding) | 1 | 1 | social/admin |
+| 10939881000119105 | Unhealthy alcohol drinking behavior (finding) | 1 | 1 | **problem** (open question) |
+| 183996000 | Sterilization requested (situation) | 1 | 1 | **problem** (open question) |
+| 161744009 | Past pregnancy history of miscarriage (situation) | 1 | 1 | **problem** |
+| 1121000119107 | Chronic neck pain (finding) | 1 | 1 | **problem** |
+| 82423001 | Chronic pain (finding) | 1 | 1 | **problem** |
+| 267020005 | History of tubal ligation (situation) | 1 | 1 | **problem** |
+| 278588009 | Fractured dental filling (finding) | 1 | 1 | **problem** |
+| 278602001 | Loose dental filling (finding) | 1 | 1 | **problem** |
+| 1187604002 | Serving in military service (finding) | 1 | 1 | social/admin (open question) |
+| 278598003 | Leaking dental filling (finding) | 1 | 1 | **problem** |
+| 315268008 | Suspected prostate cancer (situation) | 1 | 1 | **problem** |
+
+I also added `446654005` *Refugee (person)*, the Synthea refugee code. It isn't on the tenant, but the spec
+names refugee status as social.
+
+**Open questions (each defaulted as noted):**
+1. *Serving in military service*: I filed it as social because it is employment status. Say if you want it as a problem.
+2. *Unhealthy alcohol drinking behavior*: problem. It is social history, but clinically relevant.
+3. *Risk activity involvement*: problem. The term is vague.
+4. *Sterilization requested*: problem. It is closer to an administrative request, but it matters for a gynaecology visit.
+
+**Accept: verified.** I grouped Eliseo's real active conditions with the new code:
+- Problems: Abnormal findings diagnostic imaging heart+coronary, Ischemic heart disease, BMI 30+ obesity, Anemia,
+  Prediabetes.
+- Social & other findings: Full-time employment, Medication review due, Stress, Social isolation, Transport problem,
+  Educated to high school level, Lack of access to transportation.
+
+### Task B — Save disabled after a version conflict
+
+`PatientForm` disables **Save** while `isVersionConflict(mutation.error)` is true, and `onSubmit` returns early, so
+Enter can't submit either. **Reload** already remounts the form with the freshly fetched patient (from Stage 1). That
+resets the mutation, so Save is enabled again with the new data. **Accept:** needs a browser. It is step 6 of the
+visual pass below.
+
+### Task C — Identity
+
+- Root `head()`: title `Phoenix · Swasthya Clinic`, the new description, matching `og:*`. I removed
+  `twitter:site @Lovable`.
+- `/` sets `Patients · Phoenix`. `/patient/$id` sets `Patient · Phoenix` in `head()` for SSR and while loading, and an
+  effect sets `document.title` to `<name> · Phoenix` once the patient loads.
+  **Deviation (approach):** the patient is fetched client-side with no route loader. `head()` can't see it, and adding
+  a loader would block navigation, which would hurt perceived speed. React only rewrites `<title>` when the route's
+  title string changes, so the effect's title stays until you navigate away.
+- `public/favicon.svg` is the spec's kolam mark, verbatim. It is linked with `type="image/svg+xml"` before the `.ico`,
+  and it serves as `200 image/svg+xml`.
+- `/` heading **Patients** with the new subline. I removed the eyebrow.
+
+### Task D — Tokens and type
+
+- `:root` uses the spec's hex values. The spec allows hex, so I updated the "MUST be oklch" comment in `styles.css`.
+  `--sidebar-*` mirror the matching tokens. `--radius: 0.875rem`. New `--shadow-card`.
+- I removed `--gradient-ledger` together with the `bg-ledger` utility. The shell replaced its only uses.
+- Fonts: DM Serif Display, Mukta Malar 400–700 and IBM Plex Mono 400/500, set in `--font-sans` / `--font-display`.
+  I removed `font-semibold` from every `font-display` heading.
+- Sizes: all three tables are `text-base` (16 px), set by a className on `<Table>`; `ui/table.tsx` is untouched.
+  Every `text-xs` in app components is now `text-sm` (14 px). The `eyebrow` utility went from 0.72 rem to 0.875 rem,
+  with tracking reduced to 0.08em so it doesn't get too wide.
+
+**Contrast** (throwaway Node script, WCAG relative luminance, not committed):
+
+| Text | on | Ratio |
+|---|---|---|
+| foreground `#2A1A17` | background `#FBF5EA` | 15.38:1 |
+| foreground `#2A1A17` | card `#FFFDF8` | 16.41:1 |
+| foreground `#2A1A17` | muted `#F3EADB` | 13.99:1 |
+| muted-foreground `#6B5650` | background `#FBF5EA` | 6.30:1 |
+| muted-foreground `#6B5650` | card `#FFFDF8` | 6.72:1 |
+| muted-foreground `#6B5650` | muted `#F3EADB` | 5.73:1 |
+| muted-foreground `#6B5650` | accent `#E8D2BE` (hover/selected row) | 4.69:1 |
+| primary-foreground `#FFFFFF` | primary `#7A1F2B` | 10.20:1 |
+| secondary-foreground `#5C3D00` | secondary `#F6E3B4` | 7.80:1 |
+| accent-foreground `#4A2A1E` | accent `#E8D2BE` | 8.77:1 |
+| signal-foreground `#3D2800` | signal `#E9B44C` | 7.39:1 |
+| kohl `#2A1A17` (selected role) | signal `#E9B44C` | 8.82:1 |
+| shell cream `#F3E3CF` | primary `#7A1F2B` | 8.11:1 |
+| primary `#7A1F2B` (Patients pill) | cream `#FBF5EA` | 9.40:1 |
+| primary `#7A1F2B` | card `#FFFDF8` | 10.04:1 |
+| destructive `#B42318` | card / background | 6.47:1 / 6.06:1 |
+
+All pairs are ≥ 4.5:1. Chart lightness: chart-1 (systolic) has luminance 0.053 and chart-2 (diastolic) 0.306, a 3.46:1
+contrast between them.
+
+### Task E — Clinic app shell
+
+`src/components/app-shell.tsx` wraps `/`, `/patient/$id` (including its not-found state), and the root not-found and
+error screens.
+- **Top bar:** maroon `max-w-6xl` bar with the kolam mark (34 px, no background rect, `aria-hidden`) and the
+  **Phoenix** wordmark linking to `/`. Beside it, *Swasthya Clinic · Pondicherry* in `#F3E3CF`.
+- **Nav:** a `<nav aria-label="Main">` list. Queue and Appointments are `<span aria-disabled="true">` with a "Soon"
+  tag, so they are not links and can't be focused. **Patients** is a cream pill with maroon text and
+  `aria-current="page"` on `/` and `/patient/*`.
+- **Role switcher:** `role="group"` with two `<button aria-pressed>`. Selected = turmeric fill with kohl text. The choice
+  is stored in `localStorage["phoenix.role"]`, with every access in try/catch. It defaults to Doctor and reads the
+  stored value in an effect, so SSR and the first client render match.
+- **Sizes and wrapping:** every control is `min-h-11` (44 px). The row is `flex-wrap`; nav and switcher sit on the
+  right from `lg` up and drop below the brand on smaller screens.
+- **Kolam strip:** 22 px inline SVG `<pattern>` with a 28 px repeat. Each repeat is a 16 px square, rx 5, rotated
+  45°, with a 1.3 px stroke at 55% `--primary`, and an r 1.8 dot. It is `aria-hidden`.
+- Note: TanStack `Link` forces `aria-current="page"` whenever it counts as active. I set the Patients link to exact
+  matching, so `Link` marks `/` itself, and the component adds `aria-current` on `/patient/*`. Checked in SSR HTML:
+  `/` and `/patient/<id>` have `aria-current` on Patients. `/nope` (404) renders the shell with no `aria-current`.
+  The wordmark also gets `aria-current` on `/`, which is accurate because it links to the current page.
+
+**Accept:** I checked the SSR markup with curl. Hydration warnings, reload persistence and 375 px overflow need a
+browser; they are steps 1–4 below.
+
+### Task F — Touch-ups
+
+- **Patient list:** Edit is `h-11`. The chevron is now a 44 × 44 link to the patient. It is `tabIndex=-1` and
+  `aria-hidden` because the name link already serves keyboard and screen-reader users. The loading skeleton matches
+  the new action width. The FHIR id stays mono and muted.
+- **Patient page:** the name was already in the display font; it now has no fake bold. Vital cards pick up the
+  tokens.
+- **Out-of-range vitals:** the page flags none today, so there was nothing to restyle.
+- **Medication chips:**
+  - **Deviation:** I changed the colours to meet the spec's "distinct lightness" requirement. Before, on-hold (`signal/15`
+    ≈ `#FCF2DE`) and completed (`#F3EADB`) were almost the same lightness.
+  - Now active = maroon fill / white text (luminance 0.053), on-hold = turmeric fill / `signal-foreground` (0.505),
+    completed and the rest = muted (0.830). Text contrast is 10.2 and 7.39:1.
+
+### Not verified on CT110
+
+CT110 has no browser, so these are left for the visual pass:
+- no hydration warnings
+- role choice surviving a reload
+- no sideways scroll at 375 px
+- Save disabled after a conflict
+
+At 375 px I expect the bar to take three rows: brand + clinic name, then nav, then the role switcher. Nav and switcher
+together are wider than 343 px. Tell me if you want it tighter.
+
+### Visual pass for Bala (`http://192.168.0.110:8080`, DevTools open on Console)
+
+1. Load `/`. The maroon bar shows the kolam mark, **Phoenix** and *Swasthya Clinic · Pondicherry*, with the kolam strip
+   below. The tab title is *Patients · Phoenix* and the favicon is the kolam. The console has no hydration warnings.
+2. Click **Front desk** and reload. Front desk is still selected (turmeric) and there are no hydration warnings. Switch
+   back to Doctor.
+3. Tab through the bar. Focus moves Phoenix → Patients → role buttons. Queue and Appointments are skipped, and clicking
+   them does nothing.
+4. In the device toolbar at 375 px: no sideways scroll on `/` or on a patient page. The bar wraps cleanly and every
+   button is easy to tap.
+5. Open **Eliseo**. The tab title becomes *Eliseo … · Phoenix*. Problems lists Prediabetes and BMI 30+ obesity with his
+   disorders. **Social & other findings** (collapsed) holds employment, stress, isolation, transport and education.
+6. Conflict check: on `/`, create **New patient** `ZZTest-Conflict`. Open its **Edit** in tab A and in tab B. Save a
+   change in tab B, then press Save in tab A. You should see the "changed elsewhere" message, and Save stays disabled
+   (Enter does nothing). Click **Reload**: the form shows tab B's data and Save works again. Tell me when you're done
+   and I'll delete `ZZTest-Conflict`.
+7. Look at the medication status chips on a patient with history (Show history). Active (maroon), on-hold (turmeric)
+   and completed (light) are easy to tell apart.
+8. Visit `/nope`. The 404 page sits inside the shell, and Patients is not highlighted.
+9. General look: cream ground, DM Serif headings (not bold), Mukta Malar body text, 16 px tables.
+
+### Proposed scar-tissue entry
+
+```
+## 2026-11-19 [phoenix] TanStack Router `Link` forces aria-current="page" when it counts itself active
+**Context**: Spec 01c nav needed aria-current on the Patients link for `/` and `/patient/*` only.
+**Pain**: `Link` writes `aria-current="page"` (and `data-status`) over your own props whenever its activeOptions
+match, and fuzzy matching on `to="/"` doesn't follow your route semantics (404 paths, sibling routes). Passing
+`aria-current` yourself is ignored while the link is active.
+**Resolution**: Use `activeOptions={{ exact: true, includeSearch: false }}` so the link only self-activates on the
+exact path, compute the wider "section active" state from `useLocation` yourself, and pass `aria-current` only when
+`Link` is inactive. Check the SSR HTML with curl on each route, including a 404 path.
+**Applies to**: phoenix, global (TanStack Router)
+```
