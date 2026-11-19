@@ -55,14 +55,30 @@ status diagram in `fhir-api.md`.
    A phone or email hit ranks first and is labelled "Same mobile" / "Same email".
    Choosing a match closes the new-patient form and continues the booking with that patient. Creating anyway is
    allowed ("None of these — create new").
-3. Ranking/filtering in `src/lib/patient-match.ts` with tests (Karthikeyan / Karthikeyen / R. Karthik share
+3. **Shared numbers are normal** (families share one mobile or email, especially for elders). A phone/email hit
+   is a **hint, not an identity**: label it "Same mobile — may be a family member's" / "Same email — may be shared",
+   never auto-select or merge. Several patients may hold the same mobile; that is valid. Household linking
+   (`RelatedPerson`, a master patient index) is **out of scope** — list it as a known limitation in
+   `requirements.md` and the backlog in `roadmap.md`.
+4. Ranking/filtering in `src/lib/patient-match.ts` with tests (Karthikeyan / Karthikeyen / R. Karthik share
    "Kart"; DOB ± 1 year; phone hit outranks name hit).
-4. Demo cast: no mobile numbers (India has no fictional range; never invent real-looking numbers). Add emails
+5. Demo cast: no mobile numbers (India has no fictional range; never invent real-looking numbers). Add emails
    only on the `@example.com` domain (reserved) to two cast members in `demo-patients.json` (e.g.
    `aishwarya.nair@example.com`, `nikhil.kumar@example.com`) and re-run `seed-demo-patients.mjs`.
 
+6. **Date of birth may be unknown** (common among elderly patients). The patient form gets a toggle **Exact date /
+   Age only**. *Age only* takes whole years (0–120) and stores a **partial `birthDate` of the year only**
+   (FHIR allows `YYYY`), plus the extension `https://phoenix-clinic.lovable.app/StructureDefinition/birthdate-estimated`
+   (`valueBoolean: true`) on `Patient.birthDate`'s element (`_birthDate.extension`). Display: **"~75 y"** and "Born
+   about 1951"; age-from-birthDate everywhere must cope with `YYYY` and `YYYY-MM` (Synthea and Lovable code assumed
+   full dates — find and fix every place). The duplicate check uses birth year ± 2 when either side is estimated.
+   Tests: partial dates in age, display, sorting, matching and the form round-trip. Editing an exact-DOB patient never
+   turns it into an estimate unless the user switches the toggle.
+
 **Accept when** typing "Karth" with sex Male shows R. Karthikeyan; entering `aishwarya.nair@example.com` shows
-Aishwarya Nair as "Same email"; picking a match books the existing patient.
+Aishwarya Nair as "Same email"; picking a match books the existing patient; a
+new patient registered with "Age only: 75" is stored as `birthDate: "1951"` (in 2026) with the estimate flag and
+shows "~75 y" everywhere.
 
 ## Task B — Follow-up set by the doctor
 
