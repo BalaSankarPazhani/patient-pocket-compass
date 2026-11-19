@@ -94,6 +94,19 @@ export function buildPatientResource(values: PatientFormValues, existing?: FhirP
   };
 }
 
+const SUBSETTED_SYSTEM = "http://terminology.hl7.org/CodeSystem/v3-ObservationValue";
+
+/**
+ * True when the server sent only some of the patient's fields (e.g. a search with _elements),
+ * marked by the SUBSETTED meta tag. Saving such a copy would erase the fields left out.
+ */
+export function isSubsetted(patient: FhirPatient): boolean {
+  const meta = patient["meta"] as { tag?: { system?: string; code?: string }[] } | undefined;
+  return Boolean(
+    meta?.tag?.some((t) => t.code === "SUBSETTED" && (!t.system || t.system === SUBSETTED_SYSTEM)),
+  );
+}
+
 /** meta.versionId of a Patient read from the server, used as the If-Match version on save. */
 export function patientVersionId(patient: FhirPatient): string | undefined {
   const meta = patient["meta"] as { versionId?: unknown } | undefined;

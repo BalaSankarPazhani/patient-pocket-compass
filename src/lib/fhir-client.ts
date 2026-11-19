@@ -1,4 +1,4 @@
-import type { FhirPatient } from "./patient";
+import { isSubsetted, patientVersionId, type FhirPatient } from "./patient";
 
 /** Browser-side calls to the backend FHIR proxy. */
 const PROXY = "/api/fhir";
@@ -85,8 +85,11 @@ export interface PatientPage {
   total: number | null;
 }
 
+/** Fields the patient list shows. id and meta always come back. Never save these results. */
+const LIST_ELEMENTS = "name,gender,birthDate";
+
 export function buildPatientSearchUrl(name: string): string {
-  const params = new URLSearchParams({ _count: String(PAGE_SIZE) });
+  const params = new URLSearchParams({ _count: String(PAGE_SIZE), _elements: LIST_ELEMENTS });
   const term = name.trim();
   if (term) params.set("name", term);
   return `${PROXY}/Patient?${params.toString()}`;
@@ -133,15 +136,20 @@ export function isVersionConflict(error: unknown): boolean {
 }
 
 /**
- * Saves a patient. `versionId` is the meta.versionId of the copy that was edited; it is sent
- * as If-Match so the server refuses the save if someone changed the patient in the meantime.
+ * Saves a patient. `edited` is the server copy the form started from: its meta.versionId is
+ * sent as If-Match so the server refuses the save if someone changed the patient meanwhile.
+ * Refuses to save from a subsetted copy (e.g. a list result), which would erase fields.
  */
-export function updatePatient(
+export async function updatePatient(
   id: string,
   resource: FhirPatient,
-  versionId: string | undefined,
+  edited: FhirPatient,
 ): Promise<FhirPatient | null> {
+  if (isSubsetted(edited) || isSubsetted(resource)) {
+    throw new Error("Refusing to save a partial (SUBSETTED) patient; load the full patient first.");
+  }
   const headers: Record<string, string> = { ...writeHeaders };
+  const versionId = patientVersionId(edited);
   if (versionId) headers["If-Match"] = `W/"${versionId}"`;
   return fhirFetch<FhirPatient | null>(
     `${PROXY}/Patient/${encodeURIComponent(id)}`,

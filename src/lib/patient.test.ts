@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   buildPatientResource,
   createPatientFormSchema,
+  isSubsetted,
   patientVersionId,
   type FhirPatient,
 } from "./patient";
@@ -70,5 +71,17 @@ describe("patientVersionId", () => {
   it("reads meta.versionId, or undefined when the server sent none", () => {
     expect(patientVersionId({ resourceType: "Patient", meta: { versionId: "3" } })).toBe("3");
     expect(patientVersionId({ resourceType: "Patient" })).toBeUndefined();
+  });
+});
+
+describe("isSubsetted", () => {
+  it("spots the SUBSETTED tag that _elements searches add", () => {
+    const tag = {
+      system: "http://terminology.hl7.org/CodeSystem/v3-ObservationValue",
+      code: "SUBSETTED",
+    };
+    expect(isSubsetted({ resourceType: "Patient", meta: { tag: [tag] } })).toBe(true);
+    expect(isSubsetted({ resourceType: "Patient", meta: { versionId: "1" } })).toBe(false);
+    expect(isSubsetted({ resourceType: "Patient" })).toBe(false);
   });
 });

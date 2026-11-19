@@ -25,7 +25,6 @@ import {
   createPatientFormSchema,
   patientDisplayName,
   patientToFormValues,
-  patientVersionId,
   todayIso,
   type FhirPatient,
   type PatientFormValues,
@@ -165,7 +164,7 @@ function PatientForm({
   const mutation = useMutation({
     mutationFn: async (values: PatientFormValues) => {
       const resource = buildPatientResource(values, patient ?? undefined);
-      if (patient?.id) return updatePatient(patient.id, resource, patientVersionId(patient));
+      if (patient?.id) return updatePatient(patient.id, resource, patient);
       return createPatient(resource);
     },
     onSuccess: async (_saved, values) => {
