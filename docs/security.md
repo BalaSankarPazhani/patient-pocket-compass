@@ -1,0 +1,52 @@
+# Security
+
+Phoenix is a challenge prototype running on **synthetic data only**. This document records what is protected, how,
+and what is knowingly not — so nobody mistakes the prototype for a production clinical system.
+
+## 1. Assets
+
+| Asset | Where it lives | Sensitivity |
+|---|---|---|
+| `FHIR_AUTH_TOKEN` | Lovable Secrets; CT110 `.env.local` | High — full read/write on the tenant |
+| Tenant segment of `FHIR_BASE_URL` | Same places | Medium — identifies the tenant; treated as a secret |
+| FHIR data | Challenge server tenant | Synthetic (Synthea + invented demo patients); no real patient data, ever |
+| Source code | GitHub (private), Forgejo (LAN) | Low |
+| Homelab credentials (GitHub PAT, Forgejo keys) | VM100 only — **not** on CT110 | High |
+
+## 2. Controls in place
+
+- **Token never reaches the browser.** The browser calls `/api/fhir/*`; the server-side proxy adds the
+  `Authorization` header from environment variables.
+- **Secrets out of git.** `.env.local` only (`.gitignore` covers `*.local` but not `.env` — never create `.env`);
+  never printed by scripts; never in screenshots, videos or chat.
+- **Data integrity.** Optimistic locking (`If-Match`); refusal to save SUBSETTED resources; server-side filtering;
+  idempotent seed scripts; demo data tagged so it can be removed precisely.
+- **Supply chain** (after the May 2026 `@tanstack/*` worm and the Nov 2026 `agent-framework` PyPI hijack):
+  - No `npm`/`npx`/`bun add`/`bun update` or other package downloads without the Operator's written approval in the
+    session; installs are lockfile-only (`bun install --frozen-lockfile --ignore-scripts`).
+  - Development runs on a **throwaway LXC (CT110)** with per-repository **deploy keys** — no personal tokens.
+    Snapshot `clean-base` allows rollback.
+  - System tools come from Debian's signed apt repositories (e.g. `chromium` for headless verification).
+- **Git hygiene.** No force-push, rebase or amend of pushed `main` (it would rewrite Lovable's history); all changes
+  arrive through reviewed branches.
+- **XSS.** React escapes rendered values; no `dangerouslySetInnerHTML` on FHIR content.
+
+## 3. Known gaps (accepted for the challenge)
+
+| Gap | Risk | Why accepted / mitigation | Production fix |
+|---|---|---|---|
+| **No authentication.** The role switcher is a UI convenience | Anyone with the URL can act as either role | Synthetic data; demo app | SMART on FHIR / OIDC login; roles from PractitionerRole |
+| **Open proxy.** `/api/fhir/*` forwards any FHIR request, including writes and deletes, for anyone who can reach the app | Tenant data can be altered or wiped by a stranger | Synthetic data; seed scripts can rebuild the clinic and demo cast | Authenticated sessions; an allow-list of resource types and interactions; rate limiting |
+| Shared tenant between dev and prod | Test data visible to judges | `ZZTest` naming, demo tags, cleanup before demo | Separate tenants per environment |
+| No audit trail of who did what | Cannot attribute changes | Single-user demo | `AuditEvent` / `Provenance` on writes |
+| No consent model | — | Synthetic data | `Consent` resources, purpose-of-use |
+| Patient photos are public files | Anyone can fetch them | AI-generated faces of non-existent people | Store as `Binary`/`DocumentReference` behind auth |
+
+## 4. If something goes wrong
+
+- **Token exposed:** rotate it in the Medblocks challenge dashboard, update Lovable Secrets and CT110 `.env.local`,
+  publish.
+- **Tenant vandalised:** run `seed-clinic.mjs`, `seed-photos.mjs --apply`, and the demo seeds again; the Synthea
+  patients may need re-importing from the challenge dashboard.
+- **CT110 suspected compromised:** revoke its deploy keys on GitHub and Forgejo, `pct rollback 110 clean-base`
+  (or destroy and rebuild), re-issue keys.
