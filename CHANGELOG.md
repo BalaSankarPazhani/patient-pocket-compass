@@ -5,6 +5,8 @@ Versions are per stage (0.x while in the challenge). Dates are IST.
 
 ## [Unreleased]
 
+## [0.7.0] — 2026-11-19 — The doctor’s view
+
 ### Added
 - **The doctor's view** (spec 04): opening a patient with a visit today shows a **visit header** — photo, name,
   age · sex, token, reason for visit, arrival and wait, status, and **Call in** for the doctor. Every patient page
