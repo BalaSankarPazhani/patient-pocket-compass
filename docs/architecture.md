@@ -32,7 +32,7 @@ flowchart LR
 | Shell | `src/components/app-shell.tsx` | Top bar, navigation, role switcher, kolam strip |
 | Components | `src/components/patients`, `patient-details`, … | Render rows prepared by the lib layer |
 | FHIR client | `src/lib/fhir-client.ts` | Every URL the browser builds; fetch wrapper; error mapping (`FhirRequestError`, version conflicts) |
-| Domain logic | `src/lib/patient.ts`, `clinical.ts`, `visits.ts`, `clinic-time.ts` | Pure functions with tests: validation, resource building, vitals by LOINC, problem/finding grouping, visit transitions, clinic-local time |
+| Domain logic | `src/lib/patient.ts`, `clinical.ts`, `visits.ts`, `vitals-entry.ts`, `clinic-time.ts` | Pure functions with tests: validation, resource building, vitals by LOINC, clinical ranges and flags, problem/finding grouping, visit transitions, vitals entry (limits, °F→°C, BMI, the transaction Bundle), clinic-local time |
 | Query layer | `src/lib/patient-queries.ts`, `visit-queries.ts` | React Query option factories (shared keys), mutations, optimistic updates, prefetch |
 | Proxy | `src/lib/fhir-proxy.ts` | Forwards to `FHIR_BASE_URL`, adds `Authorization`, forwards selected headers (`If-Match`, `ETag`, …), rewrites absolute server URLs in responses to `/api/fhir` |
 | Operator scripts | `scripts/*.mjs` | Seeding and demo data; Node built-ins only |
@@ -45,14 +45,18 @@ render. All query keys sit under `["patients", …]` or the visit/day keys so sa
 - **Client-side fetching** with React Query (the proxy is a relative URL, so pages fetch after hydration).
 - **Defaults**: data is fresh for 60 s; no refetch on window focus; no silent retries. Clinic resources are cached
   for the session.
-- **Queue**: one search — today's Appointments with `_include=Appointment:patient` and
-  `_revinclude=Encounter:appointment`, trimmed with type-qualified `_elements` — refetched every 15 s while visible.
+- **Queue**: one search — today's Appointments with `_include=Appointment:patient`,
+  `_revinclude=Encounter:appointment` and `_revinclude:iterate=Observation:encounter` (the visit's vitals), trimmed
+  with type-qualified `_elements` — refetched every 15 s while visible.
+- **Recording vitals**: one `POST /api/fhir` transaction (Observations + Encounter update); the row moves
+  optimistically, the day is refetched once, and the patient's vitals query is invalidated (refetched only when the
+  details page is shown).
 - **Patient details**: four parallel requests (Patient, vital-sign Observations, active Conditions, active
   MedicationRequests with `_include`); history views only on demand.
 - **Perceived speed**: details prefetched on row hover (150 ms dwell) or keyboard focus; optimistic status changes
   with rollback; skeletons only when nothing is cached.
-- **Writes**: PUT with `If-Match: W/"<versionId>"`; HAPI returns 409 on a stale version (the spec suggests 412 —
-  both are handled).
+- **Writes**: PUT with `If-Match: W/"<versionId>"` (or `request.ifMatch` inside a transaction); HAPI returns 409 on a
+  stale version (the spec suggests 412 — both are handled).
 
 ## 4. Time
 
