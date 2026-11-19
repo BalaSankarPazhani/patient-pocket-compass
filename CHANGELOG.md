@@ -5,6 +5,8 @@ Versions are per stage (0.x while in the challenge). Dates are IST.
 
 ## [Unreleased]
 
+## [0.6.0] — 2026-11-19 — Vitals at the front desk
+
 ### Added
 - **Vitals at the front desk** (spec 03): in the queue, a patient "With front desk" gets **Record vitals** (and a
   quieter, confirmed **Send without vitals** for urgent cases). The form takes BP, heart rate, temperature (°F/°C
