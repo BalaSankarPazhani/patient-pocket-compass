@@ -5,13 +5,7 @@
  */
 import { addDays, clinicDate, toClinicIso } from "./clinic-time";
 import { OUTPATIENT_NOTE_LOINC } from "./fhir-client";
-import {
-  transitionAppointment,
-  transitionEncounter,
-  type FhirAppointment,
-  type FhirEncounter,
-  type Reference,
-} from "./visits";
+import { transitionEncounter, type FhirEncounter, type Reference } from "./visits";
 
 const SNOMED = "http://snomed.info/sct";
 const APPOINTMENT_TYPE_SYSTEM = "http://terminology.hl7.org/CodeSystem/v2-0276";
@@ -333,9 +327,8 @@ export interface FinishVisitBundle {
 export interface FinishVisitInput {
   values: FinishVisitValues;
   patient: Reference;
-  /** Today's Encounter and Appointment as read from the server (their versions become ifMatch). */
+  /** Today's Encounter as read from the server (its version becomes ifMatch). */
   encounter: FhirEncounter & { id: string };
-  appointment: FhirAppointment & { id: string };
   doctor: Reference;
   now: Date;
   /** urn:uuid generator; injectable for tests. */
@@ -388,11 +381,12 @@ export function buildFollowUpAppointment(input: {
  * One atomic FHIR transaction for "Finish visit": the outpatient note (DocumentReference, LOINC
  * 34108-1) when anything was written, a Condition per diagnosis made today, a MedicationRequest
  * per medicine, the follow-up request (a proposed Appointment) when one was set, and the
- * Encounter (finished) and Appointment (fulfilled) with their versions as ifMatch. If anything
- * fails, or either changed meanwhile, the server saves nothing.
+ * Encounter (finished) with its version as ifMatch. The visit's Appointment stays `arrived`: it
+ * becomes `fulfilled` at checkout (spec 05 C). If anything fails, or the Encounter changed
+ * meanwhile, the server saves nothing.
  */
 export function buildFinishVisitTransaction(input: FinishVisitInput): FinishVisitBundle {
-  const { values, patient, encounter, appointment, doctor, now } = input;
+  const { values, patient, encounter, doctor, now } = input;
   const uuid = input.uuid ?? (() => crypto.randomUUID());
   const at = toClinicIso(now);
   const encounterRef = { reference: `Encounter/${encounter.id}` };
@@ -506,12 +500,5 @@ export function buildFinishVisitTransaction(input: FinishVisitInput): FinishVisi
     resource: transitionEncounter(encounter, "finished", now),
     request: { method: "PUT", url: `Encounter/${encounter.id}`, ...ifMatch(encounter) },
   });
-  if (appointment.status !== "fulfilled") {
-    entries.push({
-      fullUrl: `Appointment/${appointment.id}`,
-      resource: transitionAppointment(appointment, "fulfilled"),
-      request: { method: "PUT", url: `Appointment/${appointment.id}`, ...ifMatch(appointment) },
-    });
-  }
   return { resourceType: "Bundle", type: "transaction", entry: entries };
 }

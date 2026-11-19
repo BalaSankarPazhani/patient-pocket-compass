@@ -47,11 +47,16 @@ export interface FhirAppointment {
   status: AppointmentStatus;
   appointmentType?: { coding?: { system?: string; code?: string; display?: string }[] };
   reasonCode?: { text?: string }[];
+  description?: string;
   start?: string;
   end?: string;
   minutesDuration?: number;
   created?: string;
   participant?: { actor?: Reference; status?: string; required?: string }[];
+  /** A follow-up's window, as clinic dates (spec 05 B). */
+  requestedPeriod?: Period[];
+  /** A follow-up points at the Encounter that asked for it. */
+  supportingInformation?: Reference[];
   [key: string]: unknown;
 }
 
@@ -202,7 +207,12 @@ export function buildCheckInEncounter(
   };
 }
 
+/**
+ * Appointment statuses. A visit stays `arrived` after the doctor finishes it and becomes
+ * `fulfilled` at checkout (spec 05 C). A follow-up starts `proposed` and is `booked` by the desk.
+ */
 const APPOINTMENT_TRANSITIONS: Partial<Record<AppointmentStatus, AppointmentStatus[]>> = {
+  proposed: ["booked", "cancelled"],
   booked: ["arrived", "cancelled", "noshow"],
   arrived: ["fulfilled", "cancelled"],
 };
@@ -269,13 +279,14 @@ export function transitionEncounter(
 // Reading a day's visits
 
 export type Stage =
-  "with-doctor" | "ready" | "front-desk" | "booked" | "done" | "no-show" | "cancelled";
+  "with-doctor" | "ready" | "front-desk" | "checkout" | "booked" | "done" | "no-show" | "cancelled";
 
 export const STAGE_LABELS: Record<Stage, string> = {
   booked: "Booked",
-  "front-desk": "With front desk",
+  "front-desk": "Waiting for vitals",
   ready: "Ready for doctor",
   "with-doctor": "With doctor",
+  checkout: "Checkout",
   done: "Done",
   "no-show": "No-show",
   cancelled: "Cancelled",
@@ -287,6 +298,8 @@ export interface DayBundle {
   patients: FhirPatient[];
   /** Observations recorded on the day's Encounters (the vitals taken at the desk). */
   observations?: FhirObservation[];
+  /** Follow-up Appointments requested on the day's Encounters (proposed or booked). */
+  followUps?: FhirAppointment[];
 }
 
 export interface Visit {
@@ -306,6 +319,8 @@ export interface Visit {
   reason: string;
   /** Observations recorded on this visit's Encounter. */
   observations: FhirObservation[];
+  /** The follow-up the doctor asked for on this visit (proposed, or booked at checkout). */
+  followUp: FhirAppointment | null;
 }
 
 function refId(ref: Reference | undefined, type: string): string | null {
@@ -331,7 +346,8 @@ function stageOf(appointment: FhirAppointment, encounter: FhirEncounter | null):
       case "arrived":
         return "front-desk";
       case "finished":
-        return "done";
+        // The doctor is done; the visit is done once the front desk has checked the patient out.
+        return appointment.status === "fulfilled" ? "done" : "checkout";
       case "cancelled":
         return "cancelled";
       default:
@@ -355,9 +371,32 @@ function stageOf(appointment: FhirAppointment, encounter: FhirEncounter | null):
   }
 }
 
+/** The Encounter id a follow-up Appointment was requested on, or null. */
+export function followUpEncounterId(appointment: FhirAppointment): string | null {
+  for (const ref of appointment.supportingInformation ?? []) {
+    const id = refId(ref, "Encounter");
+    if (id) return id;
+  }
+  return null;
+}
+
+/** True for a follow-up Appointment (requested by the doctor at Finish visit). */
+export function isFollowUp(appointment: FhirAppointment): boolean {
+  return Boolean(
+    appointment.appointmentType?.coding?.some((c) => c.code === "FOLLOWUP") &&
+    followUpEncounterId(appointment),
+  );
+}
+
 /** Joins a day's Appointments with their Encounter and Patient. */
 export function toVisits(bundle: DayBundle): Visit[] {
   const patients = new Map(bundle.patients.map((p) => [p.id, p]));
+  const followUps = new Map<string, FhirAppointment>();
+  for (const a of [...(bundle.followUps ?? []), ...bundle.appointments]) {
+    if (a.status === "cancelled" || a.status === "entered-in-error" || !isFollowUp(a)) continue;
+    const id = followUpEncounterId(a)!;
+    if (!followUps.has(id)) followUps.set(id, a);
+  }
   const observations = new Map<string, FhirObservation[]>();
   for (const o of bundle.observations ?? []) {
     const id = refId(o["encounter"] as Reference | undefined, "Encounter");
@@ -396,6 +435,7 @@ export function toVisits(bundle: DayBundle): Visit[] {
         type: walkIn ? "walk-in" : "routine",
         reason: a.reasonCode?.[0]?.text ?? "",
         observations: (encounter?.id && observations.get(encounter.id)) || [],
+        followUp: (encounter?.id && followUps.get(encounter.id)) || null,
       };
     });
 }
@@ -404,6 +444,7 @@ const STAGE_ORDER: Stage[] = [
   "with-doctor",
   "ready",
   "front-desk",
+  "checkout",
   "booked",
   "done",
   "no-show",
@@ -413,14 +454,14 @@ const STAGE_ORDER: Stage[] = [
 const time = (d: Date | null) => d?.getTime() ?? Number.POSITIVE_INFINITY;
 
 /**
- * Queue order: with doctor → ready for doctor → with front desk (by arrival) → booked (by
- * time) → done → no-show / cancelled. Ties fall back to the token.
+ * Queue order: with doctor → ready for doctor → waiting for vitals (by arrival) → checkout (by
+ * finish) → booked (by time) → done → no-show / cancelled. Ties fall back to the token.
  */
 export function sortQueue(visits: Visit[]): Visit[] {
   const key = (v: Visit): number => {
     if (v.stage === "booked") return time(v.start);
     if (v.stage === "with-doctor") return time(v.calledInAt);
-    if (v.stage === "done") return time(v.finishedAt);
+    if (v.stage === "done" || v.stage === "checkout") return time(v.finishedAt);
     return time(v.arrivedAt ?? v.start);
   };
   return [...visits].sort(
@@ -439,7 +480,11 @@ export function sortByStart(visits: Visit[]): Visit[] {
 }
 
 export interface QueueStats {
+  /** Checked out (Appointment fulfilled). */
   done: number;
+  /** Finished by the doctor, not yet checked out. */
+  checkout: number;
+  /** Waiting for vitals. */
   frontDesk: number;
   withDoctor: number;
   waiting: number;
@@ -461,6 +506,7 @@ export function queueStats(visits: Visit[], now: Date): QueueStats {
     .map((v) => minutesBetween(v.arrivedAt!, now));
   return {
     done: count("done"),
+    checkout: count("checkout"),
     frontDesk: count("front-desk"),
     withDoctor: count("with-doctor"),
     waiting: count("front-desk") + count("ready"),
@@ -501,12 +547,12 @@ export function canCheckIn(visit: Visit, now: Date): boolean {
   return visit.stage === "booked" || visit.appointment.status === "arrived";
 }
 
-const OPEN_FIRST: Stage[] = ["with-doctor", "ready", "front-desk", "done"];
+const OPEN_FIRST: Stage[] = ["with-doctor", "ready", "front-desk", "checkout", "done"];
 
 /**
  * The patient's checked-in visit today, for the patient page's visit header: `preferId` (the
  * appointment the page was opened for) when it is one of them, else the most current one (with
- * the doctor, ready, at the front desk, then done). Visits without an Encounter (booked, no-show)
+ * the doctor, ready, waiting for vitals, at checkout, then done). Visits without an Encounter (booked, no-show)
  * and cancelled ones don't count.
  */
 export function patientVisitToday(

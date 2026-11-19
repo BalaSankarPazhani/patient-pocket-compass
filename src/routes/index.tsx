@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { createFileRoute } from "@tanstack/react-router";
+import { Link, createFileRoute } from "@tanstack/react-router";
 import { ChevronDown, DoorOpen, Loader2, Plus, Sun } from "lucide-react";
 
 import { AppShell } from "@/components/app-shell";
@@ -57,6 +57,8 @@ function QueuePage() {
   const next = role === "doctor" ? nextToCall(visits) : null;
 
   const open = visits.filter((v) => v.stage !== "no-show" && v.stage !== "cancelled");
+  // Follow-ups the doctor asked for today that the desk hasn't booked yet.
+  const followUpsToBook = visits.filter((v) => v.followUp?.status === "proposed").length;
   const closed = visits.filter((v) => v.stage === "no-show" || v.stage === "cancelled");
 
   return (
@@ -101,7 +103,17 @@ function QueuePage() {
           )}
         </header>
 
-        <QueueTiles stats={stats} />
+        <QueueTiles
+          stats={stats}
+          extra={
+            role === "front-desk" && followUpsToBook > 0 ? (
+              <Link to="/appointments" className="underline-offset-4 hover:underline">
+                Follow-ups to book:{" "}
+                <span className="font-medium text-foreground">{followUpsToBook}</span>
+              </Link>
+            ) : null
+          }
+        />
 
         <section className="overflow-hidden rounded-xl border border-border bg-card shadow-card">
           <div className="flex items-center justify-between gap-3 border-b border-border px-4 py-3 sm:px-6">

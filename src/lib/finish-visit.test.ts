@@ -13,7 +13,7 @@ import {
   visitNoteText,
   type FinishVisitDraft,
 } from "./finish-visit";
-import type { FhirAppointment, FhirEncounter } from "./visits";
+import type { FhirEncounter } from "./visits";
 
 const draft = (overrides: Partial<FinishVisitDraft> = {}): FinishVisitDraft => ({
   complaint: "Fever for 3 days",
@@ -120,12 +120,6 @@ describe("the finish-visit transaction", () => {
     subject: { reference: "Patient/p1" },
     period: { start: "2026-11-22T10:00:00+05:30" },
   };
-  const appointment: FhirAppointment & { id: string } = {
-    resourceType: "Appointment",
-    id: "apt1",
-    meta: { versionId: "2" },
-    status: "arrived",
-  };
   const now = new Date("2026-11-22T05:15:00Z"); // 10:45 IST
   let n = 0;
   const uuid = () => `u${++n}`;
@@ -147,13 +141,12 @@ describe("the finish-visit transaction", () => {
     values: values!,
     patient: { reference: "Patient/p1", display: "P. Shruthi" },
     encounter,
-    appointment,
     doctor: { reference: "Practitioner/anu", display: "Dr. Anu Darshini" },
     now,
     uuid,
   });
 
-  it("is one transaction: note, diagnoses, medicines, then Encounter and Appointment", () => {
+  it("is one transaction: note, diagnoses, medicines, then the Encounter", () => {
     expect(bundle.type).toBe("transaction");
     expect(bundle.entry.map((e) => `${e.request.method} ${e.request.url}`)).toEqual([
       "POST DocumentReference",
@@ -162,7 +155,6 @@ describe("the finish-visit transaction", () => {
       "POST MedicationRequest",
       "POST MedicationRequest",
       "PUT Encounter/enc1",
-      "PUT Appointment/apt1",
     ]);
   });
 
@@ -222,7 +214,7 @@ describe("the finish-visit transaction", () => {
     expect(ors!.dispenseRequest).toBeUndefined();
   });
 
-  it("finishes the Encounter and fulfils the Appointment, each with If-Match", () => {
+  it("finishes the Encounter with If-Match; the Appointment waits for checkout", () => {
     const enc = bundle.entry[5]!;
     expect(enc.request.ifMatch).toBe('W/"4"');
     expect(enc.resource).toMatchObject({
@@ -234,18 +226,15 @@ describe("the finish-visit transaction", () => {
       "in-progress",
       "finished",
     ]);
-    const apt = bundle.entry[6]!;
-    expect(apt.request.ifMatch).toBe('W/"2"');
-    expect(apt.resource["status"]).toBe("fulfilled");
+    expect(bundle.entry.some((e) => e.request.url.startsWith("Appointment/"))).toBe(false);
   });
 
-  it("writes no note when nothing was written, and skips an already fulfilled appointment", () => {
+  it("writes no note when nothing was written", () => {
     const empty = checkFinishVisit(draft({ complaint: "" })).values!;
     const b = buildFinishVisitTransaction({
       values: empty,
       patient: { reference: "Patient/p1" },
       encounter,
-      appointment: { ...appointment, status: "fulfilled" },
       doctor: { reference: "Practitioner/anu" },
       now,
       uuid,
@@ -262,19 +251,12 @@ describe("follow-up (spec 05 B)", () => {
     status: "in-progress",
     subject: { reference: "Patient/p1" },
   };
-  const appointment: FhirAppointment & { id: string } = {
-    resourceType: "Appointment",
-    id: "apt9",
-    meta: { versionId: "2" },
-    status: "arrived",
-  };
   const now = new Date("2026-11-22T05:15:00Z"); // 22 Nov, 10:45 IST
   const build = (followUp: FinishVisitDraft["followUp"], followUpFor = "") =>
     buildFinishVisitTransaction({
       values: checkFinishVisit(draft({ followUp, followUpFor })).values!,
       patient: { reference: "Patient/p1", display: "P. Shruthi" },
       encounter,
-      appointment,
       doctor: { reference: "Practitioner/anu", display: "Dr. Anu Darshini" },
       now,
     });

@@ -9,6 +9,7 @@ import {
   MoreHorizontal,
   UserX,
   CheckCheck,
+  Receipt,
 } from "lucide-react";
 
 import {
@@ -28,6 +29,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { CheckoutPanel } from "@/components/visits/checkout-panel";
 import { RecordVitalsDialog } from "@/components/visits/record-vitals-dialog";
 import { useOpenVisit } from "@/hooks/use-open-visit";
 import type { Role } from "@/hooks/use-role";
@@ -40,8 +42,9 @@ type Actions = ReturnType<typeof useVisitActions>;
 /**
  * The buttons a row offers the current role. Front desk: Check in, Record vitals (which also
  * sends the patient to the doctor) or, for urgent cases, Send without vitals, Edit vitals while
- * the patient is ready for the doctor, and No-show / Cancel for booked visits. Doctor: Call in
- * (opens the patient) and Finish visit.
+ * the patient is ready for the doctor, Checkout once the doctor has finished, and No-show /
+ * Cancel for booked visits. Doctor: Call in (opens the patient) and Finish visit (opens the
+ * patient page with its Finish visit panel — never a finish without notes).
  */
 export function VisitActions({
   visit,
@@ -58,6 +61,7 @@ export function VisitActions({
   const [vitalsOpen, setVitalsOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
   const [confirmSend, setConfirmSend] = useState(false);
+  const [checkoutOpen, setCheckoutOpen] = useState(false);
   const pending = actions.pendingIds.has(visit.id);
   const who = visit.patient ? patientDisplayName(visit.patient) : "patient";
   const spinner = pending ? <Loader2 className="animate-spin" /> : null;
@@ -100,6 +104,24 @@ export function VisitActions({
               Send without vitals
             </Button>
           </div>
+        )}
+        {visit.stage === "checkout" && (
+          <Button
+            className={big}
+            disabled={pending}
+            onClick={() => setCheckoutOpen(true)}
+            aria-label={`Check out ${who}`}
+          >
+            {spinner ?? <Receipt />} Checkout
+          </Button>
+        )}
+        {(checkoutOpen || visit.stage === "checkout") && (
+          <CheckoutPanel
+            visit={visit}
+            open={checkoutOpen}
+            onOpenChange={setCheckoutOpen}
+            now={now}
+          />
         )}
         {/* Mounted while open even if the row moves on, so a failed save keeps its values. */}
         {(vitalsOpen || (visit.stage === "front-desk" && visit.encounter)) && (
@@ -200,7 +222,7 @@ export function VisitActions({
           variant="outline"
           className={big}
           disabled={pending}
-          onClick={() => actions.run("finish", visit)}
+          onClick={() => openVisit(visit, { finish: true })}
           aria-label={`Finish visit for ${who}`}
         >
           {spinner ?? <CheckCheck />} Finish visit

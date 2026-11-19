@@ -1,7 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
-import { NotebookText } from "lucide-react";
+import { NotebookText, Printer } from "lucide-react";
 
 import { SectionError } from "@/components/patient-details/section-state";
+import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { formatClinicTime, parseInstant } from "@/lib/clinic-time";
 import { fromBase64 } from "@/lib/finish-visit";
@@ -36,12 +37,19 @@ export function TodaysNote({ patientId, encounterId }: { patientId: string; enco
           <NotebookText className="h-5 w-5 text-muted-foreground" aria-hidden="true" />
           Today's note
         </h2>
-        {doc && (
-          <span className="text-sm text-muted-foreground">
-            {doc.author?.[0]?.display ?? "Doctor"}
-            {at && <> · {formatClinicTime(at)}</>}
-          </span>
-        )}
+        <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          {doc && (
+            <span className="text-sm text-muted-foreground">
+              {doc.author?.[0]?.display ?? "Doctor"}
+              {at && <> · {formatClinicTime(at)}</>}
+            </span>
+          )}
+          <Button asChild variant="outline" size="sm" className="h-10">
+            <a href={`/visit/${encounterId}/print`} target="_blank" rel="noopener noreferrer">
+              <Printer /> Prescription
+            </a>
+          </Button>
+        </span>
       </header>
       {query.error ? (
         <div className="mt-4">

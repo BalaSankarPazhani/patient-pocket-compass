@@ -266,6 +266,7 @@ describe("the queue", () => {
   it("counts the four tiles from encounters", () => {
     expect(queueStats(visits, now)).toEqual({
       done: 1,
+      checkout: 0,
       frontDesk: 1,
       withDoctor: 1,
       waiting: 3,
@@ -355,5 +356,84 @@ describe("the patient's visit today", () => {
     expect(patientVisitToday(visits, "p1", "earlier")?.id).toBe("earlier");
     expect(patientVisitToday(visits, "p1", "booked")?.id).toBe("now");
     expect(patientVisitToday(visits, "nobody")).toBeNull();
+  });
+});
+
+describe("checkout (spec 05)", () => {
+  const finishedSteps: [EncounterStatus, string][] = [
+    ["arrived", "09:00"],
+    ["in-progress", "09:20"],
+    ["finished", "09:35"],
+  ];
+  const followUp = (status: FhirAppointment["status"], encId = "e-co"): FhirAppointment => ({
+    resourceType: "Appointment",
+    id: `fu-${status}`,
+    status,
+    appointmentType: { coding: [{ code: "FOLLOWUP" }] },
+    requestedPeriod: [{ start: "2026-12-01", end: "2026-12-05" }],
+    supportingInformation: [{ reference: `Encounter/${encId}` }],
+    participant: [{ actor: { reference: "Patient/p-co" }, status: "needs-action" }],
+  });
+
+  it("a finished visit waits at Checkout until its Appointment is fulfilled", () => {
+    const encounters = [enc("co", finishedSteps), enc("done", finishedSteps)];
+    const visits = toVisits({
+      appointments: [
+        appt("co", 1, { status: "arrived" }),
+        appt("done", 2, { status: "fulfilled" }),
+      ],
+      encounters,
+      patients: [],
+    });
+    expect(visits.map((v) => v.stage)).toEqual(["checkout", "done"]);
+    expect(queueStats(visits, at("10:00"))).toMatchObject({ done: 1, checkout: 1, waiting: 0 });
+    expect(patientVisitToday(visits, "p-co")?.id).toBe("co");
+  });
+
+  it("labels the desk stage 'Waiting for vitals'", async () => {
+    const { STAGE_LABELS } = await import("./visits");
+    expect(STAGE_LABELS["front-desk"]).toBe("Waiting for vitals");
+    expect(STAGE_LABELS.checkout).toBe("Checkout");
+  });
+
+  it("queues Checkout after the waiting patients and before booked ones", () => {
+    const visits = toVisits({
+      appointments: [
+        appt("bk", 3, { status: "booked", start: "2026-11-19T11:00:00+05:30" }),
+        appt("co", 1, { status: "arrived" }),
+        appt("desk", 2, { status: "arrived" }),
+      ],
+      encounters: [enc("co", finishedSteps), enc("desk", [["arrived", "09:40"]])],
+      patients: [],
+    });
+    expect(sortQueue(visits).map((v) => v.stage)).toEqual(["front-desk", "checkout", "booked"]);
+  });
+
+  it("links the doctor's follow-up to its visit, from the include or the day itself", () => {
+    const visits = toVisits({
+      appointments: [appt("co", 1, { status: "arrived" })],
+      encounters: [enc("co", finishedSteps)],
+      patients: [],
+      followUps: [followUp("proposed")],
+    });
+    expect(visits).toHaveLength(1);
+    expect(visits[0]!.followUp?.id).toBe("fu-proposed");
+    const cancelled = toVisits({
+      appointments: [appt("co", 1, { status: "arrived" })],
+      encounters: [enc("co", finishedSteps)],
+      patients: [],
+      followUps: [followUp("cancelled")],
+    });
+    expect(cancelled[0]!.followUp).toBeNull();
+  });
+
+  it("allows proposed → booked, arrived → fulfilled, and nothing back", () => {
+    expect(transitionAppointment(followUp("proposed"), "booked").status).toBe("booked");
+    expect(transitionAppointment(appt("x", 1, { status: "arrived" }), "fulfilled").status).toBe(
+      "fulfilled",
+    );
+    expect(() => transitionAppointment(followUp("proposed"), "arrived")).toThrow(
+      IllegalTransitionError,
+    );
   });
 });

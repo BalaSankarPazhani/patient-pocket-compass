@@ -39,6 +39,7 @@ describe("the day query", () => {
       "/api/fhir/Appointment?date=ge2026-11-19T00:00:00+05:30&date=lt2026-11-20T00:00:00+05:30" +
         "&_include=Appointment:patient&_revinclude=Encounter:appointment" +
         "&_revinclude:iterate=Observation:encounter" +
+        "&_revinclude:iterate=Appointment:supporting-info" +
         "&_elements=Patient.name,Patient.gender,Patient.birthDate,Patient.photo&_count=200",
     );
     expect(dayVisitsQuery("2026-11-19").queryKey).toEqual(["visits", "day", "2026-11-19"]);
@@ -76,6 +77,7 @@ describe("booking", () => {
       encounters: [],
       patients: [],
       observations: [],
+      followUps: [],
       truncated: false,
     };
     client.setQueryData(dayVisitsKey(date), day);
@@ -131,6 +133,7 @@ describe("status changes", () => {
     ],
     patients: [],
     observations: [],
+    followUps: [],
     truncated: false,
   });
 
@@ -190,24 +193,6 @@ describe("status changes", () => {
     expect(visit().stage).toBe("front-desk");
     expect(stats()).toMatchObject({ withDoctor: 0, frontDesk: 1 });
   });
-
-  it("finishes with two PUTs: Encounter finished, then Appointment fulfilled", async () => {
-    const { calls, client, result, visit } = setup((_url, init) =>
-      json({ ...JSON.parse(String(init.body)), meta: { versionId: "9" } }),
-    );
-    client.setQueryData<DayVisitsResult>(dayVisitsKey(date), (d) => ({
-      ...d!,
-      encounters: [{ ...d!.encounters[0]!, status: "in-progress" }],
-    }));
-    act(() => result.current.run("finish", visit()));
-    await waitFor(() => expect(visit().stage).toBe("done"));
-    await waitFor(() => expect(result.current.pendingIds.size).toBe(0));
-    expect(calls.filter((c) => c.method === "PUT").map((c) => c.url)).toEqual([
-      "/api/fhir/Encounter/e1",
-      "/api/fhir/Appointment/a1",
-    ]);
-    expect(visit().appointment.status).toBe("fulfilled");
-  });
 });
 
 describe("recording vitals", () => {
@@ -237,6 +222,7 @@ describe("recording vitals", () => {
     ],
     patients: [],
     observations: [],
+    followUps: [],
     truncated: false,
   });
 
