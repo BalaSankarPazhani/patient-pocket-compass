@@ -157,9 +157,13 @@ export function conceptName(concept: FhirCodeableConcept | undefined): string | 
   return coding?.display?.trim() || coding?.code || null;
 }
 
+const SNOMED_SYSTEM = "http://snomed.info/sct";
+
 export interface ConditionRow {
   id: string;
   name: string;
+  /** SNOMED CT code from Condition.code; null when the condition has none. */
+  code: string | null;
   onset: string | null;
   /** Condition.clinicalStatus code, e.g. "active" or "resolved"; null when not recorded. */
   clinicalStatus: string | null;
@@ -177,9 +181,11 @@ export function toConditionRows(conditions: FhirResource[]): ConditionRow[] {
         (r["onsetString"] as string | undefined) ??
         null;
       const status = r["clinicalStatus"] as FhirCodeableConcept | undefined;
+      const code = r["code"] as FhirCodeableConcept | undefined;
       return {
         id: r.id ?? `condition-${i}`,
-        name: conceptName(r["code"] as FhirCodeableConcept | undefined) ?? "Unnamed condition",
+        name: conceptName(code) ?? "Unnamed condition",
+        code: code?.coding?.find((c) => c.system === SNOMED_SYSTEM && c.code)?.code ?? null,
         onset,
         clinicalStatus: status?.coding?.find((c) => c.code)?.code ?? null,
       };
@@ -191,27 +197,43 @@ export function toConditionRows(conditions: FhirResource[]): ConditionRow[] {
     });
 }
 
-/** SNOMED CT semantic tags that are not diagnoses: social history, situations, findings. */
-const FINDING_TAGS = new Set(["finding", "situation"]);
-
-/** The SNOMED CT semantic tag at the end of a display text, e.g. "disorder"; null when absent. */
-export function semanticTag(display: string): string | null {
-  const m = /\(([^()]+)\)\s*$/.exec(display);
-  return m ? m[1]!.trim().toLowerCase() : null;
-}
+/**
+ * SNOMED CT codes for social-history and administrative entries. Built from every
+ * "(finding)" / "(situation)" code on the challenge tenant (spec 01c). Any code not
+ * listed here is shown as a problem: a doctor seeing too much beats missing something.
+ */
+export const SOCIAL_FINDING_CODES = new Set([
+  "314529007", // Medication review due (situation)
+  "160903007", // Full-time employment (finding)
+  "160904001", // Part-time employment (finding)
+  "73438004", // Unemployed (finding)
+  "741062008", // Not in labor force (finding)
+  "1187604002", // Serving in military service (finding)
+  "473461003", // Educated to high school level (finding)
+  "224299000", // Received higher education (finding)
+  "73595000", // Stress (finding)
+  "422650009", // Social isolation (finding)
+  "423315002", // Limited social contact (finding)
+  "713458007", // Lack of access to transportation (finding)
+  "266934004", // Transport problem (finding)
+  "105531004", // Housing unsatisfactory (finding)
+  "266948004", // Has a criminal record (finding)
+  "446654005", // Refugee (person) — Synthea code, not on the tenant yet
+  "706893006", // Victim of intimate partner abuse (finding)
+  "424393004", // Reports of violence in the environment (finding)
+]);
 
 export interface ConditionGroups {
-  diagnoses: ConditionRow[];
-  /** "(finding)" and "(situation)" rows, e.g. employment, stress, medication review due. */
+  problems: ConditionRow[];
+  /** Social history and administrative entries, e.g. employment, stress, medication review due. */
   findings: ConditionRow[];
 }
 
-/** Splits condition rows by semantic tag; rows without a tag count as diagnoses. Order is kept. */
+/** Splits condition rows into problems and social/admin findings by SNOMED code. Order is kept. */
 export function groupConditionRows(rows: ConditionRow[]): ConditionGroups {
-  const groups: ConditionGroups = { diagnoses: [], findings: [] };
+  const groups: ConditionGroups = { problems: [], findings: [] };
   for (const row of rows) {
-    const tag = semanticTag(row.name);
-    (tag && FINDING_TAGS.has(tag) ? groups.findings : groups.diagnoses).push(row);
+    (row.code && SOCIAL_FINDING_CODES.has(row.code) ? groups.findings : groups.problems).push(row);
   }
   return groups;
 }

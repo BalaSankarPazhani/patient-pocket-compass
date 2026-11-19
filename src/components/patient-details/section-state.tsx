@@ -20,7 +20,7 @@ export function SectionError({ title, error, onRetry }: { title: string; error: 
 
 export function TruncatedNote() {
   return (
-    <p className="mt-3 text-xs text-muted-foreground">
+    <p className="mt-3 text-sm text-muted-foreground">
       This patient has more records than could be loaded at once; the oldest pages are shown.
     </p>
   );

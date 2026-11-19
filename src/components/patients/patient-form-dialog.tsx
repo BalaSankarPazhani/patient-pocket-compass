@@ -78,9 +78,7 @@ function EditPatient({ patientId, onDone }: { patientId: string; onDone: () => v
   const header = (
     <DialogHeader>
       <p className="eyebrow">GET Patient/{patientId}</p>
-      <DialogTitle className="font-display text-2xl font-semibold tracking-tight">
-        Edit patient
-      </DialogTitle>
+      <DialogTitle className="font-display text-2xl tracking-tight">Edit patient</DialogTitle>
       <DialogDescription>Loading the latest version from the FHIR server…</DialogDescription>
     </DialogHeader>
   );
@@ -191,6 +189,8 @@ function PatientForm({
 
   const onSubmit = (event: FormEvent) => {
     event.preventDefault();
+    // After a version conflict, only Reload (which restarts the form) can make Save usable again.
+    if (conflict) return;
     const result = createPatientFormSchema().safeParse(draft);
     if (!result.success) {
       const next: Partial<Record<FieldName, string>> = {};
@@ -209,7 +209,7 @@ function PatientForm({
     <form onSubmit={onSubmit} noValidate className="space-y-6">
       <DialogHeader>
         <p className="eyebrow">{isEdit ? `PUT Patient/${patient?.id}` : "POST Patient"}</p>
-        <DialogTitle className="font-display text-2xl font-semibold tracking-tight">
+        <DialogTitle className="font-display text-2xl tracking-tight">
           {isEdit && patient ? `Edit ${patientDisplayName(patient)}` : "New patient"}
         </DialogTitle>
         <DialogDescription>
@@ -313,7 +313,7 @@ function PatientForm({
         <Button type="button" variant="ghost" onClick={onDone} disabled={mutation.isPending}>
           Cancel
         </Button>
-        <Button type="submit" disabled={mutation.isPending || reloading}>
+        <Button type="submit" disabled={mutation.isPending || reloading || conflict}>
           {mutation.isPending && <Loader2 className="animate-spin" />}
           {isEdit ? "Save changes" : "Create patient"}
         </Button>

@@ -21,8 +21,7 @@
  * The @theme inline block maps CSS custom properties to Tailwind utility
  * classes (e.g. --color-primary -> bg-primary, text-primary).
  *
- * The :root and .dark blocks define the actual color values using oklch.
- * All colors MUST use oklch format.
+ * The :root block defines the actual color values (hex, per spec 01c's Phoenix palette).
  *
  * To add a new semantic color:
  * 1. Add the variable to :root (light value) and .dark (dark value)
@@ -72,52 +71,53 @@
   --color-sidebar-ring: var(--sidebar-ring);
   --color-signal: var(--signal);
   --color-signal-foreground: var(--signal-foreground);
-  --font-sans: "IBM Plex Sans", ui-sans-serif, system-ui, sans-serif;
-  --font-display: "Fraunces", ui-serif, Georgia, serif;
+  --font-sans: "Mukta Malar", ui-sans-serif, system-ui, sans-serif;
+  --font-display: "DM Serif Display", ui-serif, Georgia, serif;
   --font-mono: "IBM Plex Mono", ui-monospace, monospace;
   --shadow-card: var(--shadow-card);
 }
 
 :root {
-  --radius: 0.75rem;
-  /* Warm paper + ink navy + deep clinical teal */
-  --background: oklch(0.975 0.008 85);
-  --foreground: oklch(0.24 0.035 235);
-  --card: oklch(0.995 0.004 85);
-  --card-foreground: oklch(0.24 0.035 235);
-  --popover: oklch(0.995 0.004 85);
-  --popover-foreground: oklch(0.24 0.035 235);
-  --primary: oklch(0.47 0.085 190);
-  --primary-foreground: oklch(0.985 0.01 85);
-  --secondary: oklch(0.94 0.018 175);
-  --secondary-foreground: oklch(0.3 0.06 195);
-  --muted: oklch(0.95 0.01 85);
-  --muted-foreground: oklch(0.5 0.025 235);
-  --accent: oklch(0.92 0.035 175);
-  --accent-foreground: oklch(0.3 0.06 195);
-  --destructive: oklch(0.55 0.19 28);
-  --destructive-foreground: oklch(0.985 0.01 85);
-  --border: oklch(0.89 0.012 85);
-  --input: oklch(0.86 0.014 85);
-  --ring: oklch(0.47 0.085 190);
-  --signal: oklch(0.72 0.13 55);
-  --signal-foreground: oklch(0.28 0.06 45);
-  --chart-1: oklch(0.47 0.085 190);
-  --chart-2: oklch(0.72 0.13 55);
-  --chart-3: oklch(0.6 0.08 235);
-  --chart-4: oklch(0.8 0.1 140);
-  --chart-5: oklch(0.55 0.12 20);
-  --sidebar: oklch(0.96 0.01 85);
-  --sidebar-foreground: oklch(0.24 0.035 235);
-  --sidebar-primary: oklch(0.47 0.085 190);
-  --sidebar-primary-foreground: oklch(0.985 0.01 85);
-  --sidebar-accent: oklch(0.92 0.035 175);
-  --sidebar-accent-foreground: oklch(0.3 0.06 195);
-  --sidebar-border: oklch(0.89 0.012 85);
-  --sidebar-ring: oklch(0.47 0.085 190);
+  --radius: 0.875rem;
+  /* Phoenix: rice-flour cream ground, kohl text, kolam maroon, turmeric highlights */
+  --background: #fbf5ea;
+  --foreground: #2a1a17;
+  --card: #fffdf8;
+  --card-foreground: #2a1a17;
+  --popover: #fffdf8;
+  --popover-foreground: #2a1a17;
+  --primary: #7a1f2b;
+  --primary-foreground: #ffffff;
+  --secondary: #f6e3b4;
+  --secondary-foreground: #5c3d00;
+  --muted: #f3eadb;
+  --muted-foreground: #6b5650;
+  --accent: #e8d2be;
+  --accent-foreground: #4a2a1e;
+  --destructive: #b42318;
+  --destructive-foreground: #ffffff;
+  --border: #e3d5bf;
+  --input: #d8c7ae;
+  --ring: #7a1f2b;
+  /* Turmeric: fills only, never text. */
+  --signal: #e9b44c;
+  --signal-foreground: #3d2800;
+  /* Systolic (chart-1) and diastolic (chart-2) must stay distinguishable by lightness. */
+  --chart-1: #7a1f2b;
+  --chart-2: #c98a14;
+  --chart-3: #3e6b9e;
+  --chart-4: #2f7d4f;
+  --chart-5: #8c5a3c;
+  --sidebar: #fbf5ea;
+  --sidebar-foreground: #2a1a17;
+  --sidebar-primary: #7a1f2b;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #e8d2be;
+  --sidebar-accent-foreground: #4a2a1e;
+  --sidebar-border: #e3d5bf;
+  --sidebar-ring: #7a1f2b;
 
-  --shadow-card: 0 1px 0 oklch(0.24 0.035 235 / 4%), 0 12px 32px -16px oklch(0.24 0.035 235 / 18%);
-  --gradient-ledger: linear-gradient(180deg, oklch(0.93 0.03 175 / 70%) 0%, oklch(0.975 0.008 85 / 0%) 100%);
+  --shadow-card: 0 1px 0 rgb(42 26 23 / 4%), 0 10px 28px -16px rgb(42 26 23 / 20%);
 }
 
 @layer base {
@@ -133,18 +133,14 @@
   }
 }
 
-@utility bg-ledger {
-  background-image: var(--gradient-ledger);
-}
-
 @utility shadow-card {
   box-shadow: var(--shadow-card);
 }
 
 @utility eyebrow {
   font-family: var(--font-mono);
-  font-size: 0.72rem;
-  letter-spacing: 0.14em;
+  font-size: 0.875rem;
+  letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--color-muted-foreground);
 }

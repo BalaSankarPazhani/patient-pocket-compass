@@ -115,16 +115,16 @@ function SectionCard({
     <section className="overflow-hidden rounded-xl border border-border bg-card shadow-card">
       <header className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-border px-6 py-4">
         <div className="flex items-baseline gap-3">
-          <h2 className="font-display text-xl font-semibold text-foreground">{title}</h2>
+          <h2 className="font-display text-xl text-foreground">{title}</h2>
           {activeCount !== null && (
-            <span className="font-mono text-xs text-muted-foreground">{activeCount} active</span>
+            <span className="font-mono text-sm text-muted-foreground">{activeCount} active</span>
           )}
         </div>
         <div className="flex items-center gap-2">
           <Switch id={switchId} checked={showHistory} onCheckedChange={onShowHistoryChange} />
           <Label
             htmlFor={switchId}
-            className="cursor-pointer text-xs font-normal text-muted-foreground"
+            className="cursor-pointer text-sm font-normal text-muted-foreground"
           >
             Show history
           </Label>
@@ -139,7 +139,7 @@ function StatusPill({ status, className }: { status: string; className?: string 
   return (
     <span
       className={cn(
-        "inline-flex whitespace-nowrap rounded-full border border-border bg-muted px-2.5 py-0.5 text-xs capitalize text-muted-foreground",
+        "inline-flex whitespace-nowrap rounded-full border border-border bg-muted px-2.5 py-0.5 text-sm capitalize text-muted-foreground",
         className,
       )}
     >
@@ -198,7 +198,7 @@ export function ConditionsTable({ patientId }: { patientId: string }) {
   const historyQuery = useQuery({ ...conditionsQuery(patientId, true), enabled: showHistory });
 
   const rows = query.data ? toConditionRows(query.data.resources) : [];
-  const { diagnoses, findings } = groupConditionRows(rows);
+  const { problems, findings } = groupConditionRows(rows);
   const past =
     query.data && historyQuery.data
       ? historyRows(toConditionRows(historyQuery.data.resources), rows)
@@ -221,7 +221,7 @@ export function ConditionsTable({ patientId }: { patientId: string }) {
         </div>
       ) : (
         <div className="max-h-[28rem] overflow-auto">
-          <Table>
+          <Table className="text-base">
             <TableHeader>
               <TableRow className="hover:bg-transparent">
                 <TableHead className="pl-6">Condition</TableHead>
@@ -233,10 +233,10 @@ export function ConditionsTable({ patientId }: { patientId: string }) {
               {query.data && rows.length === 0 && (
                 <EmptyRow cols={2} text="No active conditions recorded." />
               )}
-              {findings.length > 0 && diagnoses.length > 0 && (
-                <GroupLabelRow cols={2}>Diagnoses ({diagnoses.length})</GroupLabelRow>
+              {findings.length > 0 && problems.length > 0 && (
+                <GroupLabelRow cols={2}>Problems ({problems.length})</GroupLabelRow>
               )}
-              <ConditionRows rows={diagnoses} />
+              <ConditionRows rows={problems} />
               {findings.length > 0 && (
                 <CollapsibleGroupRow
                   cols={2}
@@ -282,9 +282,11 @@ export function ConditionsTable({ patientId }: { patientId: string }) {
   );
 }
 
+// Distinct lightness, not just hue: active is dark maroon, on-hold mid turmeric, the rest
+// (completed, stopped…) the light muted default.
 const STATUS_STYLES: Record<string, string> = {
-  active: "border-primary/30 bg-accent text-accent-foreground",
-  "on-hold": "border-signal/40 bg-signal/15 text-signal-foreground",
+  active: "border-primary bg-primary text-primary-foreground",
+  "on-hold": "border-signal bg-signal text-signal-foreground",
 };
 
 function MedicationRows({ rows, muted = false }: { rows: MedicationRow[]; muted?: boolean }) {
@@ -333,7 +335,7 @@ export function MedicationsTable({ patientId }: { patientId: string }) {
         </div>
       ) : (
         <div className="max-h-[28rem] overflow-auto">
-          <Table>
+          <Table className="text-base">
             <TableHeader>
               <TableRow className="hover:bg-transparent">
                 <TableHead className="pl-6">Medication</TableHead>

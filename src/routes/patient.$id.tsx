@@ -1,7 +1,9 @@
+import { useEffect } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link, createFileRoute, useNavigate } from "@tanstack/react-router";
 import { ArrowLeft, UserX } from "lucide-react";
 
+import { AppShell } from "@/components/app-shell";
 import { ConditionsTable, MedicationsTable } from "@/components/patient-details/clinical-tables";
 import { SectionError } from "@/components/patient-details/section-state";
 import type { VitalsView } from "@/components/patient-details/vital-card";
@@ -17,9 +19,9 @@ export const Route = createFileRoute("/patient/$id")({
     search["view"] === "table" ? { view: "table" } : {},
   head: () => ({
     meta: [
-      { title: "Patient details — Patient Registry" },
+      { title: "Patient · Phoenix" },
       { name: "description", content: "Demographics, vital-sign trends, conditions and medications from your FHIR R4 server." },
-      { property: "og:title", content: "Patient details — Patient Registry" },
+      { property: "og:title", content: "Patient · Phoenix" },
       { property: "og:description", content: "Demographics, vital-sign trends, conditions and medications from your FHIR R4 server." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
@@ -44,6 +46,13 @@ function PatientDetailsPage() {
 
   const patientQuery = useQuery(patientQueryOptions(id));
   const patient = patientQuery.data;
+  const displayName = patient ? patientDisplayName(patient) : null;
+  // The patient loads client-side, so head() can only give the fallback title. React rewrites
+  // <title> only when the route's title string changes, so this survives until navigation.
+  useEffect(() => {
+    document.title = displayName ? `${displayName} · Phoenix` : "Patient · Phoenix";
+  }, [displayName]);
+
   const notFound =
     patientQuery.error instanceof FhirRequestError &&
     (patientQuery.error.status === 404 || patientQuery.error.status === 410);
@@ -58,26 +67,26 @@ function PatientDetailsPage() {
 
   if (notFound) {
     return (
-      <div className="min-h-screen bg-ledger">
-        <main className="mx-auto max-w-6xl px-4 py-10 sm:px-6 sm:py-14">
+      <AppShell>
+        <main className="mx-auto max-w-6xl px-4 py-8 sm:px-6 sm:py-10">
           {backLink}
           <div className="mt-10 rounded-xl border border-border bg-card px-6 py-16 text-center shadow-card">
             <UserX className="mx-auto h-8 w-8 text-muted-foreground" />
-            <h1 className="mt-3 font-display text-2xl font-semibold text-foreground">Patient not found</h1>
+            <h1 className="mt-3 font-display text-2xl text-foreground">Patient not found</h1>
             <p className="mt-1 text-sm text-muted-foreground">
               There's no patient with id <span className="font-mono">{id}</span> on the FHIR server.
             </p>
           </div>
         </main>
-      </div>
+      </AppShell>
     );
   }
 
   const age = ageInYears(patient?.birthDate);
 
   return (
-    <div className="min-h-screen bg-ledger">
-      <main className="mx-auto max-w-6xl space-y-12 px-4 py-10 sm:px-6 sm:py-14">
+    <AppShell>
+      <main className="mx-auto max-w-6xl space-y-12 px-4 py-8 sm:px-6 sm:py-10">
         <div>
           {backLink}
           <section className="mt-4 rounded-xl border border-border bg-card p-6 shadow-card sm:p-8">
@@ -102,7 +111,7 @@ function PatientDetailsPage() {
                 </span>
                 <div className="min-w-0 flex-1">
                   <p className="eyebrow">Patient · <span className="normal-case tracking-normal">{id}</span></p>
-                  <h1 className="mt-1 font-display text-3xl font-semibold tracking-tight text-foreground sm:text-4xl">
+                  <h1 className="mt-1 font-display text-3xl tracking-tight text-foreground sm:text-4xl">
                     {patientDisplayName(patient)}
                   </h1>
                   <dl className="mt-5 grid grid-cols-2 gap-6 sm:max-w-lg">
@@ -133,6 +142,6 @@ function PatientDetailsPage() {
           <MedicationsTable patientId={id} />
         </div>
       </main>
-    </div>
+    </AppShell>
   );
 }
