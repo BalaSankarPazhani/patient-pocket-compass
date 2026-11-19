@@ -6,7 +6,6 @@ import {
   formatFhirDate,
   groupConditionRows,
   historyRows,
-  semanticTag,
   toConditionRows,
   toMedicationRows,
   type ConditionRow,
@@ -78,6 +77,7 @@ describe("conditions", () => {
     expect(rows[0]).toEqual({
       id: "c1",
       name: "Gingivitis (disorder)",
+      code: null,
       onset: "2022-09-22T09:00:09+05:30",
       clinicalStatus: null,
     });
@@ -111,33 +111,57 @@ describe("conditions", () => {
 });
 
 describe("condition groups", () => {
-  const row = (id: string, name: string): ConditionRow => ({
+  const row = (id: string, name: string, code: string | null = null): ConditionRow => ({
     id,
     name,
+    code,
     onset: null,
     clinicalStatus: "active",
   });
 
-  it("reads the SNOMED semantic tag at the end of the display text", () => {
-    expect(semanticTag("Ischemic heart disease (disorder)")).toBe("disorder");
-    expect(semanticTag("Medication review due (situation) ")).toBe("situation");
-    expect(semanticTag("Hypertension")).toBeNull();
-  });
-
-  it("puts findings and situations apart from diagnoses, keeping order", () => {
-    const groups = groupConditionRows([
-      row("a", "Anemia (disorder)"),
-      row("b", "Full-time employment (finding)"),
-      row("c", "Medication review due (situation)"),
-      row("d", "Hypertension"),
-      row("e", "Fracture of forearm (morphologic abnormality)"),
+  it("reads the SNOMED code from the condition", () => {
+    const rows = toConditionRows([
+      {
+        resourceType: "Condition",
+        id: "c1",
+        code: {
+          coding: [
+            { system: "http://example.org/local", code: "X1" },
+            {
+              system: "http://snomed.info/sct",
+              code: "714628002",
+              display: "Prediabetes (finding)",
+            },
+          ],
+        },
+      },
     ]);
-    expect(groups.diagnoses.map((r) => r.id)).toEqual(["a", "d", "e"]);
-    expect(groups.findings.map((r) => r.id)).toEqual(["b", "c"]);
+    expect(rows[0]?.code).toBe("714628002");
   });
 
-  it("files a display text with no tag under diagnoses", () => {
-    expect(groupConditionRows([row("x", "Type 2 diabetes")]).diagnoses).toHaveLength(1);
+  it("puts social and administrative codes under findings, keeping order", () => {
+    const groups = groupConditionRows([
+      row("a", "Anemia (disorder)", "271737000"),
+      row("b", "Full-time employment (finding)", "160903007"),
+      row("c", "Medication review due (situation)", "314529007"),
+      row("d", "Stress (finding)", "73595000"),
+    ]);
+    expect(groups.problems.map((r) => r.id)).toEqual(["a"]);
+    expect(groups.findings.map((r) => r.id)).toEqual(["b", "c", "d"]);
+  });
+
+  it("keeps clinical findings such as prediabetes and obesity under problems", () => {
+    const groups = groupConditionRows([
+      row("p", "Prediabetes (finding)", "714628002"),
+      row("o", "Body mass index 30+ - obesity (finding)", "162864005"),
+    ]);
+    expect(groups.problems.map((r) => r.id)).toEqual(["p", "o"]);
+    expect(groups.findings).toHaveLength(0);
+  });
+
+  it("files a condition without a code under problems", () => {
+    const groups = groupConditionRows([row("x", "Full-time employment (finding)")]);
+    expect(groups.problems).toHaveLength(1);
   });
 
   it("lists only records missing from the active list as history", () => {

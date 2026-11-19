@@ -198,7 +198,7 @@ export function ConditionsTable({ patientId }: { patientId: string }) {
   const historyQuery = useQuery({ ...conditionsQuery(patientId, true), enabled: showHistory });
 
   const rows = query.data ? toConditionRows(query.data.resources) : [];
-  const { diagnoses, findings } = groupConditionRows(rows);
+  const { problems, findings } = groupConditionRows(rows);
   const past =
     query.data && historyQuery.data
       ? historyRows(toConditionRows(historyQuery.data.resources), rows)
@@ -233,10 +233,10 @@ export function ConditionsTable({ patientId }: { patientId: string }) {
               {query.data && rows.length === 0 && (
                 <EmptyRow cols={2} text="No active conditions recorded." />
               )}
-              {findings.length > 0 && diagnoses.length > 0 && (
-                <GroupLabelRow cols={2}>Diagnoses ({diagnoses.length})</GroupLabelRow>
+              {findings.length > 0 && problems.length > 0 && (
+                <GroupLabelRow cols={2}>Problems ({problems.length})</GroupLabelRow>
               )}
-              <ConditionRows rows={diagnoses} />
+              <ConditionRows rows={problems} />
               {findings.length > 0 && (
                 <CollapsibleGroupRow
                   cols={2}
