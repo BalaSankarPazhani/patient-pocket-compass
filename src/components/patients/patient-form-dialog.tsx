@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from "react";
 import * as RadioGroupPrimitive from "@radix-ui/react-radio-group";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { AlertCircle, Loader2 } from "lucide-react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { AlertCircle, Loader2, RotateCw } from "lucide-react";
 import { toast } from "sonner";
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -16,7 +16,9 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { createPatient, updatePatient } from "@/lib/fhir-client";
+import { Skeleton } from "@/components/ui/skeleton";
+import { createPatient, isVersionConflict, updatePatient } from "@/lib/fhir-client";
+import { patientQuery } from "@/lib/patient-queries";
 import {
   EARLIEST_BIRTH_DATE,
   GENDERS,
@@ -44,31 +46,121 @@ const GENDER_LABELS: Record<(typeof GENDERS)[number], string> = {
 interface Props {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  /** Patient being edited; null opens the form for a new patient. */
-  patient: FhirPatient | null;
+  /** Id of the patient to edit; null opens the form for a new patient. */
+  patientId: string | null;
 }
 
-export function PatientFormDialog({ open, onOpenChange, patient }: Props) {
+export function PatientFormDialog({ open, onOpenChange, patientId }: Props) {
+  const close = () => onOpenChange(false);
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-lg">
         {/* Content unmounts when the dialog closes, so each open starts fresh. */}
-        <PatientForm key={patient?.id ?? "new"} patient={patient} onDone={() => onOpenChange(false)} />
+        {patientId ? (
+          <EditPatient key={patientId} patientId={patientId} onDone={close} />
+        ) : (
+          <PatientForm key="new" patient={null} onDone={close} />
+        )}
       </DialogContent>
     </Dialog>
   );
 }
 
-function PatientForm({ patient, onDone }: { patient: FhirPatient | null; onDone: () => void }) {
+/**
+ * Loads the patient from the server before editing (never the list's copy), so a save
+ * carries every field on the server and the version that was actually edited.
+ */
+function EditPatient({ patientId, onDone }: { patientId: string; onDone: () => void }) {
+  const query = useQuery(patientQuery(patientId));
+  // Bumped by "Reload" so the form restarts from the freshly fetched version.
+  const [reloads, setReloads] = useState(0);
+
+  const header = (
+    <DialogHeader>
+      <p className="eyebrow">GET Patient/{patientId}</p>
+      <DialogTitle className="font-display text-2xl font-semibold tracking-tight">
+        Edit patient
+      </DialogTitle>
+      <DialogDescription>Loading the latest version from the FHIR server…</DialogDescription>
+    </DialogHeader>
+  );
+
+  if (!query.data) {
+    return (
+      <div className="space-y-6">
+        {header}
+        {query.error ? (
+          <Alert variant="destructive">
+            <AlertCircle className="h-4 w-4" />
+            <AlertTitle>Couldn't load the patient</AlertTitle>
+            <AlertDescription className="space-y-3">
+              <p>{query.error.message}</p>
+              <Button size="sm" variant="outline" onClick={() => void query.refetch()}>
+                <RotateCw /> Try again
+              </Button>
+            </AlertDescription>
+          </Alert>
+        ) : (
+          <div className="space-y-6" aria-busy="true">
+            <div className="grid gap-4 sm:grid-cols-2">
+              <FieldSkeleton />
+              <FieldSkeleton />
+            </div>
+            <FieldSkeleton />
+            <FieldSkeleton />
+          </div>
+        )}
+        <DialogFooter>
+          <Button type="button" variant="ghost" onClick={onDone}>
+            Cancel
+          </Button>
+        </DialogFooter>
+      </div>
+    );
+  }
+
+  const reload = async () => {
+    const result = await query.refetch();
+    if (result.error) throw result.error;
+    setReloads((n) => n + 1);
+  };
+
+  return <PatientForm key={reloads} patient={query.data} onDone={onDone} onReload={reload} />;
+}
+
+function FieldSkeleton() {
+  return (
+    <div className="space-y-2">
+      <Skeleton className="h-4 w-24" />
+      <Skeleton className="h-10 w-full" />
+    </div>
+  );
+}
+
+function PatientForm({
+  patient: initialPatient,
+  onDone,
+  onReload,
+}: {
+  patient: FhirPatient | null;
+  onDone: () => void;
+  /** Refetches the patient and restarts the form; throws when the refetch fails. */
+  onReload?: () => Promise<void>;
+}) {
+  // The version this form edits. Later background refetches don't change it, so a save
+  // always carries the version the user saw; a newer one on the server is a conflict.
+  const [patient] = useState(initialPatient);
   const isEdit = Boolean(patient?.id);
   const queryClient = useQueryClient();
   const [draft, setDraft] = useState<Draft>(() => (patient ? patientToFormValues(patient) : EMPTY));
   const [errors, setErrors] = useState<Partial<Record<FieldName, string>>>({});
+  const [reloading, setReloading] = useState(false);
+  const [reloadError, setReloadError] = useState<string | null>(null);
 
   const mutation = useMutation({
     mutationFn: async (values: PatientFormValues) => {
       const resource = buildPatientResource(values, patient ?? undefined);
-      if (patient?.id) return updatePatient(patient.id, resource);
+      if (patient?.id) return updatePatient(patient.id, resource, patient);
       return createPatient(resource);
     },
     onSuccess: async (_saved, values) => {
@@ -78,6 +170,19 @@ function PatientForm({ patient, onDone }: { patient: FhirPatient | null; onDone:
       onDone();
     },
   });
+  const conflict = isVersionConflict(mutation.error);
+
+  const reload = async () => {
+    if (!onReload) return;
+    setReloading(true);
+    setReloadError(null);
+    try {
+      await onReload();
+    } catch (error) {
+      setReloadError(error instanceof Error ? error.message : "Couldn't reload the patient.");
+      setReloading(false);
+    }
+  };
 
   const setField = (field: FieldName, value: string) => {
     setDraft((d) => ({ ...d, [field]: value }));
@@ -176,7 +281,27 @@ function PatientForm({ patient, onDone }: { patient: FhirPatient | null; onDone:
         />
       </Field>
 
-      {mutation.isError && (
+      {conflict && (
+        <Alert variant="destructive">
+          <AlertCircle className="h-4 w-4" />
+          <AlertTitle>Not saved</AlertTitle>
+          <AlertDescription className="space-y-3">
+            <p>This patient was changed elsewhere. Reload to see the latest version.</p>
+            {reloadError && <p>{reloadError}</p>}
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => void reload()}
+              disabled={reloading}
+            >
+              {reloading ? <Loader2 className="animate-spin" /> : <RotateCw />} Reload
+            </Button>
+          </AlertDescription>
+        </Alert>
+      )}
+
+      {mutation.isError && !conflict && (
         <Alert variant="destructive">
           <AlertCircle className="h-4 w-4" />
           <AlertTitle>{isEdit ? "Couldn't update the patient" : "Couldn't create the patient"}</AlertTitle>
@@ -188,7 +313,7 @@ function PatientForm({ patient, onDone }: { patient: FhirPatient | null; onDone:
         <Button type="button" variant="ghost" onClick={onDone} disabled={mutation.isPending}>
           Cancel
         </Button>
-        <Button type="submit" disabled={mutation.isPending}>
+        <Button type="submit" disabled={mutation.isPending || reloading}>
           {mutation.isPending && <Loader2 className="animate-spin" />}
           {isEdit ? "Save changes" : "Create patient"}
         </Button>

@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 
-import { buildPatientResource, createPatientFormSchema, type FhirPatient } from "./patient";
+import {
+  buildPatientResource,
+  createPatientFormSchema,
+  isSubsetted,
+  patientVersionId,
+  type FhirPatient,
+} from "./patient";
 
 const schema = createPatientFormSchema("2026-11-18");
 const valid = { given: "Mary Anne", family: "Fernandes", gender: "female", birthDate: "1984-03-12" };
@@ -58,5 +64,24 @@ describe("FHIR Patient resource", () => {
     expect(r.name?.[0]).toEqual({ use: "official", given: ["New"], family: "Person" });
     expect(r.gender).toBe("other");
     expect(r.birthDate).toBe("1971-02-02");
+  });
+});
+
+describe("patientVersionId", () => {
+  it("reads meta.versionId, or undefined when the server sent none", () => {
+    expect(patientVersionId({ resourceType: "Patient", meta: { versionId: "3" } })).toBe("3");
+    expect(patientVersionId({ resourceType: "Patient" })).toBeUndefined();
+  });
+});
+
+describe("isSubsetted", () => {
+  it("spots the SUBSETTED tag that _elements searches add", () => {
+    const tag = {
+      system: "http://terminology.hl7.org/CodeSystem/v3-ObservationValue",
+      code: "SUBSETTED",
+    };
+    expect(isSubsetted({ resourceType: "Patient", meta: { tag: [tag] } })).toBe(true);
+    expect(isSubsetted({ resourceType: "Patient", meta: { versionId: "1" } })).toBe(false);
+    expect(isSubsetted({ resourceType: "Patient" })).toBe(false);
   });
 });

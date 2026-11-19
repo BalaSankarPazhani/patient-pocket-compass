@@ -5,14 +5,8 @@ import { SectionError, TruncatedNote } from "@/components/patient-details/sectio
 import { VitalCard, type VitalPoint, type VitalsView } from "@/components/patient-details/vital-card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
-import {
-  BP_PANEL_LOINCS,
-  SINGLE_VITALS,
-  VITALS_QUERY_CODES,
-  extractVitalSeries,
-  type FhirObservation,
-} from "@/lib/clinical";
-import { buildVitalsUrl, searchAll } from "@/lib/fhir-client";
+import { BP_PANEL_LOINCS, SINGLE_VITALS, extractVitalSeries } from "@/lib/clinical";
+import { vitalsQuery } from "@/lib/patient-queries";
 
 interface Props {
   patientId: string;
@@ -21,12 +15,7 @@ interface Props {
 }
 
 export function VitalsSection({ patientId, view, onViewChange }: Props) {
-  const query = useQuery({
-    queryKey: ["patients", "detail", patientId, "vitals"],
-    queryFn: () => searchAll<FhirObservation>(buildVitalsUrl(patientId, VITALS_QUERY_CODES)),
-    retry: false,
-    refetchOnWindowFocus: false,
-  });
+  const query = useQuery(vitalsQuery(patientId));
   const series = query.data ? extractVitalSeries(query.data.resources) : null;
 
   return (

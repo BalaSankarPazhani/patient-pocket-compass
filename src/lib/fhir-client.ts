@@ -1,4 +1,4 @@
-import type { FhirPatient } from "./patient";
+import { isSubsetted, patientVersionId, type FhirPatient } from "./patient";
 
 /** Browser-side calls to the backend FHIR proxy. */
 const PROXY = "/api/fhir";
@@ -85,8 +85,11 @@ export interface PatientPage {
   total: number | null;
 }
 
+/** Fields the patient list shows. id and meta always come back. Never save these results. */
+const LIST_ELEMENTS = "name,gender,birthDate";
+
 export function buildPatientSearchUrl(name: string): string {
-  const params = new URLSearchParams({ _count: String(PAGE_SIZE) });
+  const params = new URLSearchParams({ _count: String(PAGE_SIZE), _elements: LIST_ELEMENTS });
   const term = name.trim();
   if (term) params.set("name", term);
   return `${PROXY}/Patient?${params.toString()}`;
@@ -124,10 +127,33 @@ export function createPatient(resource: FhirPatient): Promise<FhirPatient | null
   );
 }
 
-export function updatePatient(id: string, resource: FhirPatient): Promise<FhirPatient | null> {
+/**
+ * True when a save failed because the server holds a newer version than the one edited.
+ * HAPI answers a stale If-Match with 409 Conflict; the FHIR spec suggests 412.
+ */
+export function isVersionConflict(error: unknown): boolean {
+  return error instanceof FhirRequestError && (error.status === 409 || error.status === 412);
+}
+
+/**
+ * Saves a patient. `edited` is the server copy the form started from: its meta.versionId is
+ * sent as If-Match so the server refuses the save if someone changed the patient meanwhile.
+ * Refuses to save from a subsetted copy (e.g. a list result), which would erase fields.
+ */
+export async function updatePatient(
+  id: string,
+  resource: FhirPatient,
+  edited: FhirPatient,
+): Promise<FhirPatient | null> {
+  if (isSubsetted(edited) || isSubsetted(resource)) {
+    throw new Error("Refusing to save a partial (SUBSETTED) patient; load the full patient first.");
+  }
+  const headers: Record<string, string> = { ...writeHeaders };
+  const versionId = patientVersionId(edited);
+  if (versionId) headers["If-Match"] = `W/"${versionId}"`;
   return fhirFetch<FhirPatient | null>(
     `${PROXY}/Patient/${encodeURIComponent(id)}`,
-    { method: "PUT", headers: writeHeaders, body: JSON.stringify({ ...resource, id }) },
+    { method: "PUT", headers, body: JSON.stringify({ ...resource, id }) },
     true,
   );
 }
@@ -169,11 +195,22 @@ export function buildVitalsUrl(patientId: string, codes: string[]): string {
   return `${PROXY}/Observation?subject=Patient/${encodeURIComponent(patientId)}&code=${codes.join(",")}&_count=${BULK_PAGE_SIZE}`;
 }
 
-export function buildConditionsUrl(patientId: string): string {
-  return `${PROXY}/Condition?patient=${encodeURIComponent(patientId)}&_count=${BULK_PAGE_SIZE}`;
+interface ClinicalSearchOptions {
+  /** Every record, not only active ones (the "Show history" view). */
+  includeHistory?: boolean;
 }
 
-/** Includes referenced Medication resources so their names can be shown. */
-export function buildMedicationsUrl(patientId: string): string {
-  return `${PROXY}/MedicationRequest?patient=${encodeURIComponent(patientId)}&_include=MedicationRequest:medication&_count=${BULK_PAGE_SIZE}`;
+/** Active conditions only, unless history is requested. */
+export function buildConditionsUrl(patientId: string, opts: ClinicalSearchOptions = {}): string {
+  const status = opts.includeHistory ? "" : "&clinical-status=active";
+  return `${PROXY}/Condition?patient=${encodeURIComponent(patientId)}${status}&_count=${BULK_PAGE_SIZE}`;
+}
+
+/**
+ * Active medication requests only, unless history is requested. Includes referenced
+ * Medication resources so their names can be shown.
+ */
+export function buildMedicationsUrl(patientId: string, opts: ClinicalSearchOptions = {}): string {
+  const status = opts.includeHistory ? "" : "&status=active";
+  return `${PROXY}/MedicationRequest?patient=${encodeURIComponent(patientId)}${status}&_include=MedicationRequest:medication&_count=${BULK_PAGE_SIZE}`;
 }

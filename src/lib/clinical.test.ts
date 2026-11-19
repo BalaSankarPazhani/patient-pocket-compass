@@ -4,11 +4,15 @@ import {
   VITALS_QUERY_CODES,
   extractVitalSeries,
   formatFhirDate,
+  groupConditionRows,
+  historyRows,
+  semanticTag,
   toConditionRows,
   toMedicationRows,
+  type ConditionRow,
   type FhirObservation,
 } from "./clinical";
-import { buildVitalsUrl } from "./fhir-client";
+import { buildConditionsUrl, buildMedicationsUrl, buildVitalsUrl } from "./fhir-client";
 
 const loinc = (code: string) => ({ coding: [{ system: "http://loinc.org", code }] });
 const qty = (value: number, unit: string) => ({ value, unit });
@@ -71,7 +75,75 @@ describe("conditions", () => {
     const rows = toConditionRows([
       { resourceType: "Condition", id: "c1", code: { coding: [{ display: "Gingivitis (disorder)" }] }, onsetDateTime: "2022-09-22T09:00:09+05:30" },
     ]);
-    expect(rows[0]).toEqual({ id: "c1", name: "Gingivitis (disorder)", onset: "2022-09-22T09:00:09+05:30" });
+    expect(rows[0]).toEqual({
+      id: "c1",
+      name: "Gingivitis (disorder)",
+      onset: "2022-09-22T09:00:09+05:30",
+      clinicalStatus: null,
+    });
+  });
+
+  it("reads the clinical status code", () => {
+    const rows = toConditionRows([
+      {
+        resourceType: "Condition",
+        id: "c1",
+        code: { text: "Acute bronchitis (disorder)" },
+        clinicalStatus: {
+          coding: [
+            {
+              system: "http://terminology.hl7.org/CodeSystem/condition-clinical",
+              code: "resolved",
+            },
+          ],
+        },
+      },
+    ]);
+    expect(rows[0]?.clinicalStatus).toBe("resolved");
+  });
+
+  it("asks the server for active conditions only, unless history is requested", () => {
+    expect(buildConditionsUrl("p1")).toContain(
+      "/api/fhir/Condition?patient=p1&clinical-status=active",
+    );
+    expect(buildConditionsUrl("p1", { includeHistory: true })).not.toContain("clinical-status");
+  });
+});
+
+describe("condition groups", () => {
+  const row = (id: string, name: string): ConditionRow => ({
+    id,
+    name,
+    onset: null,
+    clinicalStatus: "active",
+  });
+
+  it("reads the SNOMED semantic tag at the end of the display text", () => {
+    expect(semanticTag("Ischemic heart disease (disorder)")).toBe("disorder");
+    expect(semanticTag("Medication review due (situation) ")).toBe("situation");
+    expect(semanticTag("Hypertension")).toBeNull();
+  });
+
+  it("puts findings and situations apart from diagnoses, keeping order", () => {
+    const groups = groupConditionRows([
+      row("a", "Anemia (disorder)"),
+      row("b", "Full-time employment (finding)"),
+      row("c", "Medication review due (situation)"),
+      row("d", "Hypertension"),
+      row("e", "Fracture of forearm (morphologic abnormality)"),
+    ]);
+    expect(groups.diagnoses.map((r) => r.id)).toEqual(["a", "d", "e"]);
+    expect(groups.findings.map((r) => r.id)).toEqual(["b", "c"]);
+  });
+
+  it("files a display text with no tag under diagnoses", () => {
+    expect(groupConditionRows([row("x", "Type 2 diabetes")]).diagnoses).toHaveLength(1);
+  });
+
+  it("lists only records missing from the active list as history", () => {
+    const active = [row("a", "A"), row("b", "B")];
+    const all = [row("a", "A"), row("z", "Z"), row("b", "B"), row("y", "Y")];
+    expect(historyRows(all, active).map((r) => r.id)).toEqual(["z", "y"]);
   });
 });
 
@@ -86,6 +158,15 @@ describe("medications", () => {
       { id: "m2", name: "Simvastatin 20 MG Oral Tablet", status: "active" },
       { id: "m1", name: "Sodium fluoride gel", status: "completed" },
     ]);
+  });
+
+  it("asks the server for active requests only, unless history is requested", () => {
+    const active = buildMedicationsUrl("p1");
+    expect(active).toContain("status=active");
+    expect(active).toContain("_include=MedicationRequest:medication");
+    const all = buildMedicationsUrl("p1", { includeHistory: true });
+    expect(all).not.toContain("status=");
+    expect(all).toContain("_include=MedicationRequest:medication");
   });
 });
 
