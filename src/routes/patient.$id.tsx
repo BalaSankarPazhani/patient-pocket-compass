@@ -4,6 +4,8 @@ import { Link, createFileRoute, useNavigate } from "@tanstack/react-router";
 import { ArrowLeft, UserX } from "lucide-react";
 
 import { AppShell } from "@/components/app-shell";
+import { PatientAvatar } from "@/components/patients/patient-avatar";
+import { VisitBar } from "@/components/visits/visit-bar";
 import { ConditionsTable, MedicationsTable } from "@/components/patient-details/clinical-tables";
 import { SectionError } from "@/components/patient-details/section-state";
 import type { VitalsView } from "@/components/patient-details/vital-card";
@@ -12,11 +14,32 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { FhirRequestError } from "@/lib/fhir-client";
 import { patientQuery as patientQueryOptions } from "@/lib/patient-queries";
-import { ageInYears, formatBirthDate, patientDisplayName, patientInitials } from "@/lib/patient";
+import { ageInYears, formatBirthDate, patientDisplayName } from "@/lib/patient";
+
+/** `from`: the list the patient was opened from; the back link returns there (default: queue). */
+interface PatientSearch {
+  view?: VitalsView | undefined;
+  from?: "patients" | "appointments" | undefined;
+  /** Appointment id of the visit the doctor is seeing (shows the "Finish visit" bar). */
+  visit?: string | undefined;
+}
+
+const BACK_LINKS = {
+  queue: { to: "/", label: "Queue" },
+  patients: { to: "/patients", label: "All patients" },
+  appointments: { to: "/appointments", label: "Appointments" },
+} as const;
 
 export const Route = createFileRoute("/patient/$id")({
-  validateSearch: (search: Record<string, unknown>): { view?: VitalsView | undefined } =>
-    search["view"] === "table" ? { view: "table" } : {},
+  validateSearch: (search: Record<string, unknown>): PatientSearch => ({
+    ...(search["view"] === "table" ? { view: "table" as const } : {}),
+    ...(search["from"] === "patients" || search["from"] === "appointments"
+      ? { from: search["from"] }
+      : {}),
+    ...(typeof search["visit"] === "string" && /^[A-Za-z0-9\-.]{1,64}$/.test(search["visit"])
+      ? { visit: search["visit"] }
+      : {}),
+  }),
   head: () => ({
     meta: [
       { title: "Patient · Phoenix" },
@@ -41,7 +64,8 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
 
 function PatientDetailsPage() {
   const { id } = Route.useParams();
-  const { view = "chart" } = Route.useSearch();
+  const { view = "chart", from, visit } = Route.useSearch();
+  const back = BACK_LINKS[from ?? "queue"];
   const navigate = useNavigate({ from: Route.fullPath });
 
   const patientQuery = useQuery(patientQueryOptions(id));
@@ -59,8 +83,8 @@ function PatientDetailsPage() {
 
   const backLink = (
     <Button asChild variant="ghost" size="sm" className="-ml-3 text-muted-foreground">
-      <Link to="/">
-        <ArrowLeft /> All patients
+      <Link to={back.to}>
+        <ArrowLeft /> {back.label}
       </Link>
     </Button>
   );
@@ -86,6 +110,7 @@ function PatientDetailsPage() {
 
   return (
     <AppShell>
+      {visit && <VisitBar appointmentId={visit} />}
       <main className="mx-auto max-w-6xl space-y-12 px-4 py-8 sm:px-6 sm:py-10">
         <div>
           {backLink}
@@ -106,9 +131,7 @@ function PatientDetailsPage() {
               </div>
             ) : (
               <div className="flex flex-col gap-6 sm:flex-row sm:items-center">
-                <span className="flex h-16 w-16 shrink-0 items-center justify-center rounded-full bg-accent font-mono text-lg font-medium text-accent-foreground">
-                  {patientInitials(patient)}
-                </span>
+                <PatientAvatar patient={patient} size="lg" />
                 <div className="min-w-0 flex-1">
                   <p className="eyebrow">Patient · <span className="normal-case tracking-normal">{id}</span></p>
                   <h1 className="mt-1 font-display text-3xl tracking-tight text-foreground sm:text-4xl">

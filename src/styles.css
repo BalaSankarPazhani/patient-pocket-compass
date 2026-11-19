@@ -129,6 +129,8 @@
     background-color: var(--color-background);
     color: var(--color-foreground);
     font-family: var(--font-sans);
+    /* Mukta Malar defaults to old-style numerals; keep dates, vitals and tokens even. */
+    font-variant-numeric: lining-nums tabular-nums;
     -webkit-font-smoothing: antialiased;
   }
 }

@@ -1,31 +1,8 @@
-import { useEffect, useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { Link, useLocation } from "@tanstack/react-router";
 
+import { ROLES, useRole } from "@/hooks/use-role";
 import { cn } from "@/lib/utils";
-
-const ROLE_KEY = "phoenix.role";
-const ROLES = [
-  { value: "doctor", label: "Dr. Anu Darshini" },
-  { value: "front-desk", label: "Front desk" },
-] as const;
-type Role = (typeof ROLES)[number]["value"];
-
-function readRole(): Role | null {
-  try {
-    const stored = window.localStorage.getItem(ROLE_KEY);
-    return ROLES.some((r) => r.value === stored) ? (stored as Role) : null;
-  } catch {
-    return null;
-  }
-}
-
-function writeRole(role: Role) {
-  try {
-    window.localStorage.setItem(ROLE_KEY, role);
-  } catch {
-    // Storage blocked (private mode, quota): the choice just isn't remembered.
-  }
-}
 
 /** The kolam mark without its background square, for use on the maroon bar. */
 function KolamMark({ className }: { className?: string }) {
@@ -69,27 +46,26 @@ function KolamStrip() {
 
 const navItem = "inline-flex min-h-11 items-center gap-2 rounded-full px-3 text-base";
 
-function SoonItem({ label }: { label: string }) {
-  return (
-    <li>
-      <span aria-disabled="true" className={cn(navItem, "cursor-default text-[#F3E3CF]")}>
-        {label}
-        <span className="rounded-full border border-[#F3E3CF]/50 px-1.5 text-sm leading-5">
-          Soon
-        </span>
-      </span>
-    </li>
-  );
+export type Section = "queue" | "patients" | "appointments";
+
+const SECTIONS: { value: Section; label: string; to: "/" | "/patients" | "/appointments" }[] = [
+  { value: "queue", label: "Queue", to: "/" },
+  { value: "patients", label: "Patients", to: "/patients" },
+  { value: "appointments", label: "Appointments", to: "/appointments" },
+];
+
+/** The nav section a path belongs to. A patient page belongs to where it was opened from. */
+function sectionFor(pathname: string, from: unknown): Section {
+  if (pathname.startsWith("/patients")) return "patients";
+  if (pathname.startsWith("/appointments")) return "appointments";
+  if (pathname.startsWith("/patient/") && (from === "patients" || from === "appointments")) {
+    return from;
+  }
+  return "queue";
 }
 
 function RoleSwitcher() {
-  // Default on the server and the first client render; the stored choice is read after
-  // hydration so both renders match.
-  const [role, setRole] = useState<Role>("doctor");
-  useEffect(() => {
-    const stored = readRole();
-    if (stored) setRole(stored);
-  }, []);
+  const [role, setRole] = useRole();
 
   return (
     <div role="group" aria-label="Working as" className="inline-flex rounded-full bg-black/20 p-1">
@@ -98,10 +74,7 @@ function RoleSwitcher() {
           key={r.value}
           type="button"
           aria-pressed={role === r.value}
-          onClick={() => {
-            setRole(r.value);
-            writeRole(r.value);
-          }}
+          onClick={() => setRole(r.value)}
           className={cn(
             "min-h-11 rounded-full px-4 text-base font-medium transition-colors",
             "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F3E3CF]",
@@ -119,8 +92,9 @@ function RoleSwitcher() {
 
 /** Clinic top bar and kolam strip around every screen. Children render below the strip. */
 export function AppShell({ children }: { children: ReactNode }) {
-  const pathname = useLocation({ select: (l) => l.pathname });
-  const onPatients = pathname === "/" || pathname.startsWith("/patient/");
+  const section = useLocation({
+    select: (l) => sectionFor(l.pathname, (l.search as Record<string, unknown>)["from"]),
+  });
 
   return (
     <div className="min-h-screen bg-background">
@@ -141,24 +115,23 @@ export function AppShell({ children }: { children: ReactNode }) {
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1 lg:ml-auto">
             <nav aria-label="Main">
               <ul className="flex flex-wrap items-center gap-1">
-                <SoonItem label="Queue" />
-                <li>
-                  <Link
-                    to="/"
-                    activeOptions={{ exact: true, includeSearch: false }}
-                    aria-current={onPatients ? "page" : undefined}
-                    className={cn(
-                      navItem,
-                      "font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F3E3CF]",
-                      onPatients
-                        ? "bg-background text-primary"
-                        : "text-primary-foreground hover:bg-white/10",
-                    )}
-                  >
-                    Patients
-                  </Link>
-                </li>
-                <SoonItem label="Appointments" />
+                {SECTIONS.map((item) => (
+                  <li key={item.value}>
+                    <Link
+                      to={item.to}
+                      aria-current={section === item.value ? "page" : undefined}
+                      className={cn(
+                        navItem,
+                        "font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F3E3CF]",
+                        section === item.value
+                          ? "bg-background text-primary"
+                          : "text-primary-foreground hover:bg-white/10",
+                      )}
+                    >
+                      {item.label}
+                    </Link>
+                  </li>
+                ))}
               </ul>
             </nav>
             <RoleSwitcher />

@@ -135,15 +135,18 @@ function FieldSkeleton() {
   );
 }
 
-function PatientForm({
+export function PatientForm({
   patient: initialPatient,
   onDone,
   onReload,
+  onSaved,
 }: {
   patient: FhirPatient | null;
   onDone: () => void;
   /** Refetches the patient and restarts the form; throws when the refetch fails. */
   onReload?: () => Promise<void>;
+  /** Called with the server's copy after a successful save, before onDone. */
+  onSaved?: (saved: FhirPatient | null) => void;
 }) {
   // The version this form edits. Later background refetches don't change it, so a save
   // always carries the version the user saw; a newer one on the server is a conflict.
@@ -161,10 +164,11 @@ function PatientForm({
       if (patient?.id) return updatePatient(patient.id, resource, patient);
       return createPatient(resource);
     },
-    onSuccess: async (_saved, values) => {
+    onSuccess: async (saved, values) => {
       const name = `${values.given} ${values.family}`.trim();
       toast.success(isEdit ? `Updated ${name}` : `Added ${name}`);
       await queryClient.invalidateQueries({ queryKey: ["patients"] });
+      onSaved?.(saved);
       onDone();
     },
   });

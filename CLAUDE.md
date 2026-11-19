@@ -48,6 +48,9 @@ git fetch github && git status
 - If a task seems to need a new dependency: stop and ask. Prefer what is already installed.
 - Allowed: `bun install --frozen-lockfile --ignore-scripts` when `bun.lock` is unchanged.
 - Local binaries are fine: `./node_modules/.bin/tsc`, `bun run <script>`.
+- Debian `chromium` (apt) is installed and approved for headless verification: screenshots, console output,
+  and CDP scripts using only Node built-ins (`node --experimental-websocket` on Node 20). `--no-sandbox` only
+  against localhost.
 
 ## 5. Secrets and data
 
@@ -84,6 +87,10 @@ files you are not otherwise changing (big diffs on Lovable files cause sync conf
    `src/lib/clinical.ts` / `src/lib/patient.ts` with tests beside them; components render rows.
 4. Check every acceptance criterion yourself, including the network ones (count requests in the
    dev server / proxy, or describe exactly how you verified).
-5. Fill in the spec's **Codio report** section: what changed, how each criterion was verified,
+5. **Documentation is part of done** (see `docs/README.md`): add a `CHANGELOG.md` entry under **Unreleased**,
+   and update any of `docs/requirements.md`, `architecture.md`, `fhir-api.md`, `security.md`, `operations.md`,
+   `decisions.md` that your change makes untrue. Docs describe `main` as it will be after merge. Commit as
+   `stageN(docs): …`.
+6. Fill in the spec's **Codio report** section: what changed, how each criterion was verified,
    anything skipped or deviated, and any proposed scar-tissue entry (do not edit scar-tissue).
-6. Commit the report, push the branch to both remotes, and tell Bala it is ready for review.
+7. Commit the report, push the branch to both remotes, and tell Bala it is ready for review.

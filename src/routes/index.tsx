@@ -1,156 +1,179 @@
-import { useEffect, useState } from "react";
+import { useMemo, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
-import { useInfiniteQuery } from "@tanstack/react-query";
-import { AlertCircle, Loader2, Plus, Search, X } from "lucide-react";
+import { ChevronDown, DoorOpen, Loader2, Plus, Sun } from "lucide-react";
 
 import { AppShell } from "@/components/app-shell";
-import { PatientFormDialog } from "@/components/patients/patient-form-dialog";
-import { PatientTable } from "@/components/patients/patient-table";
+import { SectionError } from "@/components/patient-details/section-state";
+import { PatientAvatar } from "@/components/patients/patient-avatar";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { searchPatients } from "@/lib/fhir-client";
-import type { FhirPatient } from "@/lib/patient";
+import { Skeleton } from "@/components/ui/skeleton";
+import { BookAppointmentDialog } from "@/components/visits/book-appointment-dialog";
+import { QueueTiles } from "@/components/visits/queue-tiles";
+import { VisitList } from "@/components/visits/visit-list";
+import { useNow } from "@/hooks/use-now";
+import { useOpenVisit } from "@/hooks/use-open-visit";
+import { useRole } from "@/hooks/use-role";
+import { clinicDate, formatClinicDay, formatDuration } from "@/lib/clinic-time";
+import { patientDisplayName } from "@/lib/patient";
+import { dayVisitsQuery, useVisitActions } from "@/lib/visit-queries";
+import { nextToCall, queueStats, sortQueue, toVisits, waitingMinutes } from "@/lib/visits";
 
 export const Route = createFileRoute("/")({
   head: () => ({
     meta: [
-      { title: "Patients · Phoenix" },
-      { name: "description", content: "Search, add and update patients stored on your FHIR R4 server." },
-      { property: "og:title", content: "Patients · Phoenix" },
-      { property: "og:description", content: "Search, add and update patients stored on your FHIR R4 server." },
+      { title: "Queue · Phoenix" },
+      {
+        name: "description",
+        content: "Today's patients at Swasthya Clinic, from arrival to done.",
+      },
+      { property: "og:title", content: "Queue · Phoenix" },
+      {
+        property: "og:description",
+        content: "Today's patients at Swasthya Clinic, from arrival to done.",
+      },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
     ],
   }),
-  component: PatientsPage,
+  component: QueuePage,
 });
 
-function useDebouncedValue<T>(value: T, delay = 350): T {
-  const [debounced, setDebounced] = useState(value);
-  useEffect(() => {
-    const t = setTimeout(() => setDebounced(value), delay);
-    return () => clearTimeout(t);
-  }, [value, delay]);
-  return debounced;
-}
+function QueuePage() {
+  // Waiting minutes tick every 30 s on the client; data refetches every 15 s while visible.
+  const now = useNow();
+  const today = clinicDate(now);
+  const [role] = useRole();
+  const [booking, setBooking] = useState(false);
+  const [showClosed, setShowClosed] = useState(false);
+  const queryClient = useQueryClient();
+  const actions = useVisitActions();
+  const openVisit = useOpenVisit();
 
-function PatientsPage() {
-  const [search, setSearch] = useState("");
-  const term = useDebouncedValue(search.trim());
-  const [dialogOpen, setDialogOpen] = useState(false);
-  const [editingId, setEditingId] = useState<string | null>(null);
+  const query = useQuery(dayVisitsQuery(today, queryClient, true));
+  const visits = useMemo(() => (query.data ? sortQueue(toVisits(query.data)) : []), [query.data]);
+  const stats = query.data ? queueStats(visits, now) : null;
+  const next = role === "doctor" ? nextToCall(visits) : null;
 
-  const query = useInfiniteQuery({
-    queryKey: ["patients", term],
-    queryFn: ({ pageParam }) => searchPatients({ name: term, pageUrl: pageParam }),
-    initialPageParam: undefined as string | undefined,
-    getNextPageParam: (last) => last.nextUrl ?? undefined,
-  });
-
-  const patients = query.data?.pages.flatMap((p) => p.patients) ?? [];
-  const total = query.data?.pages[0]?.total ?? null;
-  const isInitialLoading = query.isPending;
-
-  const openCreate = () => {
-    setEditingId(null);
-    setDialogOpen(true);
-  };
-  // The dialog loads its own fresh copy; the list's copy is never used for saving.
-  const openEdit = (p: FhirPatient) => {
-    setEditingId(p.id ?? null);
-    setDialogOpen(true);
-  };
+  const open = visits.filter((v) => v.stage !== "no-show" && v.stage !== "cancelled");
+  const closed = visits.filter((v) => v.stage === "no-show" || v.stage === "cancelled");
 
   return (
     <AppShell>
-      <main className="mx-auto max-w-6xl px-4 py-8 sm:px-6 sm:py-10">
-        <header className="flex flex-col gap-6 sm:flex-row sm:items-end sm:justify-between">
+      <main className="mx-auto max-w-6xl space-y-8 px-4 py-8 sm:px-6 sm:py-10">
+        <header className="flex flex-col gap-5 sm:flex-row sm:items-end sm:justify-between">
           <div>
             <h1 className="font-display text-4xl tracking-tight text-foreground sm:text-5xl">
-              Patients
+              Queue
             </h1>
-            <p className="mt-2 max-w-xl text-muted-foreground">
-              Swasthya Clinic's patient register — read from and saved to FHIR R4.
-            </p>
+            <p className="mt-2 text-lg text-muted-foreground">{formatClinicDay(today)}</p>
           </div>
-          <Button size="lg" onClick={openCreate} className="px-5">
-            <Plus /> New patient
-          </Button>
+          {role === "front-desk" && (
+            <Button size="lg" className="h-12 px-5 text-base" onClick={() => setBooking(true)}>
+              <Plus /> Book appointment
+            </Button>
+          )}
+          {role === "doctor" && next && (
+            <Button
+              size="lg"
+              className="h-auto min-h-14 gap-3 px-5 py-2 text-left text-base"
+              disabled={actions.pendingIds.has(next.id)}
+              onClick={() => {
+                actions.run("call-in", next);
+                openVisit(next);
+              }}
+            >
+              <DoorOpen className="!size-6" />
+              <span>
+                <span className="block text-lg font-semibold leading-tight">Call next</span>
+                <span className="block text-sm font-normal opacity-90">
+                  Token {next.token ?? "—"} ·{" "}
+                  {next.patient ? patientDisplayName(next.patient) : "patient"}
+                  {(() => {
+                    const w = waitingMinutes(next, now);
+                    return w !== null ? ` · waited ${formatDuration(w)}` : "";
+                  })()}
+                </span>
+              </span>
+              <PatientAvatar patient={next.patient} className="ml-1 hidden sm:flex" />
+            </Button>
+          )}
         </header>
 
-        <section className="mt-10 overflow-hidden rounded-xl border border-border bg-card shadow-card">
-          <div className="flex flex-col gap-3 border-b border-border px-6 py-4 sm:flex-row sm:items-center sm:justify-between">
-            <div className="relative w-full sm:max-w-sm">
-              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-              <Input
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search by name…"
-                aria-label="Search patients by name"
-                className="pl-9 pr-9"
-                maxLength={100}
-              />
-              {search && (
-                <button
-                  type="button"
-                  onClick={() => setSearch("")}
-                  className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-1 text-muted-foreground hover:text-foreground"
-                  aria-label="Clear search"
-                >
-                  <X className="h-4 w-4" />
-                </button>
-              )}
-            </div>
-            <div className="flex items-center gap-2 font-mono text-sm text-muted-foreground">
-              {query.isFetching && !query.isPending ? (
-                <>
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" /> Refreshing…
-                </>
-              ) : query.isPending ? (
-                <>
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" /> Loading patients…
-                </>
-              ) : (
-                <span>
-                  {patients.length}
-                  {total !== null ? ` of ${total}` : ""} patient{(total ?? patients.length) === 1 ? "" : "s"}
-                  {term ? ` matching “${term}”` : ""}
-                </span>
-              )}
-            </div>
+        <QueueTiles stats={stats} />
+
+        <section className="overflow-hidden rounded-xl border border-border bg-card shadow-card">
+          <div className="flex items-center justify-between gap-3 border-b border-border px-4 py-3 sm:px-6">
+            <h2 className="font-display text-2xl text-foreground">Today's visits</h2>
+            <span className="flex items-center gap-2 font-mono text-sm text-muted-foreground">
+              {query.isFetching && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+              {query.data ? `${visits.length} visit${visits.length === 1 ? "" : "s"}` : null}
+            </span>
           </div>
 
-          <PatientTable
-            patients={patients}
-            isLoading={isInitialLoading}
-            error={query.error}
-            searchTerm={term}
-            onRetry={() => void query.refetch()}
-            onEdit={openEdit}
-          />
-
-          {(query.isFetchNextPageError || (query.isRefetchError && patients.length > 0)) && (
-            <div className="flex items-center gap-2 border-t border-border px-6 py-3 text-sm text-destructive">
-              <AlertCircle className="h-4 w-4" /> {query.error?.message}
+          {query.error && !query.data ? (
+            <div className="p-6">
+              <SectionError
+                title="Couldn't load the queue"
+                error={query.error}
+                onRetry={() => void query.refetch()}
+              />
             </div>
-          )}
-
-          {query.hasNextPage && (
-            <div className="flex justify-center border-t border-border px-6 py-4">
-              <Button
-                variant="outline"
-                onClick={() => void query.fetchNextPage()}
-                disabled={query.isFetchingNextPage}
-              >
-                {query.isFetchingNextPage && <Loader2 className="animate-spin" />}
-                Load more patients
-              </Button>
+          ) : !query.data ? (
+            <div className="space-y-3 p-6" aria-busy="true">
+              {Array.from({ length: 4 }).map((_, i) => (
+                <Skeleton key={i} className="h-14 w-full" />
+              ))}
             </div>
+          ) : visits.length === 0 ? (
+            <div className="px-6 py-16 text-center">
+              <Sun className="mx-auto mb-3 h-9 w-9 text-signal" />
+              <p className="font-display text-2xl text-foreground">No patients yet today</p>
+              <p className="mt-1 text-base text-muted-foreground">
+                {role === "front-desk"
+                  ? "Book the first walk-in or appointment and it appears here."
+                  : "Patients appear here as soon as the front desk checks them in."}
+              </p>
+              {role === "front-desk" && (
+                <Button className="mt-5 h-11 px-5 text-base" onClick={() => setBooking(true)}>
+                  <Plus /> Book appointment
+                </Button>
+              )}
+            </div>
+          ) : (
+            <>
+              <VisitList visits={open} variant="queue" role={role} now={now} actions={actions} />
+              {closed.length > 0 && (
+                <div className="border-t border-border">
+                  <button
+                    type="button"
+                    aria-expanded={showClosed}
+                    onClick={() => setShowClosed((s) => !s)}
+                    className="flex min-h-12 w-full items-center gap-2 px-4 text-left text-base text-muted-foreground hover:bg-muted/60 sm:px-6"
+                  >
+                    <ChevronDown
+                      className={`h-4 w-4 transition-transform ${showClosed ? "rotate-180" : ""}`}
+                    />
+                    No-show / cancelled ({closed.length})
+                  </button>
+                  {showClosed && (
+                    <VisitList
+                      visits={closed}
+                      variant="queue"
+                      role={role}
+                      now={now}
+                      actions={actions}
+                      className="border-t border-border"
+                    />
+                  )}
+                </div>
+              )}
+            </>
           )}
         </section>
       </main>
 
-      <PatientFormDialog open={dialogOpen} onOpenChange={setDialogOpen} patientId={editingId} />
+      <BookAppointmentDialog open={booking} onOpenChange={setBooking} date={today} />
     </AppShell>
   );
 }

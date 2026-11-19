@@ -1,0 +1,53 @@
+# Decision log
+
+Short architecture decision records. Newest last. Each: context → decision → consequences.
+
+## D-001 — GitHub is the source of truth (2026-11-18)
+Lovable syncs two-way with GitHub only. The homelab convention (Forgejo primary, push-mirrored to GitHub) would
+overwrite Lovable's commits. **Decision:** GitHub `main` is primary; Forgejo is pushed by hand; no push mirror;
+never force-push or rebase `main`. **Consequence:** every session starts with `git pull github main`.
+
+## D-002 — Develop on a throwaway LXC with deploy keys (2026-11-18)
+The app is TanStack Start; `@tanstack/*` was hit by a worm in May 2026, and the main dev VM holds broad credentials.
+**Decision:** CT110 for this project only, per-repo deploy keys, lockfile-only installs, snapshot `clean-base`.
+
+## D-003 — Claudio specs, Codio implements, Operator merges (2026-11-18)
+**Decision:** specs in `docs/specs/`, one branch per stage, one commit per task, a written report, review before
+merge, Operator publishes. **Consequence:** an auditable trail from requirement to commit.
+
+## D-004 — Stay on the challenge FHIR server (2026-11-18)
+Self-hosting HAPI was allowed but would make "deployed and accessible" depend on the homelab. **Decision:** use the
+challenge tenant for dev and prod. **Consequence:** shared data — `ZZTest` naming, demo tags, cleanup before demo.
+
+## D-005 — Server-side filtering for "active" (2026-11-19)
+**Decision:** `clinical-status=active` / `status=active` on the server, history fetched only when asked.
+**Consequence:** smaller payloads, fewer bytes on clinic Wi-Fi.
+
+## D-006 — Optimistic locking; treat 409 and 412 alike (2026-11-19)
+HAPI answers a stale `If-Match` with 409, not the 412 the spec suggests. **Decision:** both mean "changed
+elsewhere"; edits always start from a fresh read.
+
+## D-007 — Never save subsetted resources (2026-11-19)
+`_elements` cuts list payloads ~80% but returns partial resources. **Decision:** list copies are display-only; saving
+refuses `SUBSETTED`; `_elements` on multi-type searches must be type-qualified.
+
+## D-008 — Problems unless explicitly social (2026-11-19)
+Grouping by SNOMED semantic tag hid Prediabetes and obesity ("findings"). **Decision:** everything is a problem
+unless its code is on an explicit social/administrative allow-list; unknowns default to problem.
+
+## D-009 — Phoenix brand: warm, local, OPD-tough (2026-11-19)
+**Decision:** cream/maroon/turmeric, kolam motif, DM Serif Display + Mukta Malar, 16 px body, 44 px targets; restyle
+via tokens, never by editing Lovable's UI primitives.
+
+## D-010 — Queue as home; visit = Appointment + Encounter (2026-11-19)
+**Decision:** `/` is the queue for all roles. Appointments carry booking and the token; Encounters carry the visit
+from check-in, with `statusHistory` timestamps for waits. Clinic-local time (Asia/Kolkata), instants compared as
+instants. One `_include`/`_revinclude` request loads the queue.
+
+## D-011 — Role switcher, not authentication (2026-11-19)
+Real login is out of scope for the challenge. **Decision:** a per-device role switch that only changes which actions
+are shown; documented as a known gap in security.md.
+
+## D-012 — Clinic's own demo patients alongside Synthea (2026-11-19)
+Synthea patients are US records. **Decision:** add ten invented Pondicherry patients (MRN `SWC-01xx`, tagged
+`demo-cast`) for the demo story; keep Synthea patients as "registered earlier, records from other facilities".

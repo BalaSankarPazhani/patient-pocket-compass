@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  patientPhotoSrc,
   buildPatientResource,
   createPatientFormSchema,
   isSubsetted,
@@ -9,7 +10,12 @@ import {
 } from "./patient";
 
 const schema = createPatientFormSchema("2026-11-18");
-const valid = { given: "Mary Anne", family: "Fernandes", gender: "female", birthDate: "1984-03-12" };
+const valid = {
+  given: "Mary Anne",
+  family: "Fernandes",
+  gender: "female",
+  birthDate: "1984-03-12",
+};
 
 describe("patient form validation", () => {
   it("accepts a complete patient", () => {
@@ -39,7 +45,12 @@ describe("patient form validation", () => {
 
 describe("FHIR Patient resource", () => {
   it("uses name[0].given array, name[0].family string, gender and birthDate", () => {
-    const r = buildPatientResource({ given: " Mary  Anne ", family: " Fernandes ", gender: "female", birthDate: "1984-03-12" });
+    const r = buildPatientResource({
+      given: " Mary  Anne ",
+      family: " Fernandes ",
+      gender: "female",
+      birthDate: "1984-03-12",
+    });
     expect(r.resourceType).toBe("Patient");
     expect(r.id).toBeUndefined();
     expect(r.name?.[0]?.given).toEqual(["Mary", "Anne"]);
@@ -58,7 +69,10 @@ describe("FHIR Patient resource", () => {
       gender: "male",
       birthDate: "1970-01-01",
     };
-    const r = buildPatientResource({ given: "New", family: "Person", gender: "other", birthDate: "1971-02-02" }, existing);
+    const r = buildPatientResource(
+      { given: "New", family: "Person", gender: "other", birthDate: "1971-02-02" },
+      existing,
+    );
     expect(r.id).toBe("abc-123");
     expect(r["telecom"]).toEqual(existing["telecom"]);
     expect(r.name?.[0]).toEqual({ use: "official", given: ["New"], family: "Person" });
@@ -83,5 +97,31 @@ describe("isSubsetted", () => {
     expect(isSubsetted({ resourceType: "Patient", meta: { tag: [tag] } })).toBe(true);
     expect(isSubsetted({ resourceType: "Patient", meta: { versionId: "1" } })).toBe(false);
     expect(isSubsetted({ resourceType: "Patient" })).toBe(false);
+  });
+});
+
+describe("patientPhotoSrc", () => {
+  const withPhoto = (url?: string) => ({
+    resourceType: "Patient" as const,
+    ...(url === undefined ? {} : { photo: [{ url }] }),
+  });
+
+  it("loads the clinic's own photos from this app's /photos/ path", () => {
+    expect(
+      patientPhotoSrc(withPhoto("https://phoenix-clinic.lovable.app/photos/eunice-fay.webp")),
+    ).toBe("/photos/eunice-fay.webp");
+  });
+
+  it("uses any other http(s) URL as-is", () => {
+    expect(patientPhotoSrc(withPhoto("https://example.org/a.jpg"))).toBe(
+      "https://example.org/a.jpg",
+    );
+  });
+
+  it("returns null when there is no usable photo", () => {
+    expect(patientPhotoSrc(withPhoto())).toBeNull();
+    expect(patientPhotoSrc(withPhoto("not a url"))).toBeNull();
+    expect(patientPhotoSrc(withPhoto("javascript:alert(1)"))).toBeNull();
+    expect(patientPhotoSrc(withPhoto("data:image/png;base64,AAAA"))).toBeNull();
   });
 });

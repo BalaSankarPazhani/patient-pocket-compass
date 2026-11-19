@@ -1,4 +1,5 @@
 import { isSubsetted, patientVersionId, type FhirPatient } from "./patient";
+import type { FhirAppointment, FhirEncounter } from "./visits";
 
 /** Browser-side calls to the backend FHIR proxy. */
 const PROXY = "/api/fhir";
@@ -40,6 +41,15 @@ function statusMessage(status: number): string {
 }
 
 async function fhirFetch<T>(url: string, init: RequestInit = {}, allowEmpty = false): Promise<T> {
+  return (await fhirRequest<T>(url, init, allowEmpty)).body;
+}
+
+/** fhirFetch plus the HTTP status (e.g. 201 created vs 200 matched on a conditional create). */
+async function fhirRequest<T>(
+  url: string,
+  init: RequestInit = {},
+  allowEmpty = false,
+): Promise<{ body: T; status: number }> {
   let response: Response;
   try {
     response = await fetch(url, {
@@ -66,10 +76,10 @@ async function fhirFetch<T>(url: string, init: RequestInit = {}, allowEmpty = fa
     throw new FhirRequestError(response.status, detail && detail !== base ? `${base} ${detail}` : base);
   }
   if (body === null) {
-    if (allowEmpty && !text) return null as T;
+    if (allowEmpty && !text) return { body: null as T, status: response.status };
     throw new FhirRequestError(response.status, "The FHIR server sent a response that isn't valid JSON.");
   }
-  return body as T;
+  return { body: body as T, status: response.status };
 }
 
 interface Bundle {
@@ -86,7 +96,7 @@ export interface PatientPage {
 }
 
 /** Fields the patient list shows. id and meta always come back. Never save these results. */
-const LIST_ELEMENTS = "name,gender,birthDate";
+const LIST_ELEMENTS = "name,gender,birthDate,photo";
 
 export function buildPatientSearchUrl(name: string): string {
   const params = new URLSearchParams({ _count: String(PAGE_SIZE), _elements: LIST_ELEMENTS });
@@ -213,4 +223,119 @@ export function buildConditionsUrl(patientId: string, opts: ClinicalSearchOption
 export function buildMedicationsUrl(patientId: string, opts: ClinicalSearchOptions = {}): string {
   const status = opts.includeHistory ? "" : "&status=active";
   return `${PROXY}/MedicationRequest?patient=${encodeURIComponent(patientId)}${status}&_include=MedicationRequest:medication&_count=${BULK_PAGE_SIZE}`;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Visits: Appointment + Encounter (Stage 2)
+
+/** Patient fields the queue and appointments rows show; Appointments and Encounters stay whole. */
+const DAY_PATIENT_ELEMENTS = "Patient.name,Patient.gender,Patient.birthDate,Patient.photo";
+const DAY_PAGE_SIZE = 200;
+
+/**
+ * One request for a clinic day: its Appointments, their Patients (subsetted) and the Encounters
+ * that point at them. `start`/`end` are the day's bounds as instants.
+ */
+export function buildDayVisitsUrl(start: string, end: string): string {
+  const params = new URLSearchParams();
+  params.append("date", `ge${start}`);
+  params.append("date", `lt${end}`);
+  params.append("_include", "Appointment:patient");
+  params.append("_revinclude", "Encounter:appointment");
+  params.append("_elements", DAY_PATIENT_ELEMENTS);
+  params.append("_count", String(DAY_PAGE_SIZE));
+  return `${PROXY}/Appointment?${params.toString()}`;
+}
+
+export interface DayVisitsResult {
+  appointments: FhirAppointment[];
+  encounters: FhirEncounter[];
+  patients: FhirPatient[];
+  /** True when the day has more appointments than one page holds. */
+  truncated: boolean;
+}
+
+export async function getDayVisits(start: string, end: string): Promise<DayVisitsResult> {
+  const bundle = await fhirFetch<Bundle>(buildDayVisitsUrl(start, end), {
+    headers: { "Cache-Control": "no-cache" },
+  });
+  if (bundle.resourceType !== "Bundle") {
+    throw new FhirRequestError(200, "The FHIR server returned an unexpected response.");
+  }
+  const result: DayVisitsResult = {
+    appointments: [],
+    encounters: [],
+    patients: [],
+    truncated: Boolean(bundle.link?.some((l) => l.relation === "next")),
+  };
+  for (const e of bundle.entry ?? []) {
+    const r = e.resource;
+    if (r?.resourceType === "Appointment") result.appointments.push(r as FhirAppointment);
+    else if (r?.resourceType === "Encounter") result.encounters.push(r as FhirEncounter);
+    else if (r?.resourceType === "Patient") result.patients.push(r as FhirPatient);
+  }
+  return result;
+}
+
+/**
+ * The clinic's own resources in one request: Dr. Anu's PractitionerRole (found by identifier)
+ * with its Practitioner, Location and Organization included.
+ */
+export function buildClinicUrl(identifierSystem: string, roleIdentifier: string): string {
+  const params = new URLSearchParams();
+  params.append("identifier", `${identifierSystem}|${roleIdentifier}`);
+  params.append("_include", "PractitionerRole:practitioner");
+  params.append("_include", "PractitionerRole:location");
+  params.append("_include", "PractitionerRole:organization");
+  return `${PROXY}/PractitionerRole?${params.toString()}`;
+}
+
+export async function searchBundleResources(url: string): Promise<{ resourceType?: string }[]> {
+  const bundle = await fhirFetch<Bundle>(url, { headers: { "Cache-Control": "no-cache" } });
+  if (bundle.resourceType !== "Bundle") {
+    throw new FhirRequestError(200, "The FHIR server returned an unexpected response.");
+  }
+  return (bundle.entry ?? []).flatMap((e) => (e.resource ? [e.resource] : []));
+}
+
+type VersionedResource = { resourceType: string; id?: string; meta?: { versionId?: string } };
+
+/**
+ * Creates a resource. With `ifNoneExist` (a search), an existing match is returned instead and
+ * `created` is false.
+ */
+export async function createResource<T extends VersionedResource>(
+  resource: T,
+  ifNoneExist?: string,
+): Promise<{ resource: T; created: boolean }> {
+  const { id: _ignored, meta: _meta, ...body } = resource;
+  const headers: Record<string, string> = { ...writeHeaders };
+  if (ifNoneExist) headers["If-None-Exist"] = ifNoneExist;
+  const { body: saved, status } = await fhirRequest<T | null>(
+    `${PROXY}/${resource.resourceType}`,
+    { method: "POST", headers, body: JSON.stringify(body) },
+    true,
+  );
+  if (!saved?.id) {
+    throw new FhirRequestError(status, "The FHIR server didn't return the saved record.");
+  }
+  return { resource: saved, created: status === 201 };
+}
+
+/**
+ * Saves a resource read from the server. Its meta.versionId is sent as If-Match, so the server
+ * refuses (409/412, see isVersionConflict) if someone changed it meanwhile.
+ */
+export async function updateResource<T extends VersionedResource>(resource: T): Promise<T> {
+  if (!resource.id) throw new Error("Can't update a record that has no id.");
+  const headers: Record<string, string> = { ...writeHeaders };
+  const versionId = resource.meta?.versionId;
+  if (versionId) headers["If-Match"] = `W/"${versionId}"`;
+  const saved = await fhirFetch<T | null>(
+    `${PROXY}/${resource.resourceType}/${encodeURIComponent(resource.id)}`,
+    { method: "PUT", headers, body: JSON.stringify(resource) },
+    true,
+  );
+  if (!saved) throw new FhirRequestError(200, "The FHIR server didn't return the saved record.");
+  return saved;
 }
