@@ -188,4 +188,130 @@ register (with a duplicate prompt) → book walk-in → vitals → call in → f
 
 ## Codio report
 
-_To be filled in by Codio._
+**Branch** `stage5-front-desk-loop`, 11 commits on top of the spec (A, B, C, D, E, F, G ×2, C fixes, docs, A fix).
+**Checks:** `bun run test` 232/232 · `tsc --noEmit` clean · `bun run build` passes · lint **32 errors / 6 warnings**
+(baseline 34 / 6; every new or changed line is prettier-clean). No dependencies added. Verified end to end in
+headless Chromium (CDP, Node built-ins) against a **production build** (Nitro `node-server`) on the real tenant.
+
+### How the run was set up
+Only today's visits can be worked on, so the run used demo day **2026-11-23** (seeded, approved) with the browser
+clock shifted to 11:30 IST that day (`Date` offset injected before page scripts; the server and proxy untouched).
+The shifted clock causes a React #418 hydration warning (server renders the 19th); a separate pass with the real
+clock over `/`, `/patients`, `/appointments`, `/settings` and the print page had a **clean console**.
+
+### Task A — Contact details and duplicate check
+Mobile (+91, 10 digits 6–9) and email (stored lower-cased: HAPI's `email` search is case-sensitive, checked on the
+tenant) as `telecom`; other contact points are kept. **Possible existing patients** (`patient-match.ts`, 13 tests):
+parallel `given`-prefix / `phone` / `email` searches, 300 ms debounce, each cached per term, filtered by sex and
+birth year (±1, ±2 when either side is an estimate or a year-only date), phone/email hits first and labelled as
+hints, at most five, then one Encounter search for the matches' last visits. **Age only** stores `birthDate`
+`"1951"` + `_birthDate` `birthdate-estimated`; ages/dates cope with `YYYY` and `YYYY-MM` (list, cards, header, queue,
+booking picker, reminders, matching); an exact date never turns into an estimate (tests for age, display, sorting,
+matching and the form round-trip).
+- "Karth" + Male → **R. Karthikeyan** (1280, 375). `aishwarya.nair@example.com` → **Aishwarya Nair, "Same email —
+  may be shared"**. "Use this patient" in the Book dialog continued the booking with her (`POST Appointment`).
+- "Karthik ZZTest-Elder", Male: prompt showed R. Karthikeyan; with **Age only 75** he dropped out (±2 y), with 49 he
+  came back. Stored `birthDate: "1951"` + flag (read back); shows **~75y** in the list, cards ("Born about 1951"),
+  queue row, header and slip.
+- Cast: `example.com` emails on Aishwarya Nair and S. Nikhil Kumar; `seed-demo-patients.mjs` reported 2 updated,
+  256 unchanged.
+- **Not done through the UI:** typing a mobile (no fictional Indian range; I didn't want a real-looking number in the
+  tenant). `Patient?phone=+91…` was checked once on the tenant with a ZZTest probe patient, then deleted.
+
+### Task B — Follow-up
+Chips + "For" text; the finish transaction gained `POST Appointment` (proposed, FOLLOWUP, `requestedPeriod` ±2/±1 d,
+`reasonCode`, `description` "Follow-up in about 2 weeks", Patient + Dr. Anu `needs-action`, `supportingInformation`
+→ Encounter, no start, no token). 1 month = 30 days, 3 months = 90. Read back: window 5–9 Dec for 2 weeks from 23 Nov.
+
+### Task C — Checkout
+New stage model as specified (`visits.ts` + tests): Finish leaves the Appointment `arrived` → **Checkout** chip
+(cream, maroon outline) → **Complete checkout** = one transaction (`PUT Appointment` fulfilled + `PUT` follow-up
+booked, both If-Match, + `POST Invoice`). The day query adds `_revinclude:iterate=Appointment:supporting-info`, so
+follow-ups ride in the same one request. "Follow-ups to book: N" (desk), **To book** list + Book on Appointments.
+Booked follow-ups have no token; **check-in gives the day's next token** — verified on 28 Nov: token `2026-11-28/1`.
+- Done tile "2 at checkout"; paid-flag checkout booked Sun 6 Dec 10:15 and wrote an Invoice with **no amount**;
+  amounts checkout (Fathima, ₹300 prefilled, UPI) wrote `totalGross` 300 INR + "Paid by UPI"; queue showed
+  **Collected today ₹300** to the desk; switching to the doctor hid it.
+
+### Task D — Prescription slip
+`/visit/$encounterId/print`: **one request** (a `batch` of six GETs), print CSS A5 portrait, black on white, only the
+slip. `Page.printToPDF` (preferCSSPageSize): **1 page, 420 × 595 pt (A5)**. Also linked from Today's note.
+
+### Task E — Settings
+`/settings` (gear, both roles), saved with If-Match against the loaded version. Off → Mark as paid only → Record
+amounts (₹300) → **Off**, each `PUT Organization` 200. I then removed the leftover test `default-fee`; the
+Organization now holds only `payment-recording: off` (before the run it had no extension — both read as Off).
+
+### Task F — Dictation
+🎤 on Complaint, Findings, Plan (`webkitSpeechRecognition` exists in headless Chromium; buttons present, tooltip).
+Audio itself can't be exercised headless; `insertDictation` (caret insert) has tests. security.md updated.
+
+### Task G — Fix-ups
+1. Queue-row Finish visit → patient page with the panel open, **no writes** until the doctor saves (landed in the C
+   commit, since removing the note-less finish was part of the new model).
+2. **Duplicates did not reproduce** on the production build: 9 FHIR requests per cold load, each exactly once, over 3
+   doctor runs, a front-desk run, Patients list hover → click, and queue → patient. Differences from the live app
+   I couldn't rule out without loading it (I didn't): Cloudflare Workers runtime, Lovable's injected scripts.
+   **Found instead:** `AllergyIntolerance` started ~850 ms late (the allergies line mounts after the Patient
+   arrives); now at +1 ms with the others.
+3. `--clear` walks from the day's demo-tagged visits through everything that references them, tagged or not, children
+   first. On the run: **82 deleted** (14 Appointments incl. a follow-up, 10 Encounters incl. one checked in from
+   that follow-up on 28 Nov, 56 vitals, a note, an Invoice); the ZZTest visit and a test booking, not linked to a
+   demo visit, were left alone. Second run: 80 deleted, day empty.
+4. **SNOMED:** all 33 codes looked up with `CodeSystem/$lookup` on tx.fhir.org — **all exist and are active; none
+   wrong.** The 18 not on the tenant: 386661006 Fever · 34014006 *Viral disease* · 25374005 *Gastroenteritis* ·
+   62315008 *Diarrhea* · 4834000 Typhoid fever · 61462000 Malaria · 68566005 *Urinary tract infectious disease* ·
+   230572002 *Neuropathy due to diabetes mellitus* · 302866003 *Hypoglycemia* · 281239006 *Acute asthma* ·
+   195951007 *Acute exacerbation of COPD* · 25064002 Headache · 404640003 Dizziness · 4556007 Gastritis ·
+   235595009 *Gastroesophageal reflux disease* · 9826008 Conjunctivitis · 128869009 *Infestation by Sarcoptes
+   scabiei var hominis* · 47382004 *Dermatophytosis* · 197480006 Anxiety disorder · 54150009 *Upper respiratory
+   infection* (italics: SNOMED's term differs from our label). Change made: `coding.display` now carries SNOMED's
+   preferred term; the doctor's label stays `code.text`.
+
+### Network (production build)
+| Action | FHIR requests |
+|---|---|
+| Queue, doctor | 1 (day) |
+| Queue, front desk | 2 (day + settings, cached 5 min); 3 in amounts mode (+ Invoices) |
+| Patient page cold | 9 (8 parallel + day), no duplicates |
+| Duplicate check | given / phone / email in parallel (one each per term) + 1 last-visits search |
+| Finish visit | 1 transaction + day refetch |
+| Open checkout | 1 batch (+ the session-cached clinic lookup, warmed) |
+| Complete checkout | **1 transaction** + day refetch (after the fixes commit; the first run also refetched the record and Invoices — fixed) |
+| Book from "To book" | 1 PUT + the To-book list refetch |
+| Prescription slip | 1 batch |
+| Save settings | 1 PUT |
+
+### Deviations / for you to decide
+1. **Patients page → "Use this patient"** opens that patient's page (there is no booking to continue there).
+2. **Invoice → Encounter link** is an extension (`invoice-encounter`), the spec's first option.
+3. **Follow-up token at check-in** is a PUT, not a conditional create like booking: two devices checking in two
+   token-less follow-ups in the same second could get the same number. Rare; say if you want it hardened.
+4. **Extra fixes not in the spec:** the allergies waterfall (G2 area); "No visits on record" only when the last-visit
+   search was complete (a Synthea patient with many visits can fill its 50-row page) — this last one is covered by
+   tsc/lint/tests only, not re-run in the browser.
+5. **Pre-existing test flake** (not changed): two `visit-queries.test.tsx` tests seed a visit "10 minutes ago" under
+   today's key, so between 00:00 and 00:10 IST they fail (seen at 00:07; 232/232 at 00:10). Bala's merge command runs
+   the tests — avoid that window or ask me to pin the fixtures' time.
+6. CL-11 (TV) now says "Planned (Stage 6)" in requirements.md, per this spec's out-of-scope line.
+
+### Tenant state
+As found: 21 patients, 0 `ZZTest`, nothing on or after 20 Nov, no proposed follow-ups, no Invoices, no visit notes,
+cast unchanged apart from the two emails. Payments **Off**. 19 Nov still has one visit that isn't mine (Aditya Varma
+walk-in, token 1), left alone.
+
+### Screens (`05-screens/`, WebP)
+dup-karth-1280, dup-email-1280/375, register-dup-prompt-1280, patients-estimated-1280/375,
+zztest-patient-estimated-1280, zztest-header-1280, finish-followup-1280/375, finish-mic-375,
+queue-checkout(-row)-1280/375, checkout-off-1280, checkout-paid-flag-1280, checkout-amounts-375,
+queue-collected-375, settings-amounts-375, settings-off-375, to-book-1280, book-follow-up-1280, rx-slip-screen,
+rx-slip-print-a5. (Patient photos are blank in some full-page captures: lazy images, as in Stage 4.)
+
+### Proposed scar-tissue entries
+- **[phoenix] To test another clinic day, shift the browser clock, not the server.** The queue and check-in only
+  work on "today". `Page.addScriptToEvaluateOnNewDocument` with a `Date` subclass offset by (target − now) lets a
+  headless run work a seeded future demo day; expect a hydration warning (#418) because SSR used the real date.
+- **[global] `innerText` follows CSS `text-transform`.** A headless wait for "Reason for visit" never matched the
+  `uppercase` eyebrow ("REASON FOR VISIT"). Wait on data text, or compare case-insensitively.
+- **[phoenix] Tests that build "today" from `Date.now() − N min` fail for N minutes after IST midnight.** Seen at
+  00:07 IST. Pin the clock (`vi.setSystemTime`) in time-of-day-sensitive fixtures.
