@@ -149,7 +149,7 @@ export function buildPatientMatchUrl(by: "given" | "phone" | "email", value: str
   return `${PROXY}/Patient?${params.toString()}`;
 }
 
-/** The newest Encounters of a few patients, for each one's "last visit" date. */
+/** The newest Encounters (50) of a few patients, for each one's "last visit" date. */
 export function buildLastVisitsUrl(patientIds: string[]): string {
   const params = new URLSearchParams({
     patient: patientIds.join(","),

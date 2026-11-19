@@ -48,9 +48,13 @@ function useMatchSearch(by: "given" | "phone" | "email", value: string | null) {
   });
 }
 
-function lastVisitText(start: string | undefined): string {
+/** The Encounter search returns at most this many (newest first) for all the matches together. */
+const LAST_VISITS_PAGE = 50;
+
+/** "Last visit 23 November 2026"; when not found, "No visits on record" only if the search was complete. */
+function lastVisitText(start: string | undefined, complete: boolean): string | null {
   const at = parseInstant(start);
-  if (!at) return "No visits on record";
+  if (!at) return complete ? "No visits on record" : null;
   const day = clinicDate(at);
   return `Last visit ${formatClinicDay(day).split(", ")[1]} ${day.slice(0, 4)}`;
 }
@@ -88,13 +92,14 @@ export function PossibleMatches({
   const ids = matches.map((m) => m.patient.id).sort();
   const visits = useQuery({
     queryKey: ["patients", "match", "last-visits", ids],
-    queryFn: async () =>
-      lastVisitDates(
-        (await searchBundleResources(buildLastVisitsUrl(ids))) as {
-          subject?: { reference?: string };
-          period?: { start?: string };
-        }[],
-      ),
+    queryFn: async () => {
+      const encounters = (await searchBundleResources(buildLastVisitsUrl(ids))) as {
+        subject?: { reference?: string };
+        period?: { start?: string };
+      }[];
+      // A patient with many newer visits can fill the page; then "none found" means "not seen".
+      return { dates: lastVisitDates(encounters), complete: encounters.length < LAST_VISITS_PAGE };
+    },
     enabled: ids.length > 0,
     staleTime: MATCH_STALE_MS,
   });
@@ -142,7 +147,9 @@ export function PossibleMatches({
         {matches.map(({ patient, label }) => {
           const mobile = patientMobile(patient);
           const summary = matchSummary(patient, today);
-          const visit = visits.data ? lastVisitText(visits.data.get(patient.id)) : null;
+          const visit = visits.data
+            ? lastVisitText(visits.data.dates.get(patient.id), visits.data.complete)
+            : null;
           return (
             <li key={patient.id} className="flex flex-wrap items-center gap-x-3 gap-y-2 p-2.5">
               <PatientAvatar patient={patient} />
