@@ -4,6 +4,7 @@
  * this file.
  */
 import type { FhirObservation } from "./clinical";
+import { vitalsLine } from "./vitals-entry";
 import { fromBase64 } from "./finish-visit";
 import type { FhirPatient } from "./patient";
 import { isFollowUp, tokenNumber, type FhirAppointment, type FhirEncounter } from "./visits";
@@ -162,4 +163,33 @@ export function medicineLine(m: Pick<RecordMedicine, "dosage" | "days">): string
   return [m.dosage || null, m.days !== null ? `${m.days} day${m.days === 1 ? "" : "s"}` : null]
     .filter(Boolean)
     .join(" · ");
+}
+
+const WEIGHT_LOINC = "29463-7";
+
+/**
+ * The slip's "Today" line: BP, pulse, temperature in °F, SpO₂ and weight, the latest of each,
+ * e.g. "BP 148/92 mmHg · Pulse 88 /min · Temp 99.1 °F · SpO₂ 97 % · Weight 61.5 kg".
+ */
+export function slipVitals(observations: FhirObservation[]): string[] {
+  const labels: Record<string, (text: string) => string> = {
+    BP: (t) => `BP ${t} mmHg`,
+    HR: (t) => `Pulse ${t} /min`,
+    "": (t) => `Temp ${t}`,
+    "SpO₂": (t) => `SpO₂ ${t}`,
+  };
+  const out = vitalsLine(observations, "F").flatMap((item) => {
+    const label = labels[item.label];
+    return label ? [label(item.text)] : [];
+  });
+  const weight = observations
+    .filter(
+      (o) =>
+        o.status !== "entered-in-error" &&
+        o.code?.coding?.some((c) => c.code === WEIGHT_LOINC) &&
+        typeof o.valueQuantity?.value === "number",
+    )
+    .sort((a, b) => (b.effectiveDateTime ?? "").localeCompare(a.effectiveDateTime ?? ""))[0];
+  if (weight) out.push(`Weight ${weight.valueQuantity!.value} kg`);
+  return out;
 }

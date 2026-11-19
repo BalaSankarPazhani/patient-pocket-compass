@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { buildVisitRecordBatch } from "./fhir-client";
 import { toBase64, visitNoteText } from "./finish-visit";
 import { TOKEN_SYSTEM } from "./visits";
-import { medicineLine, noteSections, toVisitRecord } from "./visit-record";
+import { medicineLine, noteSections, slipVitals, toVisitRecord } from "./visit-record";
 
 describe("the visit-record batch", () => {
   it("is one batch of six GET searches for one Encounter", () => {
@@ -129,5 +129,40 @@ describe("toVisitRecord", () => {
     expect(medicineLine({ dosage: "1-0-1", days: 5 })).toBe("1-0-1 · 5 days");
     expect(medicineLine({ dosage: "1-0-0", days: 1 })).toBe("1-0-0 · 1 day");
     expect(medicineLine({ dosage: "", days: null })).toBe("");
+  });
+});
+
+describe("slipVitals", () => {
+  const LOINC = "http://loinc.org";
+  const obs = (code: string, value: number, unit: string, extra = {}) => ({
+    resourceType: "Observation" as const,
+    status: "final",
+    code: { coding: [{ system: LOINC, code }] },
+    effectiveDateTime: "2026-11-22T10:00:00+05:30",
+    valueQuantity: { value, unit },
+    ...extra,
+  });
+  it("lists BP, pulse, temperature in °F, SpO₂ and weight; never RR, height or BMI", () => {
+    const bp = {
+      resourceType: "Observation" as const,
+      status: "final",
+      code: { coding: [{ system: LOINC, code: "85354-9" }] },
+      effectiveDateTime: "2026-11-22T10:00:00+05:30",
+      component: [
+        { code: { coding: [{ code: "8480-6" }] }, valueQuantity: { value: 148 } },
+        { code: { coding: [{ code: "8462-4" }] }, valueQuantity: { value: 92 } },
+      ],
+    };
+    expect(
+      slipVitals([
+        bp,
+        obs("8867-4", 88, "/min"),
+        obs("8310-5", 37.3, "Cel"),
+        obs("59408-5", 97, "%"),
+        obs("29463-7", 61.5, "kg"),
+        obs("8302-2", 158, "cm"),
+        obs("9279-1", 18, "/min"),
+      ]),
+    ).toEqual(["BP 148/92 mmHg", "Pulse 88 /min", "Temp 99.1 °F", "SpO₂ 97 %", "Weight 61.5 kg"]);
   });
 });
