@@ -2,6 +2,7 @@ import {
   useEffect,
   useId,
   useMemo,
+  useRef,
   useState,
   type Dispatch,
   type KeyboardEvent,
@@ -10,6 +11,7 @@ import {
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertCircle, CalendarClock, Check, Loader2, Plus, X } from "lucide-react";
 
+import { DictationButton } from "@/components/patient-details/dictation";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -457,13 +459,25 @@ function NoteField({
   rows: number;
 }) {
   const id = useId();
+  const ref = useRef<HTMLTextAreaElement>(null);
+  const [interim, setInterim] = useState("");
   return (
     <div className="space-y-1.5">
-      <Label htmlFor={id} className="text-base">
-        {label}
-      </Label>
+      <div className="flex min-h-10 items-end justify-between gap-2">
+        <Label htmlFor={id} className="text-base">
+          {label}
+        </Label>
+        <DictationButton
+          label={label}
+          textarea={ref}
+          value={value}
+          onChange={onChange}
+          onInterim={setInterim}
+        />
+      </div>
       <Textarea
         id={id}
+        ref={ref}
         value={value}
         rows={rows}
         onChange={(e) => onChange(e.target.value)}
@@ -471,6 +485,11 @@ function NoteField({
         aria-describedby={error ? `${id}-error` : undefined}
         className="min-h-0 text-base md:text-base"
       />
+      {interim && (
+        <p className="text-base italic text-muted-foreground" aria-live="polite">
+          {interim}…
+        </p>
+      )}
       {error && (
         <p id={`${id}-error`} className="text-sm text-destructive">
           {error}
