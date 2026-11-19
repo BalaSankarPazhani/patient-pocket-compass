@@ -21,10 +21,9 @@ import {
   toConditionRows,
   toMedicationRows,
   type ConditionRow,
-  type FhirResource,
   type MedicationRow,
 } from "@/lib/clinical";
-import { buildConditionsUrl, buildMedicationsUrl, searchAll } from "@/lib/fhir-client";
+import { conditionsQuery, medicationsQuery } from "@/lib/patient-queries";
 import { cn } from "@/lib/utils";
 
 function SkeletonRows({ cols, count = 4 }: { cols: number; count?: number }) {
@@ -195,15 +194,8 @@ export function ConditionsTable({ patientId }: { patientId: string }) {
   const [showHistory, setShowHistory] = useState(false);
   const [findingsOpen, setFindingsOpen] = useState(false);
 
-  const query = useQuery({
-    queryKey: ["patients", "detail", patientId, "conditions"],
-    queryFn: () => searchAll<FhirResource>(buildConditionsUrl(patientId)),
-  });
-  const historyQuery = useQuery({
-    queryKey: ["patients", "detail", patientId, "conditions", "all"],
-    queryFn: () => searchAll<FhirResource>(buildConditionsUrl(patientId, { includeHistory: true })),
-    enabled: showHistory,
-  });
+  const query = useQuery(conditionsQuery(patientId));
+  const historyQuery = useQuery({ ...conditionsQuery(patientId, true), enabled: showHistory });
 
   const rows = query.data ? toConditionRows(query.data.resources) : [];
   const { diagnoses, findings } = groupConditionRows(rows);
@@ -315,16 +307,8 @@ function MedicationRows({ rows, muted = false }: { rows: MedicationRow[]; muted?
 export function MedicationsTable({ patientId }: { patientId: string }) {
   const [showHistory, setShowHistory] = useState(false);
 
-  const query = useQuery({
-    queryKey: ["patients", "detail", patientId, "medications"],
-    queryFn: () => searchAll<FhirResource>(buildMedicationsUrl(patientId)),
-  });
-  const historyQuery = useQuery({
-    queryKey: ["patients", "detail", patientId, "medications", "all"],
-    queryFn: () =>
-      searchAll<FhirResource>(buildMedicationsUrl(patientId, { includeHistory: true })),
-    enabled: showHistory,
-  });
+  const query = useQuery(medicationsQuery(patientId));
+  const historyQuery = useQuery({ ...medicationsQuery(patientId, true), enabled: showHistory });
 
   const rows = query.data ? toMedicationRows(query.data.resources) : [];
   const past =

@@ -1,3 +1,5 @@
+import { useEffect, useRef } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { AlertCircle, ChevronRight, Pencil, RotateCw, Users } from "lucide-react";
 
@@ -12,6 +14,58 @@ import {
   patientInitials,
   type FhirPatient,
 } from "@/lib/patient";
+import { prefetchPatientDetails } from "@/lib/patient-queries";
+
+/** How long the pointer must rest on a row before its details are prefetched. */
+const PREFETCH_DWELL_MS = 150;
+
+/** True when focus arrived by keyboard (Tab), not by a mouse click. */
+function isKeyboardFocus(el: EventTarget): boolean {
+  try {
+    return el instanceof Element && el.matches(":focus-visible");
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Prefetches a row's details page on intent: after the pointer rests on the row, or at once
+ * on keyboard focus. Only one row is ever pending; entering another row cancels it.
+ */
+function usePrefetchOnIntent() {
+  const queryClient = useQueryClient();
+  const pending = useRef<{ id: string; timer: ReturnType<typeof setTimeout> } | null>(null);
+
+  const cancel = () => {
+    if (pending.current) clearTimeout(pending.current.timer);
+    pending.current = null;
+  };
+  useEffect(() => {
+    const ref = pending;
+    return () => {
+      if (ref.current) clearTimeout(ref.current.timer);
+    };
+  }, []);
+
+  return {
+    onPointerEnter: (id: string) => {
+      cancel();
+      const timer = setTimeout(() => {
+        pending.current = null;
+        prefetchPatientDetails(queryClient, id);
+      }, PREFETCH_DWELL_MS);
+      pending.current = { id, timer };
+    },
+    onPointerLeave: (id: string) => {
+      if (pending.current?.id === id) cancel();
+    },
+    onFocus: (id: string, target: EventTarget) => {
+      if (!isKeyboardFocus(target)) return;
+      cancel();
+      prefetchPatientDetails(queryClient, id);
+    },
+  };
+}
 
 interface Props {
   patients: FhirPatient[];
@@ -24,6 +78,7 @@ interface Props {
 
 export function PatientTable({ patients, isLoading, error, searchTerm, onRetry, onEdit }: Props) {
   const navigate = useNavigate();
+  const prefetch = usePrefetchOnIntent();
   if (error && patients.length === 0) {
     return (
       <div className="p-6">
@@ -96,6 +151,9 @@ export function PatientTable({ patients, isLoading, error, searchTerm, onRetry, 
                   if (!p.id || (e.target as HTMLElement).closest("a,button")) return;
                   void navigate({ to: "/patient/$id", params: { id: p.id } });
                 }}
+                onPointerEnter={p.id ? () => prefetch.onPointerEnter(p.id!) : undefined}
+                onPointerLeave={p.id ? () => prefetch.onPointerLeave(p.id!) : undefined}
+                onFocus={p.id ? (e) => prefetch.onFocus(p.id!, e.target) : undefined}
               >
                 <TableCell className="pl-6">
                   <div className="flex items-center gap-3">

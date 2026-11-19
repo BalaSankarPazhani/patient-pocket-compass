@@ -8,7 +8,8 @@ import type { VitalsView } from "@/components/patient-details/vital-card";
 import { VitalsSection } from "@/components/patient-details/vitals-section";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { FhirRequestError, getPatient } from "@/lib/fhir-client";
+import { FhirRequestError } from "@/lib/fhir-client";
+import { patientQuery as patientQueryOptions } from "@/lib/patient-queries";
 import { ageInYears, formatBirthDate, patientDisplayName, patientInitials } from "@/lib/patient";
 
 export const Route = createFileRoute("/patient/$id")({
@@ -41,10 +42,7 @@ function PatientDetailsPage() {
   const { view = "chart" } = Route.useSearch();
   const navigate = useNavigate({ from: Route.fullPath });
 
-  const patientQuery = useQuery({
-    queryKey: ["patients", "detail", id],
-    queryFn: () => getPatient(id),
-  });
+  const patientQuery = useQuery(patientQueryOptions(id));
   const patient = patientQuery.data;
   const notFound =
     patientQuery.error instanceof FhirRequestError &&

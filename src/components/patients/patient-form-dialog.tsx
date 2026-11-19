@@ -17,7 +17,8 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
-import { createPatient, getPatient, isVersionConflict, updatePatient } from "@/lib/fhir-client";
+import { createPatient, isVersionConflict, updatePatient } from "@/lib/fhir-client";
+import { patientQuery } from "@/lib/patient-queries";
 import {
   EARLIEST_BIRTH_DATE,
   GENDERS,
@@ -70,10 +71,7 @@ export function PatientFormDialog({ open, onOpenChange, patientId }: Props) {
  * carries every field on the server and the version that was actually edited.
  */
 function EditPatient({ patientId, onDone }: { patientId: string; onDone: () => void }) {
-  const query = useQuery({
-    queryKey: ["patients", "detail", patientId],
-    queryFn: () => getPatient(patientId),
-  });
+  const query = useQuery(patientQuery(patientId));
   // Bumped by "Reload" so the form restarts from the freshly fetched version.
   const [reloads, setReloads] = useState(0);
 
