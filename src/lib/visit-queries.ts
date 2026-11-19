@@ -16,16 +16,20 @@ import {
 } from "@tanstack/react-query";
 import { toast } from "sonner";
 
+import type { FhirObservation } from "./clinical";
 import { clinicDate, clinicDayBounds } from "./clinic-time";
 import {
   buildClinicUrl,
   createResource,
   getDayVisits,
   isVersionConflict,
+  postTransaction,
   searchBundleResources,
   updateResource,
   type DayVisitsResult,
 } from "./fhir-client";
+import { latestHeightQuery, vitalsKey } from "./patient-queries";
+import { buildVitalsTransaction, type VitalsValues } from "./vitals-entry";
 import type { FhirPatient } from "./patient";
 import { patientDisplayName } from "./patient";
 import {
@@ -71,19 +75,31 @@ export const clinicQuery = queryOptions({
   gcTime: Infinity,
   queryFn: async (): Promise<ClinicRefs> => {
     const resources = (await searchBundleResources(
-      buildClinicUrl(ID_SYSTEM, "anu-darshini-doctor"),
-    )) as { resourceType?: string; id?: string }[];
+      buildClinicUrl(ID_SYSTEM, ["anu-darshini-doctor", "sheikh-rahman-frontdesk"]),
+    )) as {
+      resourceType?: string;
+      id?: string;
+      identifier?: { system?: string; value?: string }[];
+    }[];
     const find = (type: string) => resources.find((r) => r.resourceType === type);
-    const doctor = find("Practitioner");
+    const practitioner = (value: string) =>
+      resources.find(
+        (r) =>
+          r.resourceType === "Practitioner" &&
+          r.identifier?.some((i) => i.system === ID_SYSTEM && i.value === value),
+      );
+    const doctor = practitioner("anu-darshini");
+    const frontDesk = practitioner("sheikh-rahman");
     const location = find("Location");
     const organization = find("Organization");
-    if (!doctor?.id || !location?.id || !organization?.id) {
+    if (!doctor?.id || !frontDesk?.id || !location?.id || !organization?.id) {
       throw new Error(
         "The clinic's records aren't on the FHIR server yet. Ask the operator to run seed-clinic.",
       );
     }
     return {
       doctor: { reference: `Practitioner/${doctor.id}`, display: "Dr. Anu Darshini" },
+      frontDesk: { reference: `Practitioner/${frontDesk.id}`, display: "Mr. Sheikh Rahman" },
       location: { reference: `Location/${location.id}`, display: "Swasthya Clinic OPD" },
       organization: { reference: `Organization/${organization.id}`, display: "Swasthya Clinic" },
     };
@@ -111,11 +127,20 @@ function patchDay(
     /** id of the cached (optimistic) Encounter the saved one replaces. */
     replaceEncounterId?: string | undefined;
     patient?: FhirPatient | null;
+    observations?: FhirObservation[];
+    /** ids of cached (optimistic) Observations to drop. */
+    removeObservationIds?: string[];
   },
 ) {
   queryClient.setQueryData<DayVisitsResult>(dayVisitsKey(date), (day) => {
     if (!day) return day;
     let { appointments, encounters, patients } = day;
+    let observations = day.observations ?? [];
+    if (changes.removeObservationIds?.length) {
+      const drop = new Set(changes.removeObservationIds);
+      observations = observations.filter((o) => !o.id || !drop.has(o.id));
+    }
+    if (changes.observations?.length) observations = [...observations, ...changes.observations];
     if (changes.appointment) appointments = upsert(appointments, changes.appointment);
     if (changes.encounter) {
       encounters = upsert(
@@ -127,7 +152,7 @@ function patchDay(
     if (changes.patient?.id && !patients.some((p) => p.id === changes.patient!.id)) {
       patients = [...patients, changes.patient];
     }
-    return { ...day, appointments, encounters, patients };
+    return { ...day, appointments, encounters, patients, observations };
   });
 }
 
@@ -240,6 +265,7 @@ export function useVisitActions() {
         const cachedClinic = queryClient.getQueryData(clinicQuery.queryKey) ?? null;
         const placeholderClinic: ClinicRefs = cachedClinic ?? {
           doctor: {},
+          frontDesk: {},
           location: {},
           organization: {},
         };
@@ -357,4 +383,97 @@ export async function bookVisit(
   if (encounter) patchDay(queryClient, input.date, { encounter });
   void queryClient.invalidateQueries({ queryKey: dayVisitsKey(input.date) });
   return { appointment, encounter, token };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Vitals at the front desk (spec 03 E)
+
+export interface RecordVitalsInput {
+  visit: Visit;
+  values: VitalsValues;
+}
+
+function vitalsBundle(visit: Visit, values: VitalsValues, performer: Reference, now: Date) {
+  const encounter = visit.encounter;
+  if (!encounter?.id) throw new Error("Check the patient in first.");
+  if (!visit.patientId) throw new Error("The visit has no patient.");
+  return buildVitalsTransaction({
+    values,
+    patient: {
+      reference: `Patient/${visit.patientId}`,
+      ...(visit.patient ? { display: patientDisplayName(visit.patient) } : {}),
+    },
+    encounter: { ...encounter, id: encounter.id },
+    performer,
+    now,
+  });
+}
+
+/**
+ * Saves a visit's vitals and moves it to "Ready for doctor" in ONE request: a FHIR transaction
+ * with an Observation per vital and the Encounter update (If-Match on its version). The server
+ * applies all of it or none. Optimistic: the row moves and shows its vitals at once, and rolls
+ * back if the server refuses. The caller shows errors (the dialog stays open with the values).
+ */
+export function useRecordVitals() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationKey: VISIT_MUTATION,
+    mutationFn: async ({ visit, values }: RecordVitalsInput) => {
+      const clinic = await queryClient.fetchQuery(clinicQuery);
+      const bundle = vitalsBundle(visit, values, clinic.frontDesk, new Date());
+      const response = await postTransaction(bundle);
+      const saved = (response.entry ?? []).flatMap((e) => (e.resource ? [e.resource] : []));
+      return {
+        date: visitDate(visit),
+        encounter: saved.find((r) => r.resourceType === "Encounter") as FhirEncounter | undefined,
+        observations: saved.filter((r) => r.resourceType === "Observation") as FhirObservation[],
+      };
+    },
+    onMutate: async ({ visit, values }) => {
+      const date = visitDate(visit);
+      const key = dayVisitsKey(date);
+      await queryClient.cancelQueries({ queryKey: key });
+      const previous = queryClient.getQueryData<DayVisitsResult>(key);
+      const optimisticIds: string[] = [];
+      try {
+        const performer = queryClient.getQueryData(clinicQuery.queryKey)?.frontDesk ?? {};
+        const bundle = vitalsBundle(visit, values, performer, new Date());
+        const observations = bundle.entry
+          .filter((e) => e.resource.resourceType === "Observation")
+          .map((e, i) => {
+            const id = `${OPTIMISTIC_PREFIX}obs-${visit.id}-${i}`;
+            optimisticIds.push(id);
+            return { ...(e.resource as FhirObservation), id };
+          });
+        const encounter = bundle.entry.find((e) => e.resource.resourceType === "Encounter")
+          ?.resource as FhirEncounter | undefined;
+        patchDay(queryClient, date, { ...(encounter ? { encounter } : {}), observations });
+      } catch {
+        // mutationFn throws the same error and the caller reports it.
+      }
+      return { previous, date, optimisticIds };
+    },
+    onError: (_error, _input, context) => {
+      if (context?.previous) queryClient.setQueryData(dayVisitsKey(context.date), context.previous);
+    },
+    onSuccess: ({ date, encounter, observations }, { visit, values }, context) => {
+      patchDay(queryClient, date, {
+        ...(encounter ? { encounter } : {}),
+        observations,
+        removeObservationIds: context?.optimisticIds ?? [],
+      });
+      if (visit.patientId) {
+        // The details page refetches its vitals when it is next shown; nothing else is fetched.
+        void queryClient.invalidateQueries({ queryKey: vitalsKey(visit.patientId) });
+        if (values.height !== undefined) {
+          queryClient.setQueryData(latestHeightQuery(visit.patientId).queryKey, values.height);
+        }
+      }
+      const who = visit.patient ? patientDisplayName(visit.patient) : "Patient";
+      toast.success(`Vitals recorded: ${who} is ready for the doctor`);
+    },
+    onSettled: (_data, _error, { visit }) =>
+      queryClient.invalidateQueries({ queryKey: dayVisitsKey(visitDate(visit)) }),
+  });
 }

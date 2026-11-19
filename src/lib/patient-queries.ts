@@ -8,10 +8,12 @@ import { queryOptions, type QueryClient } from "@tanstack/react-query";
 import { VITALS_QUERY_CODES, type FhirObservation, type FhirResource } from "./clinical";
 import {
   buildConditionsUrl,
+  buildLatestObservationUrl,
   buildMedicationsUrl,
   buildVitalsUrl,
   getPatient,
   searchAll,
+  searchBundleResources,
 } from "./fhir-client";
 
 export const patientDetailKey = (id: string) => ["patients", "detail", id] as const;
@@ -23,9 +25,11 @@ export function patientQuery(id: string) {
   });
 }
 
+export const vitalsKey = (id: string) => [...patientDetailKey(id), "vitals"] as const;
+
 export function vitalsQuery(id: string) {
   return queryOptions({
-    queryKey: [...patientDetailKey(id), "vitals"],
+    queryKey: vitalsKey(id),
     queryFn: () => searchAll<FhirObservation>(buildVitalsUrl(id, VITALS_QUERY_CODES)),
   });
 }
@@ -60,4 +64,25 @@ export function prefetchPatientDetails(queryClient: QueryClient, id: string): vo
   void queryClient.prefetchQuery(vitalsQuery(id));
   void queryClient.prefetchQuery(conditionsQuery(id));
   void queryClient.prefetchQuery(medicationsQuery(id));
+}
+
+const HEIGHT_LOINC = "8302-2";
+
+/**
+ * The patient's latest height in cm (one small request), to prefill the vitals form; null when
+ * none is recorded in cm. Kept apart from the vitals query so opening the form doesn't download
+ * every vital.
+ */
+export function latestHeightQuery(id: string) {
+  return queryOptions({
+    queryKey: [...patientDetailKey(id), "latest-height"],
+    staleTime: 5 * 60_000,
+    queryFn: async (): Promise<number | null> => {
+      const [obs] = (await searchBundleResources(
+        buildLatestObservationUrl(id, HEIGHT_LOINC),
+      )) as FhirObservation[];
+      const q = obs?.valueQuantity;
+      return typeof q?.value === "number" && (q.unit ?? q.code) === "cm" ? q.value : null;
+    },
+  });
 }

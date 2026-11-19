@@ -3,6 +3,7 @@
  * transition and the queue/appointments rows the screens render. No network here; mutations live
  * in visit-queries.ts.
  */
+import type { FhirObservation } from "./clinical";
 import { clinicDate, minutesBetween, parseInstant, toClinicIso, SLOT_MINUTES } from "./clinic-time";
 import type { FhirPatient } from "./patient";
 
@@ -84,6 +85,8 @@ export interface FhirEncounter {
 /** References to the clinic's own resources, found by identifier (never created by the app). */
 export interface ClinicRefs {
   doctor: Reference;
+  /** Mr. Sheikh Rahman, the performer of vitals taken at the desk. */
+  frontDesk: Reference;
   location: Reference;
   organization: Reference;
 }
@@ -282,6 +285,8 @@ export interface DayBundle {
   appointments: FhirAppointment[];
   encounters: FhirEncounter[];
   patients: FhirPatient[];
+  /** Observations recorded on the day's Encounters (the vitals taken at the desk). */
+  observations?: FhirObservation[];
 }
 
 export interface Visit {
@@ -299,6 +304,8 @@ export interface Visit {
   finishedAt: Date | null;
   type: VisitType;
   reason: string;
+  /** Observations recorded on this visit's Encounter. */
+  observations: FhirObservation[];
 }
 
 function refId(ref: Reference | undefined, type: string): string | null {
@@ -351,6 +358,11 @@ function stageOf(appointment: FhirAppointment, encounter: FhirEncounter | null):
 /** Joins a day's Appointments with their Encounter and Patient. */
 export function toVisits(bundle: DayBundle): Visit[] {
   const patients = new Map(bundle.patients.map((p) => [p.id, p]));
+  const observations = new Map<string, FhirObservation[]>();
+  for (const o of bundle.observations ?? []) {
+    const id = refId(o["encounter"] as Reference | undefined, "Encounter");
+    if (id) observations.set(id, [...(observations.get(id) ?? []), o]);
+  }
   const encounters = new Map<string, FhirEncounter>();
   for (const e of bundle.encounters) {
     for (const ref of e.appointment ?? []) {
@@ -383,6 +395,7 @@ export function toVisits(bundle: DayBundle): Visit[] {
           : null,
         type: walkIn ? "walk-in" : "routine",
         reason: a.reasonCode?.[0]?.text ?? "",
+        observations: (encounter?.id && observations.get(encounter.id)) || [],
       };
     });
 }

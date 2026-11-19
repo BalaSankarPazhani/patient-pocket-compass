@@ -1,14 +1,25 @@
+import { useState } from "react";
 import {
+  Activity,
   Ban,
   DoorOpen,
   Loader2,
   LogIn,
   MoreHorizontal,
-  Send,
   UserX,
   CheckCheck,
 } from "lucide-react";
 
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -16,6 +27,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { RecordVitalsDialog } from "@/components/visits/record-vitals-dialog";
 import { useOpenVisit } from "@/hooks/use-open-visit";
 import type { Role } from "@/hooks/use-role";
 import { patientDisplayName } from "@/lib/patient";
@@ -25,7 +37,8 @@ import { canCheckIn, canMarkNoShow, type Visit } from "@/lib/visits";
 type Actions = ReturnType<typeof useVisitActions>;
 
 /**
- * The buttons a row offers the current role. Front desk: Check in, Send to doctor, and No-show /
+ * The buttons a row offers the current role. Front desk: Check in, Record vitals (which also
+ * sends the patient to the doctor) or, for urgent cases, Send without vitals, and No-show /
  * Cancel for booked visits. Doctor: Call in (opens the patient) and Finish visit.
  */
 export function VisitActions({
@@ -40,6 +53,8 @@ export function VisitActions({
   actions: Actions;
 }) {
   const openVisit = useOpenVisit();
+  const [vitalsOpen, setVitalsOpen] = useState(false);
+  const [confirmSend, setConfirmSend] = useState(false);
   const pending = actions.pendingIds.has(visit.id);
   const who = visit.patient ? patientDisplayName(visit.patient) : "patient";
   const spinner = pending ? <Loader2 className="animate-spin" /> : null;
@@ -62,15 +77,51 @@ export function VisitActions({
           </Button>
         )}
         {visit.stage === "front-desk" && visit.encounter && (
-          <Button
-            className={big}
-            disabled={pending}
-            onClick={() => actions.run("send-to-doctor", visit)}
-            aria-label={`Send ${who} to the doctor`}
-          >
-            {spinner ?? <Send />} Send to doctor
-          </Button>
+          // Stacked, so the action column keeps the width of one button and rows stay aligned.
+          <div className="flex flex-col items-end gap-0.5">
+            <Button
+              className={big}
+              disabled={pending}
+              onClick={() => setVitalsOpen(true)}
+              aria-label={`Record vitals for ${who}`}
+            >
+              {spinner ?? <Activity />} Record vitals
+            </Button>
+            <Button
+              variant="ghost"
+              className="h-10 px-2 text-sm font-normal text-muted-foreground"
+              disabled={pending}
+              onClick={() => setConfirmSend(true)}
+              aria-label={`Send ${who} to the doctor without vitals`}
+            >
+              Send without vitals
+            </Button>
+          </div>
         )}
+        {/* Mounted while open even if the row moves on, so a failed save keeps its values. */}
+        {(vitalsOpen || (visit.stage === "front-desk" && visit.encounter)) && (
+          <RecordVitalsDialog visit={visit} open={vitalsOpen} onOpenChange={setVitalsOpen} />
+        )}
+        <AlertDialog open={confirmSend} onOpenChange={setConfirmSend}>
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>Send {who} without vitals?</AlertDialogTitle>
+              <AlertDialogDescription className="text-base">
+                For urgent cases. The doctor will see no vitals for this visit, and they can't be
+                added from the desk afterwards.
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel className="h-11 text-base">Go back</AlertDialogCancel>
+              <AlertDialogAction
+                className="h-11 text-base"
+                onClick={() => actions.run("send-to-doctor", visit)}
+              >
+                Send to doctor
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
         {booked && (
           <DropdownMenu>
             <DropdownMenuTrigger asChild>

@@ -1,3 +1,4 @@
+import type { FhirObservation } from "./clinical";
 import { isSubsetted, patientVersionId, type FhirPatient } from "./patient";
 import type { FhirAppointment, FhirEncounter } from "./visits";
 
@@ -201,6 +202,11 @@ export async function searchAll<T extends { resourceType?: string }>(url: string
   return { resources, truncated: Boolean(next) };
 }
 
+/** The patient's latest Observation with this LOINC code (e.g. height, to prefill the form). */
+export function buildLatestObservationUrl(patientId: string, code: string): string {
+  return `${PROXY}/Observation?subject=Patient/${encodeURIComponent(patientId)}&code=${code}&_sort=-date&_count=1`;
+}
+
 export function buildVitalsUrl(patientId: string, codes: string[]): string {
   return `${PROXY}/Observation?subject=Patient/${encodeURIComponent(patientId)}&code=${codes.join(",")}&_count=${BULK_PAGE_SIZE}`;
 }
@@ -233,8 +239,9 @@ const DAY_PATIENT_ELEMENTS = "Patient.name,Patient.gender,Patient.birthDate,Pati
 const DAY_PAGE_SIZE = 200;
 
 /**
- * One request for a clinic day: its Appointments, their Patients (subsetted) and the Encounters
- * that point at them. `start`/`end` are the day's bounds as instants.
+ * One request for a clinic day: its Appointments, their Patients (subsetted), the Encounters
+ * that point at them and (`:iterate`) the Observations recorded on those Encounters — the vitals
+ * the queue shows. `start`/`end` are the day's bounds as instants.
  */
 export function buildDayVisitsUrl(start: string, end: string): string {
   const params = new URLSearchParams();
@@ -242,6 +249,7 @@ export function buildDayVisitsUrl(start: string, end: string): string {
   params.append("date", `lt${end}`);
   params.append("_include", "Appointment:patient");
   params.append("_revinclude", "Encounter:appointment");
+  params.append("_revinclude:iterate", "Observation:encounter");
   params.append("_elements", DAY_PATIENT_ELEMENTS);
   params.append("_count", String(DAY_PAGE_SIZE));
   return `${PROXY}/Appointment?${params.toString()}`;
@@ -251,6 +259,8 @@ export interface DayVisitsResult {
   appointments: FhirAppointment[];
   encounters: FhirEncounter[];
   patients: FhirPatient[];
+  /** Observations (vitals) recorded on the day's Encounters. */
+  observations: FhirObservation[];
   /** True when the day has more appointments than one page holds. */
   truncated: boolean;
 }
@@ -266,6 +276,7 @@ export async function getDayVisits(start: string, end: string): Promise<DayVisit
     appointments: [],
     encounters: [],
     patients: [],
+    observations: [],
     truncated: Boolean(bundle.link?.some((l) => l.relation === "next")),
   };
   for (const e of bundle.entry ?? []) {
@@ -273,17 +284,18 @@ export async function getDayVisits(start: string, end: string): Promise<DayVisit
     if (r?.resourceType === "Appointment") result.appointments.push(r as FhirAppointment);
     else if (r?.resourceType === "Encounter") result.encounters.push(r as FhirEncounter);
     else if (r?.resourceType === "Patient") result.patients.push(r as FhirPatient);
+    else if (r?.resourceType === "Observation") result.observations.push(r as FhirObservation);
   }
   return result;
 }
 
 /**
- * The clinic's own resources in one request: Dr. Anu's PractitionerRole (found by identifier)
- * with its Practitioner, Location and Organization included.
+ * The clinic's own resources in one request: the PractitionerRoles found by identifier (Dr. Anu's
+ * and the front desk's) with their Practitioners, Location and Organization included.
  */
-export function buildClinicUrl(identifierSystem: string, roleIdentifier: string): string {
+export function buildClinicUrl(identifierSystem: string, roleIdentifiers: string[]): string {
   const params = new URLSearchParams();
-  params.append("identifier", `${identifierSystem}|${roleIdentifier}`);
+  params.append("identifier", roleIdentifiers.map((id) => `${identifierSystem}|${id}`).join(","));
   params.append("_include", "PractitionerRole:practitioner");
   params.append("_include", "PractitionerRole:location");
   params.append("_include", "PractitionerRole:organization");
@@ -338,4 +350,31 @@ export async function updateResource<T extends VersionedResource>(resource: T): 
   );
   if (!saved) throw new FhirRequestError(200, "The FHIR server didn't return the saved record.");
   return saved;
+}
+
+export interface TransactionResponse {
+  resourceType: "Bundle";
+  type?: string;
+  entry?: {
+    resource?: { resourceType?: string; id?: string };
+    response?: { status?: string; location?: string };
+  }[];
+}
+
+/**
+ * Posts a FHIR transaction Bundle to the server base. The server applies every entry or none;
+ * with return=representation each response entry carries the saved resource.
+ */
+export async function postTransaction(bundle: {
+  resourceType: "Bundle";
+}): Promise<TransactionResponse> {
+  const response = await fhirFetch<TransactionResponse>(PROXY, {
+    method: "POST",
+    headers: writeHeaders,
+    body: JSON.stringify(bundle),
+  });
+  if (response.resourceType !== "Bundle") {
+    throw new FhirRequestError(200, "The FHIR server returned an unexpected response.");
+  }
+  return response;
 }

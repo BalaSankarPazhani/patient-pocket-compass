@@ -30,6 +30,7 @@ export interface FhirResource {
 interface ObservationComponent {
   code?: FhirCodeableConcept;
   valueQuantity?: FhirQuantity;
+  interpretation?: FhirCodeableConcept[];
 }
 export interface FhirObservation extends FhirResource {
   resourceType: "Observation";

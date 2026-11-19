@@ -24,6 +24,7 @@ import {
 
 const clinic: ClinicRefs = {
   doctor: { reference: "Practitioner/anu", display: "Dr. Anu Darshini" },
+  frontDesk: { reference: "Practitioner/sheikh", display: "Mr. Sheikh Rahman" },
   location: { reference: "Location/opd", display: "Swasthya Clinic OPD" },
   organization: { reference: "Organization/clinic", display: "Swasthya Clinic" },
 };
