@@ -77,7 +77,8 @@ function PatientsPage() {
               Patients
             </h1>
             <p className="mt-2 max-w-xl text-muted-foreground">
-              {clinicName ? `${clinicName}'s` : "The clinic's"} patient register — read from and saved to FHIR R4.
+              {clinicName ? `${clinicName}'s` : "The clinic's"} patient register — read from and
+              saved to FHIR R4.
             </p>
           </div>
           <Button size="lg" onClick={openCreate} className="px-5">
