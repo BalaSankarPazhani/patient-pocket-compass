@@ -24,17 +24,19 @@ import { checkDuringVisit, type Reminder } from "@/lib/reminders";
 
 /**
  * "Check during this visit" reminders for a patient, from the queries the patient page has
- * already made (same keys: no extra request). `reminders` is null until everything has loaded;
- * `failed` names the sources that didn't load.
+ * already made (same keys). `reminders` is null until everything has loaded; `failed` names the
+ * sources that didn't load. `reuse`: use what is cached without refetching when this mounts
+ * (Finish visit opens minutes after the page loaded; it must not add requests).
  */
-export function useReminders(patientId: string, now: Date) {
+export function useReminders(patientId: string, now: Date, { reuse = false } = {}) {
   const [tempUnit] = useTempUnit();
-  const patient = useQuery(patientQuery(patientId));
-  const conditions = useQuery(conditionsQuery(patientId));
-  const medications = useQuery(medicationsQuery(patientId));
-  const labs = useQuery(labsQuery(patientId));
-  const vitals = useQuery(vitalsQuery(patientId));
-  const smoking = useQuery(smokingStatusQuery(patientId));
+  const opts = reuse ? { refetchOnMount: false } : {};
+  const patient = useQuery({ ...patientQuery(patientId), ...opts });
+  const conditions = useQuery({ ...conditionsQuery(patientId), ...opts });
+  const medications = useQuery({ ...medicationsQuery(patientId), ...opts });
+  const labs = useQuery({ ...labsQuery(patientId), ...opts });
+  const vitals = useQuery({ ...vitalsQuery(patientId), ...opts });
+  const smoking = useQuery({ ...smokingStatusQuery(patientId), ...opts });
   const today = clinicDate(now);
 
   const sources = [

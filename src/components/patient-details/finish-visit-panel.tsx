@@ -146,9 +146,11 @@ function FinishVisitForm({
 }) {
   const queryClient = useQueryClient();
   const finish = useFinishVisit();
+  // The page already loaded them: opening the panel adds no request.
   const conditions = useQuery({
     ...conditionsQuery(visit.patientId ?? ""),
     enabled: Boolean(visit.patientId),
+    refetchOnMount: false,
   });
   const active = useMemo(
     () =>

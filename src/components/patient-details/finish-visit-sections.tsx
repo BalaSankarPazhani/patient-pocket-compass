@@ -42,7 +42,7 @@ export function VisitRemindersSection({
   onAppendPlan: (text: string) => void;
 }) {
   const id = useId();
-  const { reminders, failed } = useReminders(patientId, now);
+  const { reminders, failed } = useReminders(patientId, now, { reuse: true });
   const [toggled, setToggled] = useState<boolean | null>(null);
   const count = reminders?.length ?? 0;
   const open = toggled ?? count > 0;
