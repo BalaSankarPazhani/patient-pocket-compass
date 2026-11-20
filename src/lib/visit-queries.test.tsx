@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 
 import { buildDayVisitsUrl, type DayVisitsResult } from "./fhir-client";
 import { clinicDate } from "./clinic-time";
@@ -15,8 +15,17 @@ import {
 } from "./visit-queries";
 import { TOKEN_SYSTEM, queueStats, toVisits, type FhirAppointment } from "./visits";
 
+// A fixed clinic morning: the visits below arrive "10 minutes ago" on "today", which fails just
+// after midnight IST with the real clock. Only Date is faked; timers stay real for waitFor.
+vi.useFakeTimers({ toFake: ["Date"] });
+vi.setSystemTime(new Date("2026-11-24T11:30:00+05:30"));
+
 afterEach(() => {
   vi.unstubAllGlobals();
+});
+
+afterAll(() => {
+  vi.useRealTimers();
 });
 
 const clinic = {
