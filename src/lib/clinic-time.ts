@@ -122,10 +122,61 @@ export function formatClinicDay(date: string): string {
   return `${weekday}, ${d} ${MONTHS[m - 1]}`;
 }
 
-/** Bookable HH:MM start times on any day: 15-minute steps inside the opening sessions. */
-export function slotTimes(): string[] {
+// ---------------------------------------------------------------------------------------------
+// Opening hours (spec 07 D2). The clinic's hours live on its Location (hoursOfOperation, read in
+// clinic-settings.ts); SESSIONS above is only the fallback when the Location has none.
+
+export const WEEKDAYS_FHIR = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"] as const;
+export type Weekday = (typeof WEEKDAYS_FHIR)[number];
+
+/** One opening session, clinic-local "HH:MM" [start, end). */
+export interface Session {
+  start: string;
+  end: string;
+}
+
+/** The clinic's week: each weekday's sessions in order; none = closed. */
+export type OpeningHours = Record<Weekday, Session[]>;
+
+/** "HH:MM" → minutes after midnight; NaN when malformed. */
+export function hhmmMinutes(hhmm: string): number {
+  const m = /^(\d{2}):(\d{2})(?::\d{2})?$/.exec(hhmm);
+  if (!m) return NaN;
+  const h = Number(m[1]);
+  const min = Number(m[2]);
+  return h < 24 && min < 60 ? h * 60 + min : NaN;
+}
+
+/** The FHIR weekday code of a YYYY-MM-DD date. */
+export function weekdayOf(date: string): Weekday {
+  const [y, m, d] = date.split("-").map(Number) as [number, number, number];
+  // getUTCDay: 0 = Sunday.
+  return WEEKDAYS_FHIR[(new Date(Date.UTC(y, m - 1, d)).getUTCDay() + 6) % 7]!;
+}
+
+/** The sessions on `date` as minute ranges: the clinic's hours, or SESSIONS when it has none. */
+function sessionsOn(date: string, hours: OpeningHours | null | undefined) {
+  if (!hours) return SESSIONS.map((s) => ({ start: s.start, end: s.end }));
+  return hours[weekdayOf(date)]
+    .map((s) => ({ start: hhmmMinutes(s.start), end: hhmmMinutes(s.end) }))
+    .filter((s) => s.start < s.end);
+}
+
+/** True when the clinic has at least one session on `date`. */
+export function isOpenOn(date: string, hours: OpeningHours | null | undefined): boolean {
+  return sessionsOn(date, hours).length > 0;
+}
+
+/**
+ * Bookable HH:MM start times on `date`: 15-minute steps inside that day's sessions (none on a
+ * closed day). Without hours (or without a date) the fallback SESSIONS apply.
+ */
+export function slotTimes(date?: string, hours?: OpeningHours | null): string[] {
+  const sessions = date
+    ? sessionsOn(date, hours)
+    : SESSIONS.map((s) => ({ start: s.start, end: s.end }));
   const out: string[] = [];
-  for (const s of SESSIONS) {
+  for (const s of sessions) {
     for (let t = s.start; t + SLOT_MINUTES <= s.end; t += SLOT_MINUTES) {
       out.push(`${pad(Math.floor(t / 60))}:${pad(t % 60)}`);
     }
@@ -133,14 +184,16 @@ export function slotTimes(): string[] {
   return out;
 }
 
-/** Slots on `date` that have not started yet at `now` (all of them for a future day). */
-export function availableSlots(date: string, now: Date = new Date()): string[] {
+/** Slots on `date` that have not started yet at `now` (all of that day's for a future day). */
+export function availableSlots(
+  date: string,
+  hours: OpeningHours | null | undefined,
+  now: Date = new Date(),
+): string[] {
   const today = clinicDate(now);
   if (date < today) return [];
-  if (date > today) return slotTimes();
+  const all = slotTimes(date, hours);
+  if (date > today) return all;
   const nowMinutes = clinicMinutes(now);
-  return slotTimes().filter((t) => {
-    const [h, m] = t.split(":").map(Number) as [number, number];
-    return h * 60 + m > nowMinutes;
-  });
+  return all.filter((t) => hhmmMinutes(t) > nowMinutes);
 }

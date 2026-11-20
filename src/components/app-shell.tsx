@@ -1,8 +1,9 @@
-import type { ReactNode } from "react";
+import { useEffect, type ReactNode } from "react";
 import { Link, useLocation } from "@tanstack/react-router";
 import { Settings } from "lucide-react";
 
 import { ROLES, useRole } from "@/hooks/use-role";
+import { useClinicProfile } from "@/lib/visit-queries";
 import { cn } from "@/lib/utils";
 
 /** The kolam mark without its background square, for use on the maroon bar. */
@@ -92,11 +93,23 @@ function RoleSwitcher() {
   );
 }
 
-/** Clinic top bar and kolam strip around every screen. Children render below the strip. */
-export function AppShell({ children }: { children: ReactNode }) {
+/**
+ * Clinic top bar and kolam strip around every screen. Children render below the strip. The
+ * clinic is called by its Organization name (spec 07 D3); `title` makes the tab "Queue · <name>".
+ */
+export function AppShell({ children, title }: { children: ReactNode; title?: string }) {
   const section = useLocation({
     select: (l) => sectionFor(l.pathname, (l.search as Record<string, unknown>)["from"]),
   });
+  const { letterhead } = useClinicProfile();
+  const name = letterhead.name;
+  const shortName = letterhead.shortName || name;
+
+  // head() runs at SSR without the clinic's records; the name replaces "Phoenix" once loaded.
+  // React rewrites <title> only when the route's own title string changes.
+  useEffect(() => {
+    if (title && name) document.title = `${title} · ${name}`;
+  }, [title, name]);
 
   return (
     <div className="min-h-screen bg-background">
@@ -111,7 +124,15 @@ export function AppShell({ children }: { children: ReactNode }) {
               <KolamMark className="h-[34px] w-[34px] shrink-0" />
               <span className="font-display text-2xl leading-none">Phoenix</span>
             </Link>
-            <span className="text-sm text-[#F3E3CF]">Swasthya Clinic · Pondicherry</span>
+            <span className="min-h-5 text-sm text-[#F3E3CF]">
+              {name && (
+                <>
+                  <span className="hidden sm:inline">{name}</span>
+                  <span className="sm:hidden">{shortName}</span>
+                  {letterhead.city && <> · {letterhead.city}</>}
+                </>
+              )}
+            </span>
           </div>
 
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1 lg:ml-auto">

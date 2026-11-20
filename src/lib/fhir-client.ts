@@ -459,12 +459,6 @@ export async function postTransaction(bundle: {
 // ---------------------------------------------------------------------------------------------
 // Checkout, follow-ups, settings and the prescription slip (spec 05)
 
-/** The clinic's Organization (whole: its extensions hold the settings), found by identifier. */
-export function buildClinicOrganizationUrl(identifierSystem: string): string {
-  const params = new URLSearchParams({ identifier: `${identifierSystem}|swasthya-clinic` });
-  return `${PROXY}/Organization?${params.toString()}`;
-}
-
 /** Follow-ups the doctor asked for and the desk hasn't booked yet, with their Patients. */
 export function buildFollowUpsToBookUrl(): string {
   const params = new URLSearchParams();

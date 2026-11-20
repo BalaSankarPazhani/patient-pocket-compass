@@ -3,6 +3,7 @@ import { useId, useMemo } from "react";
 import { Label } from "@/components/ui/label";
 import { followUpSlots, shortDay, type FollowUpRequest } from "@/lib/checkout";
 import { clinicInstant, formatClinicTime } from "@/lib/clinic-time";
+import { useClinicProfile } from "@/lib/visit-queries";
 import { cn } from "@/lib/utils";
 
 export interface Slot {
@@ -11,8 +12,9 @@ export interface Slot {
 }
 
 /**
- * Picks a day inside the doctor's requested window and a time in the clinic sessions (the same
- * 15-minute slots as booking). Days already past or with no slot left aren't offered.
+ * Picks a day inside the doctor's requested window and a time in the clinic's opening hours (the
+ * same 15-minute slots as booking). Days already past, closed or with no slot left aren't offered;
+ * a window of closed days only widens to the next open day.
  */
 export function FollowUpSlotPicker({
   request,
@@ -26,7 +28,8 @@ export function FollowUpSlotPicker({
   now: Date;
 }) {
   const id = useId();
-  const days = useMemo(() => followUpSlots(request, now), [request, now]);
+  const { hours } = useClinicProfile();
+  const days = useMemo(() => followUpSlots(request, now, hours), [request, now, hours]);
   const day = days.find((d) => d.date === value?.date) ?? null;
 
   if (days.length === 0) {

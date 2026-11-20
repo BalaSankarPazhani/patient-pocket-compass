@@ -23,10 +23,11 @@ import {
   clinicInstant,
   formatClinicDay,
   formatClinicTime,
+  isOpenOn,
 } from "@/lib/clinic-time";
 import { searchPatients } from "@/lib/fhir-client";
 import { patientAgeText, patientDisplayName, type FhirPatient } from "@/lib/patient";
-import { bookVisit, clinicQuery } from "@/lib/visit-queries";
+import { bookVisit, clinicQuery, useClinicProfile } from "@/lib/visit-queries";
 import { REASON_MAX, type VisitType } from "@/lib/visits";
 import { cn } from "@/lib/utils";
 
@@ -95,7 +96,10 @@ function BookingForm({
     void queryClient.prefetchQuery(clinicQuery);
   }, [queryClient]);
 
-  const slots = availableSlots(laterDate);
+  // The clinic's opening hours come with the clinic profile the shell already loaded.
+  const { hours } = useClinicProfile();
+  const slots = availableSlots(laterDate, hours);
+  const closedThatDay = !isOpenOn(laterDate, hours);
   useEffect(() => {
     if (slot && !slots.includes(slot)) setSlot("");
   }, [slot, slots]);
@@ -267,8 +271,14 @@ function BookingForm({
                 value={laterDate}
                 min={today}
                 onChange={(e) => e.target.value && setLaterDate(e.target.value)}
+                aria-describedby={closedThatDay ? "book-date-closed" : undefined}
                 className="h-11 text-base"
               />
+              {closedThatDay && (
+                <p id="book-date-closed" className="text-sm text-muted-foreground">
+                  The clinic is closed on {formatClinicDay(laterDate).split(",")[0]}s.
+                </p>
+              )}
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="book-time" className={cn(errors.slot && "text-destructive")}>
@@ -284,7 +294,9 @@ function BookingForm({
                 aria-invalid={Boolean(errors.slot)}
                 className="flex h-11 w-full rounded-md border border-input bg-card px-3 text-base focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
-                <option value="">{slots.length ? "Choose a time" : "No times left"}</option>
+                <option value="">
+                  {slots.length ? "Choose a time" : closedThatDay ? "Closed" : "No times left"}
+                </option>
                 {slots.map((t) => (
                   <option key={t} value={t}>
                     {formatClinicTime(new Date(clinicInstant(laterDate, t)))}

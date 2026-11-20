@@ -103,7 +103,7 @@ function QueuePage() {
   );
 
   return (
-    <AppShell>
+    <AppShell title="Queue">
       <main
         className={cn(
           "mx-auto space-y-8 px-4 py-8 sm:px-6 sm:py-10",
