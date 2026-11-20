@@ -60,6 +60,12 @@ accessible · visual design and UX · business use case. Submission includes a d
 | CL-18 | A5 prescription slip printed by the front desk | Done (unreleased) | 05 |
 | CL-19 | Payment recording is a clinic setting, off by default (off / paid flag / amounts) | Done (unreleased) | 05 |
 | CL-20 | Dictation for the doctor's notes (browser speech service, level 1) | Done (unreleased) | 05 |
+| CL-21 | Medicine catalogue: search-as-you-type over ~110 common OPD medicines by generic name (demo data, not a formulary); free text always works | Done (unreleased) | 06 |
+| CL-22 | Structured dosage: amount + unit, pattern / every N hours / SOS / bedtime / weekly / once, food, eye-ear-nose site (required), days or Continue, saved as FHIR Dosage with a plain-words patient instruction; no example values inside inputs | Done (unreleased) | 06 |
+| CL-23 | Reminders inside Finish visit with actions: add an investigation, a note to plan or advice — never a diagnosis or a medicine | Done (unreleased) | 06 |
+| CL-24 | Investigations ordered at Finish visit (common OPD list + free text) as ServiceRequests in the same transaction; on the slip and Today's note | Done (unreleased) | 06 |
+| CL-25 | Send out and recall: timed waits (nebulisation, observation, rapid test, dilation) with a countdown; due recalls go first | Done (unreleased) | 06 |
+| CL-26 | Staff screens show the token with initials ("14 · FB"); the slip keeps token + full name | Done (unreleased) | 06 |
 
 ## 5. Non-functional requirements
 
@@ -75,8 +81,12 @@ accessible · visual design and UX · business use case. Submission includes a d
 ## 6. Out of scope (for the challenge)
 
 Real authentication and authorisation, billing beyond an optional "paid" / amount record (no receipts, GST,
-partial payments or refunds), lab ordering, electronic prescriptions (the slip is printed), SMS/WhatsApp reminders,
+partial payments or refunds), sending orders to a lab and entering results (investigations are recorded as
+ServiceRequests on the visit only), electronic prescriptions (the slip is printed), medicine stock, brand names,
+drug-interaction and dose checks (by weight, age or kidney function), paediatric dosing, SMS/WhatsApp reminders,
 multi-clinic, offline mode, Tamil and other localisation (planned later; the UI font already supports Tamil).
+**ABHA / ABDM** (health ID linking, consent-based exchange with other facilities) is not connected in this demo;
+the patient page says so under Recent visits, and architecture.md §7 describes how it would fit.
 
 ### Known limitations
 

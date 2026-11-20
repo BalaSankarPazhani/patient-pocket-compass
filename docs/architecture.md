@@ -32,9 +32,10 @@ flowchart LR
 | Shell | `src/components/app-shell.tsx` | Top bar, navigation, role switcher, settings gear, kolam strip |
 | Components | `src/components/patients`, `patient-details`, … | Render rows prepared by the lib layer |
 | FHIR client | `src/lib/fhir-client.ts` | Every URL the browser builds; fetch wrapper; error mapping (`FhirRequestError`, version conflicts) |
-| Domain logic | `src/lib/patient.ts`, `patient-match.ts`, `clinical.ts`, `visits.ts`, `vitals-entry.ts`, `reminders.ts`, `finish-visit.ts`, `checkout.ts`, `clinic-settings.ts`, `visit-record.ts`, `dictation.ts`, `clinic-time.ts` | Pure functions with tests: validation (incl. mobile, email, partial and estimated birth dates), resource building, duplicate-check ranking, vitals by LOINC, clinical ranges and flags, problem/finding grouping, labs grouping, today-vs-last tiles, visit transitions and stages, vitals entry and correction (limits, °F→°C, BMI, the transaction Bundles), the "Check during this visit" rules, the finish-visit transaction (with the follow-up), checkout (slots, booking a follow-up, Invoice, the transaction), clinic settings on the Organization, the visit record for checkout and the slip, clinic-local time |
+| Domain logic | `src/lib/patient.ts`, `patient-match.ts`, `clinical.ts`, `visits.ts`, `vitals-entry.ts`, `reminders.ts`, `finish-visit.ts`, `medicines.ts`, `dosage.ts`, `investigations.ts`, `checkout.ts`, `clinic-settings.ts`, `visit-record.ts`, `dictation.ts`, `clinic-time.ts` | Pure functions with tests: validation (incl. mobile, email, partial and estimated birth dates), resource building, duplicate-check ranking, vitals by LOINC, clinical ranges and flags, problem/finding grouping, labs grouping, today-vs-last tiles, visit transitions and stages, vitals entry and correction (limits, °F→°C, BMI, the transaction Bundles), the "Check during this visit" rules and their Finish-visit actions, medicine catalogue search, structured dosage (FHIR Dosage, plain-words instruction), investigations (ServiceRequest), send out and recall, the finish-visit transaction (with the follow-up), checkout (slots, booking a follow-up, Invoice, the transaction), clinic settings on the Organization, the visit record for checkout and the slip, clinic-local time |
 | Query layer | `src/lib/patient-queries.ts`, `visit-queries.ts` | React Query option factories (shared keys), mutations, optimistic updates, prefetch |
 | Proxy | `src/lib/fhir-proxy.ts` | Forwards to `FHIR_BASE_URL`, adds `Authorization`, forwards selected headers (`If-Match`, `ETag`, …), rewrites absolute server URLs in responses to `/api/fhir` |
+| Data | `src/data/medicines.json` | Demo medicine catalogue (generic names, adult default doses), bundled; written by Claudio |
 | Operator scripts | `scripts/*.mjs` | Seeding and demo data; Node built-ins only |
 
 Rules: URL building only in `fhir-client.ts`; data shaping only in the lib layer, with tests beside it; components
@@ -61,7 +62,7 @@ render. All query keys sit under `["patients", …]` or the visit/day keys so sa
 - **Finishing a visit**: one `POST /api/fhir` transaction (note, diagnoses, medicines, the follow-up request,
   Encounter); the saved note goes straight into the cache, and the patient's lists are marked stale (refetched when
   next shown). The visit then waits at **Checkout**.
-- **Checkout**: the panel reads the visit with one FHIR `batch` (six searches); "Complete checkout" is one
+- **Checkout**: the panel reads the visit with one FHIR `batch` (seven searches, including the investigations); "Complete checkout" is one
   transaction (Appointment fulfilled, follow-up booked, Invoice), optimistic. The prescription slip, a one-shot page
   in its own tab, reads the same batch.
 - **Registering**: the duplicate check runs up to three small searches in parallel (given-name prefix, mobile, email),
@@ -91,3 +92,24 @@ The clinic runs on **Asia/Kolkata**. "Today", day boundaries and displayed times
 Tokens in `src/styles.css` (cream `#FBF5EA`, maroon `#7A1F2B`, turmeric `#E9B44C` for fills only, kohl `#2A1A17`;
 radius 14 px); DM Serif Display (headings, numbers) and Mukta Malar (UI; supports Tamil); IBM Plex Mono for FHIR ids
 only. Lovable's `src/components/ui/*` are restyled through tokens, never edited.
+
+## 7. Interoperability and consent (future: ABDM)
+
+Not connected in this demo; the patient page says so under Recent visits. In India, records move between
+facilities through the **Ayushman Bharat Digital Mission (ABDM)**, and Phoenix's FHIR R4 data model is chosen so
+that it could join it without remodelling:
+
+- **ABHA linking at registration.** The patient's ABHA number / address would be verified and stored as a
+  `Patient.identifier` (with the ABDM system), alongside the clinic MRN; the duplicate check would then use it.
+- **Phoenix as a HIP (health information provider).** Each finished visit is already a set of FHIR resources
+  (Encounter, outpatient note as DocumentReference, Conditions, MedicationRequests, ServiceRequests, vital-sign
+  Observations). Shared through ABDM, they would be packaged as **NRCeS FHIR R4 document Bundles** (e.g.
+  *OPConsultRecord*, *PrescriptionRecord*) and care contexts linked to the patient's ABHA.
+- **Phoenix as a HIU (health information user).** "Recent visits" from other facilities would arrive only after the
+  patient approves a **consent request** in their consent manager (the ABDM **HIE-CM**); the data comes encrypted,
+  for the stated purpose and time window, and is shown as such (other facility, date range, purpose).
+- **Consent manager, not Phoenix, holds consent.** Phoenix would keep a `Consent` artefact reference per request and
+  never fetch outside it.
+
+References: NRCeS FHIR Implementation Guide for ABDM (`https://nrces.in/ndhm/fhir/r4/`); ABDM HIE-CM and HIP / HIU
+integration guidelines in the ABDM sandbox documentation (`https://sandbox.abdm.gov.in`); `https://abdm.gov.in`.

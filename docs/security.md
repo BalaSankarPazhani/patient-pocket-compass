@@ -30,6 +30,13 @@ and what is knowingly not — so nobody mistakes the prototype for a production 
 - **Git hygiene.** No force-push, rebase or amend of pushed `main` (it would rewrite Lovable's history); all changes
   arrive through reviewed branches.
 - **XSS.** React escapes rendered values; no `dangerouslySetInnerHTML` on FHIR content.
+- **Consent and sharing.** Phoenix exchanges nothing with other facilities. Records from elsewhere would arrive
+  only through ABHA consent (ABDM HIE-CM): the patient approves each request in their consent manager, for a stated
+  purpose and time window, and Phoenix as HIU would fetch nothing outside it (architecture.md §7). Until then the
+  "No consent model" gap below stands.
+- **Clinical suggestions stay suggestions.** Reminder actions add investigations and advice only, never a diagnosis
+  or a medicine; the medicine catalogue's default doses are adult demo values the doctor confirms, not prescribing
+  guidance.
 - **Data minimisation.** Payment recording is **off by default** (the clinic chooses "paid" only or amounts); the
   day's total is shown to the front desk only, never on the doctor's view. In "possible existing patients" lists
   the mobile is **masked** except its last four digits; the full number shows only on the patient's own page and

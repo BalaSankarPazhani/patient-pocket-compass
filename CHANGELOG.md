@@ -5,6 +5,37 @@ Versions are per stage (0.x while in the challenge). Dates are IST.
 
 ## [Unreleased]
 
+### Added
+- **Medicine search** in Finish visit (spec 06 A): type two letters ("amlo", "650", "moxi") to pick from 110 common
+  OPD medicines by generic name, with their category; picking fills the dose. Anything else typed is kept as written.
+- **Structured dosage** (06 B): amount + unit, How often (pattern 1-0-1 with ½ allowed · every 4/6/8/12 hours · SOS
+  · bedtime · once a week · once), food (by mouth only), site for eye / ear / nose medicines (required), days or
+  Continue. Saved as a FHIR Dosage (timing codes, SNOMED route and site, UCUM doses) with the line shown everywhere
+  ("1 drop · left eye · every 6 hours · 5 days") and a plain-words patient instruction.
+- **Reminders inside Finish visit** (06 D): "From this visit's reminders" at the top of the panel with actions —
+  + Investigation (HbA1c, creatinine/eGFR, NS1, CBC, FBS, foot and fundus examination), + Note to plan, + Advice
+  (avoid NSAIDs; smoking cessation). They read "Added ✓"; they never add a diagnosis or a medicine.
+- **Investigations** (06 D): a searchable list of common OPD tests plus free text, saved in the same finish
+  transaction as ServiceRequests (LOINC / SNOMED CT checked on tx.fhir.org); printed on the slip between Diagnosis
+  and ℞, and listed in Today's note.
+- **Send out and recall** (06 E): the doctor sends a patient out (nebulisation, observation after an injection, a
+  test, dilation drops, other) with a recall time; the queue shows **Sent out** with a countdown, then **Recall
+  now** at the top; Call next takes due recalls first; Total waiting counts them ("N sent out"). The patient page
+  shows "Sent out for … · recall 3:40 pm". What the doctor had typed in Finish visit is kept meanwhile.
+- **Token with initials** on staff screens: "14 · FB" (06 F). The slip keeps the token and full name.
+- Under Recent visits: records from other facilities would arrive through **ABHA consent (ABDM)** — not connected
+  in this demo. architecture.md §7 describes Phoenix as a future ABDM HIP and HIU.
+
+### Changed
+- No grey example values inside Finish visit inputs (06 C); one helper line above the medicines instead.
+- New medicines carry their duration in the dosage (`boundsDuration`) rather than `dispenseRequest`; older ones
+  display as before.
+- The visit-record batch (checkout, slip) has a seventh search, for the visit's ServiceRequests — still one request.
+- `seed-demo-day.mjs --clear` also deletes investigations (ServiceRequests) on the day's visits.
+
+### Fixed
+- Tests that built "today" from the real clock failed for ten minutes after midnight IST; they now use a fixed clock.
+
 ## [0.8.0] — 2026-11-20 — The front-desk loop
 
 ### Added
