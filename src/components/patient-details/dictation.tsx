@@ -48,32 +48,30 @@ function useDictationSupported(): boolean {
 }
 
 /**
- * The 🎤 button for one note field (level-1 dictation, spec 05 F): the browser's own speech
- * recognition, Indian English, interim words shown greyed under the field, final words inserted
- * at the caret. Tap again to stop. Renders nothing where the browser has no speech recognition.
+ * The 🎤 button (spec 05 F, reused by spec 07 G): the browser's own speech recognition, Indian
+ * English, continuous. Interim words go to `onInterim`, each final phrase to `onFinal`. Tap
+ * again to stop. Renders nothing where the browser has no speech recognition; the tooltip says
+ * the audio goes to the browser's speech service.
  */
-export function DictationButton({
+export function SpeechButton({
   label,
-  textarea,
-  value,
-  onChange,
+  onStart,
+  onFinal,
   onInterim,
 }: {
-  /** The field's name, for the button's accessible label. */
+  /** What is dictated, for the button's accessible label, e.g. "Complaint" or "medicines". */
   label: string;
-  textarea: React.RefObject<HTMLTextAreaElement | null>;
-  value: string;
-  onChange: (value: string) => void;
+  onStart?: () => void;
+  onFinal: (text: string) => void;
   onInterim: (text: string) => void;
 }) {
   const supported = useDictationSupported();
   const [listening, setListening] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const recognition = useRef<SpeechRecognitionLike | null>(null);
-  // The latest value and caret, read when a final result arrives (the handler outlives renders).
-  const latest = useRef({ value, onChange, onInterim });
-  latest.current = { value, onChange, onInterim };
-  const caret = useRef<number | null>(null);
+  // The latest handlers, read when results arrive (the recogniser outlives renders).
+  const latest = useRef({ onFinal, onInterim });
+  latest.current = { onFinal, onInterim };
 
   const stop = useCallback(() => recognition.current?.stop(), []);
   useEffect(() => () => recognition.current?.abort(), []);
@@ -88,26 +86,14 @@ export function DictationButton({
     r.lang = "en-IN";
     r.continuous = true;
     r.interimResults = true;
-    const el = textarea.current;
-    caret.current = el ? el.selectionEnd : latest.current.value.length;
+    onStart?.();
     r.onresult = (e) => {
       let interim = "";
       for (let i = e.resultIndex; i < e.results.length; i++) {
         const result = e.results[i]!;
         const text = result[0].transcript;
-        if (result.isFinal) {
-          const { value: current, onChange: change } = latest.current;
-          const at = caret.current ?? current.length;
-          const next = insertDictation(current, at, text);
-          caret.current = next.caret;
-          change(next.value);
-          requestAnimationFrame(() => {
-            const t = textarea.current;
-            if (t && document.activeElement === t) t.setSelectionRange(next.caret, next.caret);
-          });
-        } else {
-          interim += text;
-        }
+        if (result.isFinal) latest.current.onFinal(text);
+        else interim += text;
       }
       latest.current.onInterim(interim);
     };
@@ -153,5 +139,50 @@ export function DictationButton({
         </Tooltip>
       </TooltipProvider>
     </span>
+  );
+}
+
+/**
+ * The 🎤 button for one note field (level-1 dictation, spec 05 F): final words are inserted at
+ * the caret, interim words shown greyed under the field.
+ */
+export function DictationButton({
+  label,
+  textarea,
+  value,
+  onChange,
+  onInterim,
+}: {
+  /** The field's name, for the button's accessible label. */
+  label: string;
+  textarea: React.RefObject<HTMLTextAreaElement | null>;
+  value: string;
+  onChange: (value: string) => void;
+  onInterim: (text: string) => void;
+}) {
+  // The latest value and caret, read when a final result arrives.
+  const latest = useRef({ value, onChange });
+  latest.current = { value, onChange };
+  const caret = useRef<number | null>(null);
+  return (
+    <SpeechButton
+      label={label}
+      onInterim={onInterim}
+      onStart={() => {
+        const el = textarea.current;
+        caret.current = el ? el.selectionEnd : latest.current.value.length;
+      }}
+      onFinal={(text) => {
+        const { value: current, onChange: change } = latest.current;
+        const at = caret.current ?? current.length;
+        const next = insertDictation(current, at, text);
+        caret.current = next.caret;
+        change(next.value);
+        requestAnimationFrame(() => {
+          const t = textarea.current;
+          if (t && document.activeElement === t) t.setSelectionRange(next.caret, next.caret);
+        });
+      }}
+    />
   );
 }

@@ -438,3 +438,33 @@ describe("follow-up (spec 05 B)", () => {
     expect(checkFinishVisit(draft({ followUpFor: "x".repeat(201) })).values).not.toBeNull();
   });
 });
+
+describe("dictated medicines (spec 07 G3)", () => {
+  const dictated = {
+    drug: "Amlodipine 5 mg tablet",
+    catalogueId: "m059",
+    route: "oral" as const,
+    dosage: {
+      amount: "1",
+      unit: "tablet" as const,
+      how: "pattern" as const,
+      pattern: ["1", "0", "0"] as [string, string, string],
+      everyHours: 6,
+      food: null,
+      site: null,
+      duration: "days" as const,
+      days: "30",
+    },
+  };
+
+  it("refuses to finish while a dictated row is unconfirmed; confirmed, it saves", () => {
+    const unconfirmed = checkFinishVisit(
+      draft({ medicines: [{ ...dictated, dictated: { heard: "amlodipine…", unparsed: [] } }] }),
+    );
+    expect(unconfirmed.values).toBeNull();
+    expect(unconfirmed.errors["dictated-0"]).toBe("Confirm or delete this dictated medicine.");
+    const confirmed = checkFinishVisit(draft({ medicines: [dictated] }));
+    expect(confirmed.errors).toEqual({});
+    expect(confirmed.values?.medicines.map((m) => m.drug)).toEqual(["Amlodipine 5 mg tablet"]);
+  });
+});
