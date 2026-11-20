@@ -115,13 +115,22 @@ Entered once by the doctor in Settings, used on the slip, the counter's idle scr
 | Field | Stored on | Element |
 |---|---|---|
 | Clinic name | `Organization` | `name` |
+| Short name (optional, e.g. "Swasthya") | `Organization` | `alias[0]` |
+| Tagline (optional, ≤ 60 chars, e.g. "Family medicine since 2009") | `Organization` | extension `.../StructureDefinition/tagline` (`valueString`) |
 | Address (lines, city, PIN, state) | `Organization` | `address[0]` |
 | Phone (optional) | `Organization` | `telecom[system=phone]` |
+| Email (optional) | `Organization` | `telecom[system=email]` |
+| Website (optional) | `Organization` | `telecom[system=url]`, `rank` 1 |
+| Social links (optional, up to 4: Instagram, Facebook, YouTube, X, LinkedIn, WhatsApp channel, Google Maps listing) | `Organization` | `telecom[system=url]`, `rank` 2+; the platform is recognised from the host name (`src/lib/clinic-settings.ts`, tested); unknown hosts show as the bare host |
 | Doctor's name | `Practitioner` (Dr. Anu) | `name` (unchanged by this task unless edited) |
 | Qualifications ("MBBS", "MD (General Medicine)") | `Practitioner` | `qualification[].code.text` (one per entry, in order) |
 | Registration number | `Practitioner` | `identifier` with `type.text` "Medical council registration" and system `https://phoenix-clinic.lovable.app/id/registration` |
 | Opening hours | `Location` (OPD) | `hoursOfOperation` (D2) |
 | Banner image (optional) | `Binary` + `Organization` extension `.../StructureDefinition/letterhead-banner` | as Task C |
+
+Website and social links: **`https://` only**, a full URL (not a bare handle), ≤ 200 chars, validated in
+`clinic-settings.ts`. On screen they render as links with `rel="noopener noreferrer"` and `target="_blank"`;
+in print they render as plain text (host + path, no `https://`).
 
 Saving Settings writes the changed resources in **one transaction** with `ifMatch` on each (409 → "Changed
 elsewhere, reload"). Builders/parsers in `src/lib/clinic-settings.ts` (extend) with tests.
@@ -144,16 +153,22 @@ elsewhere, reload"). Builders/parsers in `src/lib/clinic-settings.ts` (extend) w
 
 1. Top of the A5 slip: either the **banner image** (if uploaded; full width, max 30 mm tall) **or** the text
    letterhead: clinic name (DM Serif Display), doctor's name + qualifications, "Reg. No. …", address, phone,
-   hours in one compact line ("Mon–Sat 9–1, 5–8 · Sun closed"). Text is the default: crisp in print and accessible.
+   hours in one compact line ("Mon–Sat 9–1, 5–8 · Sun closed"), tagline under the name. Text is the default: crisp in
+   print and accessible.
+   **Footer** of the slip (one small line, only what is filled in): website · email · social links, e.g.
+   "swasthya-clinic.example · instagram.com/… ". Shown even with a banner.
 2. Bottom: a **"Doctor's signature"** line, blank, for a wet signature. (A digital signature with safeguards is
    Stage 8 — do not add one here.)
-3. The counter's idle screen and the app shell's clinic line use the Organization name (no more hard-coded
+3. **The clinic is called by its name everywhere** — the app shell's clinic line (short name when the space is narrow),
+   the browser tab title ("Queue · Swasthya Clinic"), the counter's idle screen (name, tagline, website and social
+   links as text — the patient can photograph them), and the slip — from the Organization name (no more hard-coded
    "Swasthya Clinic" in `app-shell.tsx`, `recent-visits.tsx`, `visit-queries.ts`; tests may keep literals).
 
 ### D4. Seed
 
 Extend `scripts/seed-clinic.mjs` (idempotent, as today) to set: address "7, Kolam Street (demo), White Town, Puducherry
-605001"; **no phone** (demo); Dr. Anu's qualifications "MBBS", "MD (General Medicine)"; registration
+605001"; short name "Swasthya"; tagline "Family medicine, White Town"; website `https://swasthya-clinic.example`
+(reserved `.example` domain); **no phone, email or social links** (any real-looking handle could belong to someone); Dr. Anu's qualifications "MBBS", "MD (General Medicine)"; registration
 **`DEMO-0001`**; the default hours above with "Closed on public holidays"; and, with `--payment-qr`, upload
 `scripts/assets/demo-upi-qr.png`. No banner is seeded (the text letterhead is the demo).
 
@@ -245,7 +260,8 @@ Headless (Stage 3 screenshot method), front desk role:
 2. Patient view overlay in each mode, and **two Chromium windows** (CDP: staff page + `/counter`) showing the
    enrolment view following typing, the checkout QR, the prescription view (no diagnosis text anywhere in the
    counter DOM — assert it), auto-clear after 60 s (fake timers in a unit test; one real 60 s wait is fine once).
-3. Settings with letterhead, hours (Sunday closed), QR "last changed" line; the slip with the text letterhead and
+3. Settings with letterhead, hours (Sunday closed), website + two test social links (added, shown on the slip footer and
+   counter idle screen, then removed), QR "last changed" line; the slip with the text letterhead and
    the blank signature line; booking dialog offers **no slots on a Sunday**.
 
 CDP on a **`ZZTest`** patient: register with a photo from a **fake camera** (`--use-fake-device-for-media-stream
