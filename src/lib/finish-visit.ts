@@ -13,6 +13,7 @@ import {
   type DosageDraft,
 } from "./dosage";
 import { OUTPATIENT_NOTE_LOINC } from "./fhir-client";
+import { INVESTIGATION_MAX, buildServiceRequest, type InvestigationEntry } from "./investigations";
 import type { MedicineRoute } from "./medicines";
 import { transitionEncounter, type FhirEncounter, type Reference } from "./visits";
 
@@ -260,10 +261,16 @@ export interface FinishVisitDraft {
   diagnoses: DiagnosisEntry[];
   /** Names of already-active problems the doctor confirmed are still active. */
   stillActive: string[];
+  /** Tests ordered today (spec 06 D), from the list, a reminder or free text. */
+  investigations: InvestigationEntry[];
   medicines: MedicineDraft[];
   followUp: FollowUpKey;
   followUpFor: string;
 }
+
+/** Plan / advice with `text` appended on a new line (a reminder's note or advice, spec 06 D). */
+export const appendToPlan = (plan: string, text: string) =>
+  plan.trim() ? `${plan.replace(/\s+$/, "")}\n${text}` : text;
 
 export const emptyMedicine = (): MedicineDraft => ({
   drug: "",
@@ -287,6 +294,7 @@ export interface FinishVisitValues {
   plan: string;
   diagnoses: DiagnosisEntry[];
   stillActive: string[];
+  investigations: InvestigationEntry[];
   medicines: Medicine[];
   /** Null when the doctor chose None. */
   followUp?: FollowUp | null;
@@ -295,7 +303,8 @@ export interface FinishVisitValues {
 export interface FinishVisitCheck {
   values: FinishVisitValues | null;
   /**
-   * Keys: "complaint" | "findings" | "plan" | "followUpFor" | `diagnosis-${i}` | `drug-${i}` |
+   * Keys: "complaint" | "findings" | "plan" | "followUpFor" | `diagnosis-${i}` |
+   * `investigation-${i}` | `drug-${i}` |
    * `amount-${i}` | `pattern-${i}` | `site-${i}` | `days-${i}`.
    */
   errors: Record<string, string>;
@@ -324,6 +333,15 @@ export function checkFinishVisit(draft: FinishVisitDraft): FinishVisitCheck {
     }
     diagnoses.push({ ...d, label });
   });
+  const investigations: InvestigationEntry[] = [];
+  draft.investigations.forEach((x, i) => {
+    const label = x.label.trim();
+    if (!label) return;
+    if (label.length > INVESTIGATION_MAX) {
+      errors[`investigation-${i}`] = `Keep an investigation under ${INVESTIGATION_MAX} characters.`;
+    }
+    investigations.push({ ...x, label });
+  });
   const medicines: Medicine[] = [];
   draft.medicines.forEach((m, i) => {
     const drug = m.drug.trim();
@@ -348,6 +366,7 @@ export function checkFinishVisit(draft: FinishVisitDraft): FinishVisitCheck {
           ...notes,
           diagnoses,
           stillActive: draft.stillActive,
+          investigations,
           medicines,
           followUp: option ? { option, reason: followUpFor } : null,
         },
@@ -355,7 +374,10 @@ export function checkFinishVisit(draft: FinishVisitDraft): FinishVisitCheck {
   };
 }
 
-/** The visit note as plain text: the three notes plus the problems reviewed as still active. */
+/**
+ * The visit note as plain text: the three notes, the investigations ordered (so Today's note
+ * shows them without another request) and the problems reviewed as still active.
+ */
 export function visitNoteText(values: FinishVisitValues): string {
   const lines: string[] = [];
   const section = (title: string, text: string) => {
@@ -363,6 +385,7 @@ export function visitNoteText(values: FinishVisitValues): string {
   };
   section("Complaint", values.complaint);
   section("Findings", values.findings);
+  section("Investigations", values.investigations.map((x) => x.label).join("; "));
   section("Plan / advice", values.plan);
   if (values.stillActive.length) {
     lines.push(`Reviewed, still active: ${values.stillActive.join("; ")}`);
@@ -455,8 +478,8 @@ export function buildFollowUpAppointment(input: {
 
 /**
  * One atomic FHIR transaction for "Finish visit": the outpatient note (DocumentReference, LOINC
- * 34108-1) when anything was written, a Condition per diagnosis made today, a MedicationRequest
- * per medicine, the follow-up request (a proposed Appointment) when one was set, and the
+ * 34108-1) when anything was written, a Condition per diagnosis made today, a ServiceRequest per
+ * investigation, a MedicationRequest per medicine, the follow-up request (a proposed Appointment) when one was set, and the
  * Encounter (finished) with its version as ifMatch. The visit's Appointment stays `arrived`: it
  * becomes `fulfilled` at checkout (spec 05 C). If anything fails, or the Encounter changed
  * meanwhile, the server saves nothing.
@@ -536,6 +559,10 @@ export function buildFinishVisitTransaction(input: FinishVisitInput): FinishVisi
       recordedDate: at,
       recorder: doctor,
     });
+  }
+
+  for (const entry of values.investigations) {
+    post(buildServiceRequest({ entry, patient, encounterId: encounter.id, doctor, at }));
   }
 
   for (const m of values.medicines) {

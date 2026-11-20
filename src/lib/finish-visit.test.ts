@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   COMMON_DIAGNOSES,
   FOLLOW_UP_OPTIONS,
+  appendToPlan,
   buildFinishVisitTransaction,
   followUpWindow,
   checkFinishVisit,
@@ -43,6 +44,7 @@ const draft = (overrides: Partial<FinishVisitDraft> = {}): FinishVisitDraft => (
   plan: "",
   diagnoses: [],
   stillActive: [],
+  investigations: [],
   medicines: [emptyMedicine()],
   followUp: "none",
   followUpFor: "",
@@ -63,6 +65,13 @@ describe("diagnosis search", () => {
     expect(fever).toEqual(expect.arrayContaining(["Dengue fever", "Typhoid fever", "Viral fever"]));
     expect(searchDiagnoses("  ")).toEqual([]);
     expect(searchDiagnoses("zzz")).toEqual([]);
+  });
+});
+
+describe("appending to Plan / advice", () => {
+  it("adds a line, or starts the plan", () => {
+    expect(appendToPlan("", "Stop smoking.")).toBe("Stop smoking.");
+    expect(appendToPlan("Fluids, rest.\n\n", "Stop smoking.")).toBe("Fluids, rest.\nStop smoking.");
   });
 });
 
@@ -262,6 +271,50 @@ describe("the finish-visit transaction", () => {
         doseAndRate: [{ doseQuantity: { value: 1, unit: "dose" } }],
       },
     ]);
+  });
+
+  it("orders investigations as ServiceRequests between diagnoses and medicines", () => {
+    const { values: v } = checkFinishVisit(
+      draft({
+        investigations: [
+          { key: "ns1", label: "Dengue NS1 antigen", reasons: ["Observation/t1"] },
+          { key: "free:stool routine", label: " Stool routine ", reasons: [] },
+        ],
+        medicines: [picked("Paracetamol 650 mg tablet")],
+      }),
+    );
+    const b = buildFinishVisitTransaction({
+      values: v!,
+      patient: { reference: "Patient/p1" },
+      encounter,
+      doctor: { reference: "Practitioner/anu" },
+      now,
+      uuid,
+    });
+    expect(b.entry.map((e) => `${e.request.method} ${e.request.url}`)).toEqual([
+      "POST DocumentReference",
+      "POST ServiceRequest",
+      "POST ServiceRequest",
+      "POST MedicationRequest",
+      "PUT Encounter/enc1",
+    ]);
+    expect(b.entry[1]!.resource).toMatchObject({
+      status: "active",
+      intent: "order",
+      code: { coding: [{ code: "75377-2" }], text: "Dengue NS1 antigen" },
+      encounter: { reference: "Encounter/enc1" },
+      requester: { reference: "Practitioner/anu" },
+      authoredOn: "2026-11-22T10:45:00+05:30",
+      reasonReference: [{ reference: "Observation/t1" }],
+    });
+    expect(b.entry[2]!.resource["code"]).toEqual({ text: "Stool routine" });
+    // The note lists them, so Today's note shows them.
+    const doc = b.entry[0]!.resource as unknown as {
+      content: { attachment: { data: string } }[];
+    };
+    expect(fromBase64(doc.content[0]!.attachment.data)).toContain(
+      "Investigations:\nDengue NS1 antigen; Stool routine",
+    );
   });
 
   it("finishes the Encounter with If-Match; the Appointment waits for checkout", () => {

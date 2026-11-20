@@ -496,7 +496,8 @@ export interface BatchRequestBundle {
 /**
  * Everything about one finished visit in ONE request (a FHIR `batch` of searches): the Encounter
  * with its Patient and Appointment, the visit note, today's diagnoses and medicines, the vitals
- * taken at the desk, and the follow-up requested on it. Used by checkout and the Rx slip.
+ * taken at the desk, the follow-up requested on it and the investigations ordered. Used by
+ * checkout and the Rx slip.
  */
 export function buildVisitRecordBatch(encounterId: string): BatchRequestBundle {
   const id = encodeURIComponent(encounterId);
@@ -507,6 +508,7 @@ export function buildVisitRecordBatch(encounterId: string): BatchRequestBundle {
     `MedicationRequest?encounter=${id}`,
     `Observation?encounter=${id}&category=vital-signs`,
     `Appointment?supporting-info=Encounter/${id}`,
+    `ServiceRequest?encounter=${id}`,
   ];
   return {
     resourceType: "Bundle",

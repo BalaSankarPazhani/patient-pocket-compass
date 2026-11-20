@@ -6,7 +6,7 @@ import { TOKEN_SYSTEM } from "./visits";
 import { medicineLine, noteSections, slipVitals, toVisitRecord } from "./visit-record";
 
 describe("the visit-record batch", () => {
-  it("is one batch of six GET searches for one Encounter", () => {
+  it("is one batch of seven GET searches for one Encounter", () => {
     const b = buildVisitRecordBatch("e1");
     expect(b.type).toBe("batch");
     expect(b.entry.map((e) => `${e.request.method} ${e.request.url}`)).toEqual([
@@ -16,6 +16,7 @@ describe("the visit-record batch", () => {
       "GET MedicationRequest?encounter=e1",
       "GET Observation?encounter=e1&category=vital-signs",
       "GET Appointment?supporting-info=Encounter/e1",
+      "GET ServiceRequest?encounter=e1",
     ]);
   });
 });
@@ -28,6 +29,7 @@ describe("noteSections", () => {
       plan: "Plenty of fluids.\n\nReview if fever persists.",
       diagnoses: [],
       stillActive: ["Essential hypertension", "Type 2 diabetes mellitus"],
+      investigations: [{ key: "hba1c", label: "HbA1c", reasons: [] }],
       medicines: [],
     });
     expect(noteSections(text)).toEqual({
@@ -104,6 +106,23 @@ describe("toVisitRecord", () => {
         supportingInformation: [{ reference: "Encounter/e1" }],
       },
     ],
+    [
+      {
+        resourceType: "ServiceRequest",
+        id: "s2",
+        status: "active",
+        authoredOn: "2026-11-22T10:45:00+05:30",
+        code: { text: "Stool routine" },
+      },
+      {
+        resourceType: "ServiceRequest",
+        id: "s1",
+        status: "active",
+        authoredOn: "2026-11-22T10:44:00+05:30",
+        code: { coding: [{ display: "Dengue virus NS1 Ag" }], text: "Dengue NS1 antigen" },
+      },
+      { resourceType: "ServiceRequest", id: "s3", status: "revoked", code: { text: "ECG" } },
+    ],
   ];
 
   it("shapes the batch: patient, token, note, diagnoses, medicines, live vitals, follow-up", () => {
@@ -119,6 +138,14 @@ describe("toVisitRecord", () => {
     expect(r.medicines.map((m) => m.drug)).toEqual(["Paracetamol 650 mg", "ORS sachet"]);
     expect(r.vitals.map((o) => o.id)).toEqual(["o1"]);
     expect(r.followUp?.id).toBe("fu1");
+    expect(r.investigations).toEqual([
+      { id: "s1", label: "Dengue NS1 antigen" },
+      { id: "s2", label: "Stool routine" },
+    ]);
+  });
+
+  it("reads a visit saved before investigations existed (six result lists)", () => {
+    expect(toVisitRecord(results.slice(0, 6))?.investigations).toEqual([]);
   });
 
   it("is null without the Encounter", () => {

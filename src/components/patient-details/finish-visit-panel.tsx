@@ -12,6 +12,10 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertCircle, CalendarClock, Check, Loader2, Plus, X } from "lucide-react";
 
 import { DictationButton } from "@/components/patient-details/dictation";
+import {
+  InvestigationsField,
+  VisitRemindersSection,
+} from "@/components/patient-details/finish-visit-sections";
 import { MedicineRow } from "@/components/patient-details/medicine-row";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -32,6 +36,7 @@ import { isVersionConflict } from "@/lib/fhir-client";
 import {
   FOLLOW_UP_FOR_MAX,
   FOLLOW_UP_OPTIONS,
+  appendToPlan,
   checkFinishVisit,
   emptyMedicine,
   followUpWindow,
@@ -41,6 +46,7 @@ import {
   type FinishVisitDraft,
   type MedicineDraft,
 } from "@/lib/finish-visit";
+import type { InvestigationEntry } from "@/lib/investigations";
 import { clinicDate, formatClinicDay } from "@/lib/clinic-time";
 import { patientDisplayName } from "@/lib/patient";
 import { conditionsQuery } from "@/lib/patient-queries";
@@ -50,6 +56,8 @@ import { cn } from "@/lib/utils";
 
 interface Props {
   visit: Visit;
+  /** The page's clock (reminders are for this clinic day). */
+  now: Date;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   /** Called after the visit is saved as finished. */
@@ -61,7 +69,7 @@ interface Props {
  * transaction; on failure the panel stays open with everything typed. Closing it ("Not yet")
  * keeps what was typed for as long as the patient page is open.
  */
-export function FinishVisitPanel({ visit, open, onOpenChange, onFinished }: Props) {
+export function FinishVisitPanel({ visit, now, open, onOpenChange, onFinished }: Props) {
   const isMobile = useIsMobile();
   const name = visit.patient ? patientDisplayName(visit.patient) : "Patient";
   // Held here, not in the form: the sheet unmounts its content when closed.
@@ -71,6 +79,7 @@ export function FinishVisitPanel({ visit, open, onOpenChange, onFinished }: Prop
     plan: "",
     diagnoses: [],
     stillActive: [],
+    investigations: [],
     medicines: [emptyMedicine()],
     followUp: "none",
     followUpFor: "",
@@ -94,6 +103,7 @@ export function FinishVisitPanel({ visit, open, onOpenChange, onFinished }: Prop
         </SheetHeader>
         <FinishVisitForm
           visit={visit}
+          now={now}
           draft={draft}
           setDraft={setDraft}
           onCancel={() => onOpenChange(false)}
@@ -106,12 +116,14 @@ export function FinishVisitPanel({ visit, open, onOpenChange, onFinished }: Prop
 
 function FinishVisitForm({
   visit,
+  now,
   draft,
   setDraft,
   onCancel,
   onDone,
 }: {
   visit: Visit;
+  now: Date;
   draft: FinishVisitDraft;
   setDraft: Dispatch<SetStateAction<FinishVisitDraft>>;
   onCancel: () => void;
@@ -155,6 +167,14 @@ function FinishVisitForm({
         ? d
         : { ...d, diagnoses: [...d.diagnoses, entry] },
     );
+  const addInvestigation = (entry: InvestigationEntry) =>
+    setDraft((d) =>
+      d.investigations.some((x) => x.key === entry.key)
+        ? d
+        : { ...d, investigations: [...d.investigations, entry] },
+    );
+  const appendPlan = (text: string) =>
+    setDraft((d) => (d.plan.includes(text) ? d : { ...d, plan: appendToPlan(d.plan, text) }));
   const setMedicine = (i: number, patch: Partial<MedicineDraft>) =>
     setDraft((d) => ({
       ...d,
@@ -182,6 +202,17 @@ function FinishVisitForm({
   return (
     <>
       <div className="flex-1 space-y-6 overflow-y-auto px-5 py-5">
+        {visit.patientId && (
+          <VisitRemindersSection
+            patientId={visit.patientId}
+            now={now}
+            investigations={draft.investigations}
+            plan={draft.plan}
+            onAddInvestigation={addInvestigation}
+            onAppendPlan={appendPlan}
+          />
+        )}
+
         <fieldset className="space-y-3">
           <legend className="mb-1 font-display text-lg text-foreground">Notes</legend>
           <NoteField
@@ -298,6 +329,18 @@ function FinishVisitForm({
             </ul>
           )}
         </fieldset>
+
+        <InvestigationsField
+          investigations={draft.investigations}
+          errors={errors}
+          onAdd={addInvestigation}
+          onRemove={(i) =>
+            set(
+              "investigations",
+              draft.investigations.filter((_, j) => j !== i),
+            )
+          }
+        />
 
         <fieldset className="space-y-3">
           <legend className="mb-1 font-display text-lg text-foreground">

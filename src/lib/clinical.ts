@@ -188,6 +188,8 @@ export function axisTicks(min: number, max: number, maxTicks = 7): number[] {
 }
 
 export interface VitalReading {
+  /** The Observation's id, when it has one. */
+  id?: string;
   /** The date/time exactly as recorded on the server. */
   date: string;
   /** Milliseconds since epoch, for ordering and chart axes. */
@@ -196,6 +198,7 @@ export interface VitalReading {
   unit: string;
 }
 export interface BloodPressureReading {
+  id?: string;
   date: string;
   time: number;
   systolic: number | null;
@@ -221,6 +224,8 @@ function quantityValue(q: FhirQuantity | undefined): number | null {
 
 const EXCLUDED_STATUSES = new Set(["entered-in-error", "cancelled"]);
 
+const withId = (obs: FhirObservation) => (obs.id ? { id: obs.id } : {});
+
 /** Groups vital-sign Observations into one series per vital, oldest reading first. */
 export function extractVitalSeries(observations: FhirObservation[]): VitalSeries {
   const single = Object.fromEntries(SINGLE_VITALS.map((v) => [v.key, [] as VitalReading[]])) as Record<
@@ -243,7 +248,7 @@ export function extractVitalSeries(observations: FhirObservation[]): VitalSeries
       const diastolic = quantityValue(dia?.valueQuantity);
       if (systolic === null && diastolic === null) continue;
       const unit = sys?.valueQuantity?.unit ?? dia?.valueQuantity?.unit ?? "mm[Hg]";
-      bloodPressure.push({ date, time, systolic, diastolic, unit });
+      bloodPressure.push({ ...withId(obs), date, time, systolic, diastolic, unit });
       continue;
     }
 
@@ -251,7 +256,13 @@ export function extractVitalSeries(observations: FhirObservation[]): VitalSeries
     if (!def) continue;
     const value = quantityValue(obs.valueQuantity);
     if (value === null) continue;
-    single[def.key].push({ date, time, value, unit: obs.valueQuantity?.unit ?? def.defaultUnit });
+    single[def.key].push({
+      ...withId(obs),
+      date,
+      time,
+      value,
+      unit: obs.valueQuantity?.unit ?? def.defaultUnit,
+    });
   }
 
   for (const key of Object.keys(single) as SingleVitalKey[]) single[key].sort((a, b) => a.time - b.time);
@@ -633,6 +644,8 @@ export const TILE_KEYS: TileKey[] = [
 ];
 
 export interface TileReading {
+  /** The Observation's id, when it has one. */
+  id?: string;
   date: string;
   time: number;
   /** One value, or systolic and diastolic for blood pressure. */
@@ -673,10 +686,19 @@ export function vitalTiles(
       key === "bloodPressure"
         ? series.bloodPressure.flatMap((r) =>
             r.systolic !== null && r.diastolic !== null
-              ? [{ date: r.date, time: r.time, values: [r.systolic, r.diastolic], unit: r.unit }]
+              ? [
+                  {
+                    ...(r.id ? { id: r.id } : {}),
+                    date: r.date,
+                    time: r.time,
+                    values: [r.systolic, r.diastolic],
+                    unit: r.unit,
+                  },
+                ]
               : [],
           )
         : series.single[key].map((r) => ({
+            ...(r.id ? { id: r.id } : {}),
             date: r.date,
             time: r.time,
             values: [r.value],

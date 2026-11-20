@@ -202,6 +202,7 @@ function PatientDetailsPage() {
           <FinishVisitPanel
             key={visit.id}
             visit={visit}
+            now={now}
             open={finishing}
             onOpenChange={setFinishing}
             onFinished={() => {
