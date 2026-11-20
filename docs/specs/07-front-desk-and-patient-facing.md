@@ -393,7 +393,47 @@ once before counting.
 
 ### Part 2 (F, C, D banner)
 
-_To be filled in._
+Commits `stage7(F)`, `stage7(C)`, `stage7(D)` (banner), `stage7(docs)`, this report.
+
+**What changed**
+
+- **F.** `images.ts`: `fitWithin`, `squareCrop`, `planEncode` (QR PNG ≤ 600; banner WebP ≤ 1600 × 400 at 0.85; photo
+  WebP 480² at 0.8), `lowerQuality` (one retry, WebP only), `sniffImageType` (magic bytes), `checkImageFile` (≤ 5 MB,
+  declared type *and* bytes must be PNG/JPEG/WebP) and `reencodeImage` (createImageBitmap → canvas → base64; QR drawn
+  without smoothing on white). Proxy: `GET Binary/<id>` whose upstream answer is not JSON → bytes untouched for
+  png/jpeg/webp, else 415; `nosniff`, `private, max-age=31536000, immutable`, ETag kept; searches, JSON reads and errors
+  stay on the text path. `binaryImageUrl` in `fhir-client.ts`. Tests: 6 image, 3 proxy, 1 client.
+- **C.** `clinic-settings.ts`: `readClinicImage`, `buildClinicImageTransaction`, `buildRemoveClinicImageTransaction`,
+  `lastChangedText` (tests: upload, replace deletes old, remove, only `Binary/<id>` urls count). `useSaveClinicImage`
+  re-encodes then posts one transaction. `ClinicImageField` (Settings), small QR + "last changed" in the checkout panel,
+  QR in the patient view's checkout mode. `seed-clinic --payment-qr` (bytes compared, so re-runs say `same`).
+- **D banner.** Same field and path with `letterhead-banner`; the slip prints it ≤ 30 mm tall instead of the text
+  letterhead; footer and signature stay.
+
+**Verification** (headless Chromium over CDP, dev server, real tenant; demo day 2026-11-25 reseeded)
+
+| Criterion | Result |
+|---|---|
+| F3 HAPI raw serving (verify first) | ✅ probe Binary (1×1 PNG): `Accept: image/*` and `*/*` → 200 `image/png` 70 bytes with PNG magic; `application/fhir+json` → JSON. Probe deleted (410). No fallback needed |
+| C2 placeholder inside `Attachment.url` | ✅ probed on a throwaway `ZZTest probe org`: `urn:uuid:…` came back as `Binary/<id>`; probe Binary and Organization deleted |
+| F1 never SVG | ✅ an SVG renamed `.png` → "Choose a PNG, JPEG or WebP image.", **0 requests**; unit tests for type/bytes mismatch and > 5 MB |
+| F1 re-encode, F2 size | ✅ QR replaced with a 1280 px screenshot → stored `image/png` 13,795 bytes (≤ 600 px); banner from a 1100 × 900 screenshot → `image/webp` 18,736 bytes, 489 × 400 |
+| F3 serving headers | ✅ `GET /api/fhir/Binary/<id>` → 200 `image/png` / `image/webp`, `x-content-type-options: nosniff`, `cache-control: private, max-age=31536000, immutable` |
+| C1 shown at checkout and to the patient; independent of the payment setting | ✅ `07-screens/checkout-qr-1280`, `patient-view-checkout-qr-1280` (the QR is rendered whenever one is stored; the payment section is separate) |
+| C2 one transaction; replace deletes old | ✅ replace = one `POST /api/fhir`; the old Binary then answers **410** |
+| C3 "last changed" | ✅ Settings and checkout: "QR last changed 20 Nov, 9:19 pm" (`07-screens/settings-payment-qr-1280`) |
+| C4 demo QR | ✅ `seed-clinic --payment-qr`: `updated`, then `same`; restoring after the test replaced (and deleted) the test Binary |
+| C5 Remove | ✅ via the banner (same code path): one `POST`, Binary 410 |
+| D banner | ✅ upload one `POST`; slip header image 113 px (= 30 mm); footer still "swasthya-clinic.example"; after Remove the slip shows the text letterhead again (`07-screens/slip-test-banner`) |
+| tests / tsc / lint | ✅ 336 tests; tsc clean; lint 32 errors / 6 warnings (baseline) |
+
+**Notes**
+
+1. The seeded demo QR is uploaded as the asset's own PNG bytes (592 × 682, 21 KB): Node has no canvas and adding one
+   would be a dependency. The browser path re-encodes every upload.
+2. Remove has no confirmation dialog (re-uploading is easy, and the QR's "last changed" makes any change visible).
+3. Tenant at the end of Part 2: demo QR seeded (as the spec's demo state), no banner, the 2026-11-25 demo day still
+   seeded for Parts 3–4 (cleared at the end).
 
 ### Part 3 (E)
 
