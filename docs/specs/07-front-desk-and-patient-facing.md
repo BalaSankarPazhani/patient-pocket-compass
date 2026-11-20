@@ -20,6 +20,21 @@ Dictation level 2 (Task G) builds on Stage 6's catalogue (`src/lib/medicines.ts`
 (`src/lib/dosage.ts`). This branch already carries this spec and `scripts/assets/demo-upi-qr.png`; merging main
 into it is a normal merge commit (never rebase).
 
+## Order of work and checkpoint (Bala, 20 Nov)
+
+Work the tasks in this order, not alphabetically:
+
+1. **Part 1 — A, B, D, H** (lanes, patient view and counter, clinic identity and hours, small items). No image work.
+   **Checkpoint:** when Part 1 is done, write the docs and changelog for Part 1, fill in the report under
+   "Part 1", push both remotes and tell Bala. He may merge and release it (0.10.0) **while you continue** on the
+   same branch — later merges of this branch into main are ordinary merges; never rebase or amend.
+   In Part 1, D's banner upload waits for F: build the banner field and slip rendering only after F.
+2. **Part 2 — F, then C, then D's banner** (image pipeline, payment QR, banner).
+3. **Part 3 — E** (patient photo).
+4. **Part 4 — voice last: G** (dictating medicines). If time runs out, stop before G, report, and leave it.
+
+Each part ends with its docs, changelog and report section, so any part can be released on its own.
+
 ## Why
 
 Mr. Sheikh's screen is a list built for the doctor. He thinks in **stages**: who is booked, who needs vitals, who is
@@ -284,4 +299,18 @@ clean.
 
 ## Codio report
 
+### Part 1 (A, B, D, H)
+
 _To be filled in by Codio._
+
+### Part 2 (F, C, D banner)
+
+_To be filled in._
+
+### Part 3 (E)
+
+_To be filled in._
+
+### Part 4 (G)
+
+_To be filled in._
