@@ -6,8 +6,14 @@ import {
   PAYMENT_RECORDING_URL,
   REGISTRATION_SYSTEM,
   TAGLINE_URL,
+  LETTERHEAD_BANNER_URL,
+  PAYMENT_QR_URL,
   addressLine,
+  buildClinicImageTransaction,
   buildClinicSaveTransaction,
+  buildRemoveClinicImageTransaction,
+  lastChangedText,
+  readClinicImage,
   checkHours,
   checkLetterhead,
   checkLink,
@@ -325,5 +331,91 @@ describe("saving the clinic (spec 07 D1)", () => {
         withLetterhead(once, readLetterhead({ organization: once, doctor: null, location: null })),
       ),
     ).toBe(true);
+  });
+});
+
+describe("clinic images: payment QR and banner (spec 07 C, D)", () => {
+  const qr = {
+    url: PAYMENT_QR_URL,
+    valueAttachment: {
+      contentType: "image/png",
+      url: "Binary/old-qr",
+      title: "Payment QR",
+      creation: "2026-11-20T16:10:00+05:30",
+    },
+  };
+  const withQr: FhirOrganization = { ...org, extension: [...org.extension!, qr] };
+
+  it("reads the attachment; only plain Binary references count", () => {
+    expect(readClinicImage(withQr, PAYMENT_QR_URL)).toEqual(qr.valueAttachment);
+    expect(readClinicImage(withQr, LETTERHEAD_BANNER_URL)).toBeNull();
+    const bad = {
+      ...org,
+      extension: [{ url: PAYMENT_QR_URL, valueAttachment: { url: "https://evil.example/qr.png" } }],
+    };
+    expect(readClinicImage(bad, PAYMENT_QR_URL)).toBeNull();
+  });
+
+  it("uploads in one transaction: POST Binary, PUT Organization with ifMatch, nothing to delete", () => {
+    const tx = buildClinicImageTransaction(
+      org,
+      PAYMENT_QR_URL,
+      { contentType: "image/png", base64: "iVBO", title: "Payment QR" },
+      "2026-11-20T16:10:00+05:30",
+      "u1",
+    );
+    expect(tx.type).toBe("transaction");
+    expect(tx.entry.map((e) => e.request)).toEqual([
+      { method: "POST", url: "Binary" },
+      { method: "PUT", url: "Organization/clinic", ifMatch: 'W/"4"' },
+    ]);
+    expect(tx.entry[0]).toMatchObject({
+      fullUrl: "urn:uuid:u1",
+      resource: { resourceType: "Binary", contentType: "image/png", data: "iVBO" },
+    });
+    expect((tx.entry[1]!.resource as FhirOrganization).extension).toEqual([
+      { url: "https://example.org/other", valueCode: "keep-me" },
+      {
+        url: PAYMENT_QR_URL,
+        valueAttachment: {
+          contentType: "image/png",
+          url: "urn:uuid:u1",
+          title: "Payment QR",
+          creation: "2026-11-20T16:10:00+05:30",
+        },
+      },
+    ]);
+  });
+
+  it("replacing deletes the old Binary in the same transaction", () => {
+    const tx = buildClinicImageTransaction(
+      withQr,
+      PAYMENT_QR_URL,
+      { contentType: "image/png", base64: "x", title: "Payment QR" },
+      "2026-11-21T09:00:00+05:30",
+      "u2",
+    );
+    expect(tx.entry.map((e) => e.request.method + " " + e.request.url)).toEqual([
+      "POST Binary",
+      "PUT Organization/clinic",
+      "DELETE Binary/old-qr",
+    ]);
+    // Only one QR extension remains.
+    const exts = (tx.entry[1]!.resource as FhirOrganization).extension!;
+    expect(exts.filter((e) => e.url === PAYMENT_QR_URL)).toHaveLength(1);
+  });
+
+  it("removing: PUT the Organization without it, DELETE the Binary", () => {
+    const tx = buildRemoveClinicImageTransaction(withQr, PAYMENT_QR_URL);
+    expect(tx.entry.map((e) => e.request.method + " " + e.request.url)).toEqual([
+      "PUT Organization/clinic",
+      "DELETE Binary/old-qr",
+    ]);
+    expect((tx.entry[0]!.resource as FhirOrganization).extension).toEqual(org.extension);
+  });
+
+  it("says when the QR last changed, in clinic time", () => {
+    expect(lastChangedText("2026-11-20T10:40:00Z")).toBe("20 Nov, 4:10 pm");
+    expect(lastChangedText("")).toBe("");
   });
 });

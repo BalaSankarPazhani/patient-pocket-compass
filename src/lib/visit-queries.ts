@@ -19,7 +19,8 @@ import { useMemo } from "react";
 import { toast } from "sonner";
 
 import type { FhirObservation, FhirResource } from "./clinical";
-import { clinicDate, clinicDayBounds, type OpeningHours } from "./clinic-time";
+import { clinicDate, clinicDayBounds, toClinicIso, type OpeningHours } from "./clinic-time";
+import { reencodeImage } from "./images";
 import {
   buildClinicUrl,
   buildFollowUpsToBookUrl,
@@ -42,7 +43,13 @@ import {
   type Payment,
 } from "./checkout";
 import {
+  LETTERHEAD_BANNER_URL,
+  PAYMENT_QR_URL,
+  readClinicImage,
+  buildClinicImageTransaction,
   buildClinicSaveTransaction,
+  buildRemoveClinicImageTransaction,
+  type ClinicImageExtension,
   readClinicSettings,
   readHours,
   readLetterhead,
@@ -761,10 +768,20 @@ export function useClinicProfile(enabled = true) {
   const query = useQuery({ ...clinicProfileQuery, enabled });
   const letterhead = useMemo(() => readLetterhead(query.data), [query.data]);
   const hours = useMemo(() => readHours(query.data?.location), [query.data]);
+  const paymentQr = useMemo(
+    () => readClinicImage(query.data?.organization, PAYMENT_QR_URL),
+    [query.data],
+  );
+  const banner = useMemo(
+    () => readClinicImage(query.data?.organization, LETTERHEAD_BANNER_URL),
+    [query.data],
+  );
   return {
     profile: query.data ?? null,
     letterhead,
     hours,
+    paymentQr,
+    banner,
     alsoClosed: query.data?.location?.availabilityExceptions ?? "",
     isPending: query.isPending,
     query,
@@ -869,6 +886,48 @@ export function useSaveClinicIdentity() {
 }
 
 type VersionedRecord = { resourceType: string; id?: string; meta?: { versionId?: string } };
+
+/**
+ * Upload, replace or remove a clinic image — the payment QR or the letterhead banner (spec 07 C,
+ * D). The file is re-encoded in the browser first (images.ts: never SVG, EXIF stripped, ≤ 300 KB),
+ * then ONE transaction: POST Binary + PUT Organization (ifMatch) + DELETE the replaced Binary.
+ */
+export function useSaveClinicImage(extUrl: ClinicImageExtension) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (action: { file: Blob; title: string } | { remove: true }) => {
+      const { organization } =
+        queryClient.getQueryData<ClinicProfile>(clinicProfileKey) ??
+        (await queryClient.fetchQuery(clinicProfileQuery));
+      let bundle;
+      if ("remove" in action) {
+        bundle = buildRemoveClinicImageTransaction(organization, extUrl);
+      } else {
+        const image = await reencodeImage(action.file, extUrl === PAYMENT_QR_URL ? "qr" : "banner");
+        bundle = buildClinicImageTransaction(
+          organization,
+          extUrl,
+          { contentType: image.contentType, base64: image.base64, title: action.title },
+          toClinicIso(new Date()),
+          crypto.randomUUID(),
+        );
+      }
+      const response = await postTransaction(bundle);
+      return (response.entry ?? []).flatMap((e) =>
+        e.resource?.resourceType === "Organization" ? [e.resource] : [],
+      );
+    },
+    onSuccess: (saved, action) => {
+      patchProfile(queryClient, saved);
+      toast.success("remove" in action ? "Image removed" : "Image saved");
+    },
+    onError: (error) => {
+      if (isVersionConflict(error)) {
+        void queryClient.invalidateQueries({ queryKey: clinicProfileKey });
+      }
+    },
+  });
+}
 
 /** Sum of the day's balanced Invoices (amounts mode, front desk only). */
 export function collectedTodayQuery(date: string) {

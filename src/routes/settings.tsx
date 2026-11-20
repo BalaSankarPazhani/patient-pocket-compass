@@ -13,6 +13,8 @@ import { FEE_MAX } from "@/lib/checkout";
 import { PAYMENT_MODES, readClinicSettings, type PaymentMode } from "@/lib/clinic-settings";
 import { isVersionConflict } from "@/lib/fhir-client";
 import { ClinicIdentityForm } from "@/components/settings/clinic-identity-form";
+import { ClinicImageField } from "@/components/settings/clinic-image-field";
+import { PAYMENT_QR_URL } from "@/lib/clinic-settings";
 import {
   useClinicName,
   useClinicProfile,
@@ -40,7 +42,7 @@ export const Route = createFileRoute("/settings")({
  * is no authentication in the demo (security.md).
  */
 function SettingsPage() {
-  const { query, letterhead, hours, alsoClosed } = useClinicProfile();
+  const { query, letterhead, hours, alsoClosed, paymentQr } = useClinicProfile();
   const { name } = useClinicName();
   const saveIdentity = useSaveClinicIdentity();
   const data = query.data;
@@ -95,6 +97,26 @@ function SettingsPage() {
                 <PaymentsForm
                   key={data.organization.meta?.versionId ?? "v"}
                   initial={readClinicSettings(data.organization)}
+                />
+              )}
+            </section>
+            <section className="mt-8 rounded-xl border border-border bg-card p-5 shadow-card sm:p-7">
+              {!data ? (
+                loading
+              ) : (
+                <ClinicImageField
+                  extUrl={PAYMENT_QR_URL}
+                  image={paymentQr}
+                  title="Payment QR"
+                  previewClassName="h-48 w-48"
+                  description={
+                    <>
+                      Shown at checkout and, large, to the patient — even when payments aren't
+                      recorded. Check the "last changed" time now and then: swapping a clinic's QR
+                      for someone else's is a known counter fraud. Never upload a real UPI QR to
+                      this demo.
+                    </>
+                  }
                 />
               )}
             </section>

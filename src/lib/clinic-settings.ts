@@ -6,7 +6,10 @@
 
 import {
   WEEKDAYS_FHIR,
+  clinicDate,
+  formatClinicTime,
   hhmmMinutes,
+  parseInstant,
   type OpeningHours,
   type Session,
   type Weekday,
@@ -592,4 +595,132 @@ export function buildClinicSaveTransaction(
       };
     }),
   };
+}
+
+// --- Clinic images: payment QR and letterhead banner (spec 07 C, D) -----------------------------
+
+export const PAYMENT_QR_URL = `${BASE}payment-qr`;
+export const LETTERHEAD_BANNER_URL = `${BASE}letterhead-banner`;
+export type ClinicImageExtension = typeof PAYMENT_QR_URL | typeof LETTERHEAD_BANNER_URL;
+
+/** A stored clinic image: the Organization extension's valueAttachment. */
+export interface ClinicImage {
+  /** "Binary/<id>". */
+  url: string;
+  contentType: string;
+  title: string;
+  /** When it was uploaded (FHIR dateTime); shown as "last changed" for the QR. */
+  creation: string;
+}
+
+/** The image an extension points at; null when absent or not a plain Binary reference. */
+export function readClinicImage(
+  org: FhirOrganization | null | undefined,
+  extUrl: ClinicImageExtension,
+): ClinicImage | null {
+  const att = org?.extension?.find((e) => e.url === extUrl)?.["valueAttachment"] as
+    Partial<ClinicImage> | undefined;
+  if (!att?.url || !/^Binary\/[A-Za-z0-9\-.]{1,64}$/.test(att.url)) return null;
+  return {
+    url: att.url,
+    contentType: att.contentType ?? "",
+    title: att.title ?? "",
+    creation: att.creation ?? "",
+  };
+}
+
+type TxEntry = {
+  fullUrl?: string;
+  resource?: Record<string, unknown>;
+  request: { method: "POST" | "PUT" | "DELETE"; url: string; ifMatch?: string };
+};
+
+function orgPut(org: FhirOrganization): TxEntry {
+  if (!org.id) throw new Error("The clinic's Organization has no id.");
+  const version = org.meta?.versionId;
+  return {
+    fullUrl: `Organization/${org.id}`,
+    resource: org as Record<string, unknown>,
+    request: {
+      method: "PUT",
+      url: `Organization/${org.id}`,
+      ...(version ? { ifMatch: `W/"${version}"` } : {}),
+    },
+  };
+}
+
+/**
+ * Upload (or replace) a clinic image in ONE transaction: POST the Binary (urn:uuid placeholder,
+ * which the server resolves inside the attachment url too), PUT the Organization with the
+ * extension and ifMatch, and DELETE the Binary it replaces. Other extensions are kept.
+ */
+export function buildClinicImageTransaction(
+  org: FhirOrganization,
+  extUrl: ClinicImageExtension,
+  image: { contentType: string; base64: string; title: string },
+  now: string,
+  placeholder: string,
+) {
+  const old = readClinicImage(org, extUrl);
+  const binaryUrl = `urn:uuid:${placeholder}`;
+  const extension = [
+    ...(org.extension ?? []).filter((e) => e.url !== extUrl),
+    {
+      url: extUrl,
+      valueAttachment: {
+        contentType: image.contentType,
+        url: binaryUrl,
+        title: image.title,
+        creation: now,
+      },
+    },
+  ];
+  const entry: TxEntry[] = [
+    {
+      fullUrl: binaryUrl,
+      resource: { resourceType: "Binary", contentType: image.contentType, data: image.base64 },
+      request: { method: "POST", url: "Binary" },
+    },
+    orgPut({ ...org, extension }),
+    ...(old ? [{ request: { method: "DELETE" as const, url: old.url } }] : []),
+  ];
+  return { resourceType: "Bundle" as const, type: "transaction" as const, entry };
+}
+
+/** Remove a clinic image in ONE transaction: PUT the Organization without it, DELETE the Binary. */
+export function buildRemoveClinicImageTransaction(
+  org: FhirOrganization,
+  extUrl: ClinicImageExtension,
+) {
+  const old = readClinicImage(org, extUrl);
+  const { extension: exts, ...rest } = org;
+  const kept = (exts ?? []).filter((e) => e.url !== extUrl);
+  const entry: TxEntry[] = [
+    orgPut({ ...rest, ...(kept.length ? { extension: kept } : {}) } as FhirOrganization),
+    ...(old ? [{ request: { method: "DELETE" as const, url: old.url } }] : []),
+  ];
+  return { resourceType: "Bundle" as const, type: "transaction" as const, entry };
+}
+
+const MONTHS_SHORT = [
+  "Jan",
+  "Feb",
+  "Mar",
+  "Apr",
+  "May",
+  "Jun",
+  "Jul",
+  "Aug",
+  "Sep",
+  "Oct",
+  "Nov",
+  "Dec",
+];
+
+/** "20 Nov, 4:10 pm" (clinic time) for the QR's "last changed" line; "" when unknown. */
+export function lastChangedText(creation: string): string {
+  const d = parseInstant(creation);
+  if (!d) return "";
+  const [, m, day] = clinicDate(d).split("-").map(Number) as [number, number, number];
+  return `${day} ${MONTHS_SHORT[m - 1]}, ${formatClinicTime(d)}`;
 }

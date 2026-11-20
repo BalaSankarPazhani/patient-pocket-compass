@@ -6,7 +6,16 @@
 // restores the seeded letterhead and hours after a test edited them in Settings.
 //
 //   set -a; source .env.local; set +a
-//   node scripts/seed-clinic.mjs
+//   node scripts/seed-clinic.mjs [--payment-qr]
+//
+// --payment-qr also uploads scripts/assets/demo-upi-qr.png as the clinic's payment QR: a
+// non-decodable placeholder with a DEMO band ("not a real payee"). Never upload a real UPI QR to
+// the shared tenant. Skipped when the stored QR already has the same bytes.
+import { randomUUID } from "node:crypto";
+import { readFile } from "node:fs/promises";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
 import { ID_SYSTEM, ensureByIdentifier, fhir } from "./lib/fhir.mjs";
 
 const SD = "https://phoenix-clinic.lovable.app/StructureDefinition/";
@@ -67,6 +76,66 @@ function withDemoHours(location) {
     ],
     availabilityExceptions: "Closed on public holidays",
   };
+}
+
+const QR_URL = `${SD}payment-qr`;
+
+/** The demo QR, in one transaction: POST Binary + PUT Organization (+ DELETE the old Binary). */
+async function ensureDemoQr(org) {
+  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+  const png = await readFile(path.join(root, "scripts/assets/demo-upi-qr.png"));
+  const old = org.extension?.find((e) => e.url === QR_URL)?.valueAttachment?.url;
+  if (old && /^Binary\/[A-Za-z0-9\-.]+$/.test(old)) {
+    const { body } = await fhir("GET", old, { allowStatus: [404, 410] });
+    if (body?.data && Buffer.from(body.data, "base64").equals(png)) {
+      console.log("same    payment QR (Binary)");
+      return;
+    }
+  }
+  const placeholder = `urn:uuid:${randomUUID()}`;
+  const next = {
+    ...org,
+    extension: [
+      ...(org.extension ?? []).filter((e) => e.url !== QR_URL),
+      {
+        url: QR_URL,
+        valueAttachment: {
+          contentType: "image/png",
+          url: placeholder,
+          title: "Demo UPI QR (placeholder, not a real payee)",
+          creation: new Date().toISOString(),
+        },
+      },
+    ],
+  };
+  await fhir("POST", "", {
+    body: {
+      resourceType: "Bundle",
+      type: "transaction",
+      entry: [
+        {
+          fullUrl: placeholder,
+          resource: {
+            resourceType: "Binary",
+            contentType: "image/png",
+            data: png.toString("base64"),
+          },
+          request: { method: "POST", url: "Binary" },
+        },
+        {
+          fullUrl: `Organization/${org.id}`,
+          resource: next,
+          request: {
+            method: "PUT",
+            url: `Organization/${org.id}`,
+            ifMatch: `W/"${org.meta?.versionId}"`,
+          },
+        },
+        ...(old && /^Binary\//.test(old) ? [{ request: { method: "DELETE", url: old } }] : []),
+      ],
+    },
+  });
+  console.log("updated payment QR (demo placeholder)");
 }
 
 /** JSON with object keys sorted: the server may return keys in another order. */
@@ -173,9 +242,10 @@ async function main() {
   });
 
   // Letterhead and opening hours (spec 07 D4).
-  await update("letterhead (Organization)", org, withDemoLetterhead(org));
+  const lettered = await update("letterhead (Organization)", org, withDemoLetterhead(org));
   await update("qualifications and registration (Practitioner)", anu, withDemoDoctor(anu));
   await update("opening hours (Location)", opd, withDemoHours(opd));
+  if (process.argv.includes("--payment-qr")) await ensureDemoQr(lettered);
 }
 
 main().catch((error) => {
