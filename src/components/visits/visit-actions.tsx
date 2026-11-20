@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import {
   Activity,
   Ban,
@@ -94,15 +94,28 @@ export function VisitActions({
     const booked = visit.stage === "booked";
     return (
       <div className="flex items-center justify-end gap-1">
-        {checkIn && (
-          <Button
+        {visitRecordMissing(visit) ? (
+          <MissingRecordAction
+            visit={visit}
+            now={now}
+            actions={actions}
+            who={who}
+            pending={pending}
+            spinner={spinner}
             className={big}
-            disabled={pending}
-            onClick={() => actions.run("check-in", visit)}
-            aria-label={`Check in ${who}`}
-          >
-            {spinner ?? <LogIn />} Check in
-          </Button>
+            align="end"
+          />
+        ) : (
+          checkIn && (
+            <Button
+              className={big}
+              disabled={pending}
+              onClick={() => actions.run("check-in", visit)}
+              aria-label={`Check in ${who}`}
+            >
+              {spinner ?? <LogIn />} Check in
+            </Button>
+          )
         )}
         {visit.stage === "front-desk" && visit.encounter && (
           // Stacked, so the action column keeps the width of one button and rows stay aligned.
@@ -256,6 +269,54 @@ export function VisitActions({
 }
 
 /**
+ * An arrived visit with no Encounter (bad data — its create failed or it was deleted): a small red
+ * "Visit record missing" line above "Check in again", which creates just the Encounter. Used by
+ * the list's row and the lane card instead of the ordinary Check in.
+ */
+function MissingRecordAction({
+  visit,
+  now,
+  actions,
+  who,
+  pending,
+  spinner,
+  className,
+  align,
+}: {
+  visit: Visit;
+  now: Date;
+  actions: Actions;
+  who: string;
+  pending: boolean;
+  spinner: React.ReactNode;
+  className: string;
+  align: "end" | "stretch";
+}) {
+  const noteId = useId();
+  return (
+    <div
+      className={cn("flex flex-col gap-1", align === "end" ? "items-end" : "w-full items-stretch")}
+    >
+      <p
+        id={noteId}
+        className="flex items-center gap-1 text-xs font-medium leading-tight text-destructive"
+      >
+        <TriangleAlert className="size-3.5 shrink-0" aria-hidden="true" /> Visit record missing
+      </p>
+      <Button
+        className={className}
+        disabled={pending || !canCheckIn(visit, now)}
+        onClick={() => actions.run("check-in", visit)}
+        aria-label={`Check in ${who} again`}
+        aria-describedby={noteId}
+      >
+        {spinner ?? <LogIn />} Check in again
+      </Button>
+    </div>
+  );
+}
+
+/**
  * A swimlane card's actions: at most one primary button (Check in · Record vitals · Checkout) and
  * a "More" menu for the rest. The same dialogs and single FHIR writes as the list's row.
  */
@@ -292,19 +353,16 @@ function DeskCardActions({
   return (
     <div className="flex items-center">
       {missing ? (
-        <Button
-          variant="outline"
-          className={cn(
-            primary,
-            "h-auto min-h-10 whitespace-normal border-destructive py-1.5 text-left leading-snug",
-            "text-destructive hover:bg-destructive/10 hover:text-destructive",
-          )}
-          disabled={pending || !checkIn}
-          onClick={() => actions.run("check-in", visit)}
-          aria-label={`Visit record missing for ${who}. Check in again`}
-        >
-          {spinner ?? <TriangleAlert />} Visit record missing — check in again
-        </Button>
+        <MissingRecordAction
+          visit={visit}
+          now={now}
+          actions={actions}
+          who={who}
+          pending={pending}
+          spinner={spinner}
+          className={primary}
+          align="stretch"
+        />
       ) : (
         checkIn && (
           <Button

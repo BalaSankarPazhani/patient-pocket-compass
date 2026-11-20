@@ -20,10 +20,10 @@ Versions are per stage (0.x while in the challenge). Dates are IST.
   counter now uses the same function. No app flow writes both: Stage 4–5 kept the days only in the supply duration,
   Stage 6+ only in the text. The doubled records were R. Karthikeyan's on the 25 Nov demo day, written by the
   Stage 7 verification scratch script (demo-tagged, no requester) and cleared since.
-- **An arrived visit with no Encounter looked like an ordinary "Check in"** (7b-3). In Waiting for vitals its card
-  now has a red border and, in place of Check in, "Visit record missing — check in again" (which, as before,
-  creates just the Encounter), so bad data is visible rather than hidden. `visitRecordMissing` in `visits.ts`. The
-  list view is unchanged.
+- **An arrived visit with no Encounter looked like an ordinary "Check in"** (7b-3). In the lanes (Waiting for
+  vitals, red card border) and in the list (tinted row) it now shows a small red "Visit record missing" line above a
+  normal **Check in again** button (which, as before, creates just the Encounter), so bad data is visible rather
+  than hidden. `visitRecordMissing` in `visits.ts`.
 
 ## [0.10.0] — 2026-11-20 — Front desk and the patient-facing screen
 

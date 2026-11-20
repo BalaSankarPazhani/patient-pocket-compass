@@ -8,7 +8,13 @@ import { useTempUnit } from "@/hooks/use-temp-unit";
 import { formatClinicTime, formatDuration } from "@/lib/clinic-time";
 import { patientAgeText, patientDisplayName, tokenInitials } from "@/lib/patient";
 import type { useVisitActions } from "@/lib/visit-queries";
-import { isRecallDue, recallMinutes, waitingMinutes, type Visit } from "@/lib/visits";
+import {
+  isRecallDue,
+  recallMinutes,
+  visitRecordMissing,
+  waitingMinutes,
+  type Visit,
+} from "@/lib/visits";
 import { vitalsLine } from "@/lib/vitals-entry";
 import { cn } from "@/lib/utils";
 
@@ -156,6 +162,7 @@ export function VisitList({
                 GRID[variant],
                 v.stage === "with-doctor" && "bg-primary/5",
                 (v.stage === "ready" || isRecallDue(v, now)) && "bg-signal/10",
+                visitRecordMissing(v) && "bg-destructive/5",
               )}
             >
               <TokenCell visit={v} />

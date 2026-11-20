@@ -66,7 +66,7 @@ accessible · visual design and UX · business use case. Submission includes a d
 | CL-24 | Investigations ordered at Finish visit (common OPD list + free text) as ServiceRequests in the same transaction; on the slip and Today's note | Done (unreleased) | 06 |
 | CL-25 | Send out and recall: timed waits (nebulisation, observation, rapid test, dilation) with a countdown; due recalls go first | Done (unreleased) | 06 |
 | CL-26 | Staff screens show the token with initials ("14 · FB"); the slip keeps token + full name | Done (0.9.0) | 06 |
-| CL-27 | Front-desk swimlanes by stage (Booked → Done) with one next-step button per card (an arrived visit with no Encounter is flagged "Visit record missing — check in again" instead of offering Check in); a view over the same single queue request; the doctor keeps the list | Done (unreleased) | 07 |
+| CL-27 | Front-desk swimlanes by stage (Booked → Done) with one next-step button per card (an arrived visit with no Encounter shows a red "Visit record missing" line above "Check in again", in lanes and list, instead of an ordinary Check in); a view over the same single queue request; the doctor keeps the list | Done (unreleased) | 07 |
 | CL-28 | Patient-facing view ("Show to patient"): details as typed, what to pay, how to take the medicines — never the diagnosis; full-screen on one laptop, or a second-monitor counter screen fed over BroadcastChannel with no FHIR requests | Done (unreleased) | 07 |
 | CL-29 | Clinic letterhead entered once (standard FHIR elements first) and printed on the slip, with a blank signature line | Done (unreleased) | 07 |
 | CL-30 | Opening hours (per weekday, up to two sessions, "also closed"); booking and follow-ups offer slots only within them | Done (unreleased) | 07 |
