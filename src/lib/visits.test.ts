@@ -30,6 +30,7 @@ import {
   type EncounterStatus,
   type FhirAppointment,
   type FhirEncounter,
+  visitRecordMissing,
 } from "./visits";
 
 const clinic: ClinicRefs = {
@@ -322,6 +323,27 @@ describe("the queue", () => {
     });
     expect(v?.stage).toBe("front-desk");
     expect(canCheckIn(v!, now)).toBe(true);
+    expect(visitRecordMissing(v!)).toBe(true);
+  });
+
+  it("flags only arrived appointments without an Encounter as missing their visit record", () => {
+    const visits = toVisits({
+      appointments: [
+        appt("booked", 1),
+        appt("arrived", 2, { status: "arrived" }),
+        appt("checked-in", 3, { status: "checked-in" }),
+        appt("ok", 4, { status: "arrived" }),
+        appt("noshow", 5, { status: "noshow" }),
+        appt("done", 6, { status: "fulfilled" }),
+      ],
+      encounters: [enc("ok", [["arrived", "09:05"]])],
+      patients: [],
+    });
+    const missing = visits.filter(visitRecordMissing).map((v) => v.id);
+    expect(missing.sort()).toEqual(["arrived", "checked-in"]);
+    // Still in Waiting for vitals, so it is seen, not hidden.
+    const lanes = groupByLane(visits, now);
+    expect(lanes["front-desk"].map((v) => v.id).sort()).toEqual(["arrived", "checked-in", "ok"]);
   });
 
   it("joins patients by reference", () => {

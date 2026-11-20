@@ -45,7 +45,7 @@ tenant is shared with production: everything they write is live.
 | `node scripts/seed-demo-patients.mjs` | Creates / updates the ten clinic demo patients (`scripts/demo-patients.json`) with history, labs and past visits, tagged `demo-cast`. Two have `@example.com` emails (reserved domain); none has a mobile number (India has no fictional range) | Yes (second run: all `unchanged`) |
 | `node scripts/seed-demo-patients.mjs --clear` | Deletes only `demo-cast`-tagged resources (clear demo days that use the cast first) | — |
 | `node scripts/seed-demo-day.mjs [YYYY-MM-DD]` | Builds a realistic clinic morning (default today, IST) from the demo cast, with today's vitals, tagged `demo`; does nothing if the day already has appointments | Yes |
-| `node scripts/seed-demo-day.mjs [YYYY-MM-DD] --clear` | Deletes that day's `demo`-tagged Appointments and Encounters **and everything that references them, tagged or not**: Encounters created at check-in, vitals recorded or corrected at the desk, visit notes (DocumentReference), diagnoses, investigations (ServiceRequest), medicines, Invoices (linked by extension) and the doctor's follow-up Appointments — with any visit made from such a follow-up on a later day. Children are deleted first. Anything not linked to one of that day's demo-tagged visits (e.g. a walk-in booked through the app) is not found and not touched; patients are never deleted | — |
+| `node scripts/seed-demo-day.mjs [YYYY-MM-DD] --clear [--dry-run]` | Starts from that day's `demo`-tagged Appointments (start on that IST day) and deletes them **and everything reached from them, tagged or not**: their Encounters (`Encounter?appointment=`, never an Encounter `date` search — that matches period overlap, so an unfinished visit matches every later day), vitals recorded or corrected at the desk, visit notes (DocumentReference), diagnoses, investigations (ServiceRequest), medicines, Invoices (linked by extension) and the follow-up Appointments those visits booked (dated later). Children are deleted first. **Refuses and deletes nothing** if it reaches an Appointment dated another day that isn't such a follow-up, a follow-up that has already been checked in, or an Encounter not made from one of the day's Appointments; it prints each one. `--dry-run` lists every resource it would delete with its date. Anything not linked to one of the day's demo-tagged Appointments (e.g. a walk-in booked through the app) is not touched; patients are never deleted | — |
 
 Photos must be published to production **before** `seed-photos.mjs --apply` (their URLs point at the live site).
 
@@ -56,7 +56,7 @@ Photos must be published to production **before** `seed-photos.mjs --apply` (the
   days); no publishing after this until after the demo.
 - **Dec 2 evening:** submit the form (hard deadline Dec 3, 10:29 IST).
 - **Demo day, morning:** check the cast is there (`seed-demo-patients.mjs` reports all `unchanged`);
-  `seed-demo-day.mjs --clear` for any stale day, then `seed-demo-day.mjs` for today; open the
+  `seed-demo-day.mjs <day> --clear --dry-run` for any stale day, read the list, then `--clear`; then `seed-demo-day.mjs` for today; open the
   live app on two devices (Doctor and Front desk); check the queue and three patient pages.
 - **T-3h:** re-check the live URL, console and request counts; have the video ready as a fallback.
 

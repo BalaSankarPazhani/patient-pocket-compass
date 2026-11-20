@@ -132,6 +132,20 @@ describe("prescription view", () => {
     });
   });
 
+  it("falls back to the dosage text without repeating the days it already states", () => {
+    const both = {
+      ...record,
+      medicines: [
+        { id: "m1", drug: "Amlodipine 5 mg tablet", dosage: "1-0-0 · 30 days", days: 30 },
+        { id: "m2", drug: "Paracetamol 650 mg tablet", dosage: "SOS · 3 days", days: 3 },
+      ].map((m) => ({ ...m, instruction: "" })),
+    } as unknown as VisitRecord;
+    expect(prescriptionPayload(clinic, both).medicines.map((m) => m.instruction)).toEqual([
+      "1-0-0 · 30 days",
+      "SOS · 3 days",
+    ]);
+  });
+
   it("never carries the diagnosis or notes", () => {
     const text = JSON.stringify(prescriptionPayload(clinic, record));
     expect(text).not.toContain("hypertension");

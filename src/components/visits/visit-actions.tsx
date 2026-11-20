@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import {
   Activity,
   Ban,
@@ -10,6 +10,7 @@ import {
   UserX,
   CheckCheck,
   Receipt,
+  TriangleAlert,
 } from "lucide-react";
 
 import {
@@ -35,7 +36,8 @@ import { useOpenVisit } from "@/hooks/use-open-visit";
 import type { Role } from "@/hooks/use-role";
 import { patientDisplayName } from "@/lib/patient";
 import type { useVisitActions } from "@/lib/visit-queries";
-import { canCheckIn, canMarkNoShow, type Visit } from "@/lib/visits";
+import { canCheckIn, canMarkNoShow, visitRecordMissing, type Visit } from "@/lib/visits";
+import { cn } from "@/lib/utils";
 
 type Actions = ReturnType<typeof useVisitActions>;
 
@@ -92,15 +94,28 @@ export function VisitActions({
     const booked = visit.stage === "booked";
     return (
       <div className="flex items-center justify-end gap-1">
-        {checkIn && (
-          <Button
+        {visitRecordMissing(visit) ? (
+          <MissingRecordAction
+            visit={visit}
+            now={now}
+            actions={actions}
+            who={who}
+            pending={pending}
+            spinner={spinner}
             className={big}
-            disabled={pending}
-            onClick={() => actions.run("check-in", visit)}
-            aria-label={`Check in ${who}`}
-          >
-            {spinner ?? <LogIn />} Check in
-          </Button>
+            align="end"
+          />
+        ) : (
+          checkIn && (
+            <Button
+              className={big}
+              disabled={pending}
+              onClick={() => actions.run("check-in", visit)}
+              aria-label={`Check in ${who}`}
+            >
+              {spinner ?? <LogIn />} Check in
+            </Button>
+          )
         )}
         {visit.stage === "front-desk" && visit.encounter && (
           // Stacked, so the action column keeps the width of one button and rows stay aligned.
@@ -254,6 +269,54 @@ export function VisitActions({
 }
 
 /**
+ * An arrived visit with no Encounter (bad data — its create failed or it was deleted): a small red
+ * "Visit record missing" line above "Check in again", which creates just the Encounter. Used by
+ * the list's row and the lane card instead of the ordinary Check in.
+ */
+function MissingRecordAction({
+  visit,
+  now,
+  actions,
+  who,
+  pending,
+  spinner,
+  className,
+  align,
+}: {
+  visit: Visit;
+  now: Date;
+  actions: Actions;
+  who: string;
+  pending: boolean;
+  spinner: React.ReactNode;
+  className: string;
+  align: "end" | "stretch";
+}) {
+  const noteId = useId();
+  return (
+    <div
+      className={cn("flex flex-col gap-1", align === "end" ? "items-end" : "w-full items-stretch")}
+    >
+      <p
+        id={noteId}
+        className="flex items-center gap-1 text-xs font-medium leading-tight text-destructive"
+      >
+        <TriangleAlert className="size-3.5 shrink-0" aria-hidden="true" /> Visit record missing
+      </p>
+      <Button
+        className={className}
+        disabled={pending || !canCheckIn(visit, now)}
+        onClick={() => actions.run("check-in", visit)}
+        aria-label={`Check in ${who} again`}
+        aria-describedby={noteId}
+      >
+        {spinner ?? <LogIn />} Check in again
+      </Button>
+    </div>
+  );
+}
+
+/**
  * A swimlane card's actions: at most one primary button (Check in · Record vitals · Checkout) and
  * a "More" menu for the rest. The same dialogs and single FHIR writes as the list's row.
  */
@@ -279,6 +342,8 @@ function DeskCardActions({
   const checkIn = canCheckIn(visit, now);
   const noShow = canMarkNoShow(visit, now);
   const booked = visit.stage === "booked";
+  // Arrived with no Encounter is bad data: flag it instead of offering an ordinary Check in.
+  const missing = visitRecordMissing(visit);
   const atDesk = visit.stage === "front-desk" && Boolean(visit.encounter);
   const canEditVitals =
     visit.stage === "ready" && Boolean(visit.encounter) && visit.observations.length > 0;
@@ -287,15 +352,28 @@ function DeskCardActions({
 
   return (
     <div className="flex items-center">
-      {checkIn && (
-        <Button
+      {missing ? (
+        <MissingRecordAction
+          visit={visit}
+          now={now}
+          actions={actions}
+          who={who}
+          pending={pending}
+          spinner={spinner}
           className={primary}
-          disabled={pending}
-          onClick={() => actions.run("check-in", visit)}
-          aria-label={`Check in ${who}`}
-        >
-          {spinner ?? <LogIn />} Check in
-        </Button>
+          align="stretch"
+        />
+      ) : (
+        checkIn && (
+          <Button
+            className={primary}
+            disabled={pending}
+            onClick={() => actions.run("check-in", visit)}
+            aria-label={`Check in ${who}`}
+          >
+            {spinner ?? <LogIn />} Check in
+          </Button>
+        )
       )}
       {atDesk && (
         <Button

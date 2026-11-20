@@ -189,11 +189,23 @@ export function toVisitRecord(results: AnyResource[][]): VisitRecord | null {
   };
 }
 
-/** "1-0-1 after food · 5 days". */
+/**
+ * Whether dosage text already says how long to take it ("· 30 days", "for 2 weeks", "continue").
+ * Stage 6+ writes the days into the text; Stage 4–5 kept them only in expectedSupplyDuration.
+ */
+export function statesDuration(text: string): boolean {
+  return /\b\d+\s*(d|days?|wks?|weeks?|months?)\b|\bcontinue\b/i.test(text);
+}
+
+/**
+ * "1-0-1 after food · 5 days". The days (`dispenseRequest.expectedSupplyDuration`) are appended
+ * only when the dosage text doesn't already state a duration, so a record that has both doesn't
+ * print "30 days · 30 days".
+ */
 export function medicineLine(m: Pick<RecordMedicine, "dosage" | "days">): string {
-  return [m.dosage || null, m.days !== null ? `${m.days} day${m.days === 1 ? "" : "s"}` : null]
-    .filter(Boolean)
-    .join(" · ");
+  const days =
+    m.days !== null && !statesDuration(m.dosage) ? `${m.days} day${m.days === 1 ? "" : "s"}` : null;
+  return [m.dosage || null, days].filter(Boolean).join(" · ");
 }
 
 const WEIGHT_LOINC = "29463-7";

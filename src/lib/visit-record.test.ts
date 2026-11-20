@@ -156,6 +156,28 @@ describe("toVisitRecord", () => {
     expect(medicineLine({ dosage: "1-0-1", days: 5 })).toBe("1-0-1 · 5 days");
     expect(medicineLine({ dosage: "1-0-0", days: 1 })).toBe("1-0-0 · 1 day");
     expect(medicineLine({ dosage: "", days: null })).toBe("");
+    expect(medicineLine({ dosage: "", days: 3 })).toBe("3 days");
+  });
+
+  it("doesn't repeat the days when the dosage text already states a duration", () => {
+    // R. Karthikeyan's 25 Nov demo medicines: text with days and expectedSupplyDuration both set.
+    expect(medicineLine({ dosage: "1-0-0 · 30 days", days: 30 })).toBe("1-0-0 · 30 days");
+    expect(medicineLine({ dosage: "SOS · 3 days", days: 3 })).toBe("SOS · 3 days");
+    expect(medicineLine({ dosage: "1 tablet · ½-0-½ · 1 day", days: 1 })).toBe(
+      "1 tablet · ½-0-½ · 1 day",
+    );
+    expect(medicineLine({ dosage: "1-0-1 for 2 weeks", days: 14 })).toBe("1-0-1 for 2 weeks");
+    expect(medicineLine({ dosage: "1-0-0 x 5d", days: 5 })).toBe("1-0-0 x 5d");
+    expect(medicineLine({ dosage: "1 tablet · 1-0-0 · continue", days: 30 })).toBe(
+      "1 tablet · 1-0-0 · continue",
+    );
+    // A number that isn't a duration still gets the days.
+    expect(medicineLine({ dosage: "1 tablet · 1-0-1 · after food", days: 5 })).toBe(
+      "1 tablet · 1-0-1 · after food · 5 days",
+    );
+    expect(medicineLine({ dosage: "2 puffs · every 6 hours", days: 7 })).toBe(
+      "2 puffs · every 6 hours · 7 days",
+    );
   });
 });
 

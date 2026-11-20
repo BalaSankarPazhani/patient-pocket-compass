@@ -11,6 +11,12 @@
 //   node scripts/seed-demo-day.mjs [YYYY-MM-DD]          # default: today, clinic time
 //   node scripts/seed-demo-day.mjs [YYYY-MM-DD] --clear  # delete that day's demo visits and
 //                                                        # everything that references them
+//   node scripts/seed-demo-day.mjs [YYYY-MM-DD] --clear --dry-run  # list what --clear would
+//                                                        # delete, with each resource's date
+//
+// --clear starts from the day's Appointments (never an Encounter date search: Encounter `date`
+// is period overlap, so an unfinished visit matches every later day) and refuses, deleting
+// nothing, if it reaches anything that isn't that day's (see lib/demo-day-clear.mjs).
 //
 // It does nothing if the day already has Phoenix appointments. For today, "now" is the real
 // time; for another day it is 11:30 clinic time.
@@ -20,6 +26,7 @@ import { fileURLToPath } from "node:url";
 
 import { clinicRefs } from "./lib/clinic.mjs";
 import { displayName, findCastPatient, loadCast, vitalSignObservations } from "./lib/demo-cast.mjs";
+import { dayBounds, describe, planClear } from "./lib/demo-day-clear.mjs";
 import { TAG_SYSTEM, TOKEN_SYSTEM, fhir, searchAll } from "./lib/fhir.mjs";
 
 const OFFSET_MIN = 330; // Asia/Kolkata, no DST
@@ -36,11 +43,6 @@ function clinicIso(d) {
   );
 }
 const clinicDate = (d) => clinicIso(d).slice(0, 10);
-const nextDay = (date) => {
-  const [y, m, d] = date.split("-").map(Number);
-  return new Date(Date.UTC(y, m - 1, d + 1)).toISOString().slice(0, 10);
-};
-const dayBounds = (date) => [`${date}T00:00:00+05:30`, `${nextDay(date)}T00:00:00+05:30`];
 const q = (s) => encodeURIComponent(s);
 
 // Minutes relative to "now". Doctor sees one patient at a time; done visits take 8–15 min.
@@ -74,140 +76,38 @@ const TYPE_DISPLAY = {
 function parseArgs() {
   const args = process.argv.slice(2);
   const clear = args.includes("--clear");
+  const dryRun = args.includes("--dry-run");
   const date = args.find((a) => /^\d{4}-\d{2}-\d{2}$/.test(a)) ?? clinicDate(new Date());
-  const unknown = args.filter((a) => a !== "--clear" && a !== date);
+  const unknown = args.filter((a) => !["--clear", "--dry-run"].includes(a) && a !== date);
   if (unknown.length) throw new Error(`unknown argument ${unknown[0]}`);
-  return { date, clear };
+  if (dryRun && !clear) throw new Error("--dry-run goes with --clear");
+  return { date, clear, dryRun };
 }
 
-const hasDemoTag = (r) => r.meta?.tag?.some((t) => t.system === TAG_SYSTEM && t.code === "demo");
-const INVOICE_ENCOUNTER_URL =
-  "https://phoenix-clinic.lovable.app/StructureDefinition/invoice-encounter";
-const CHUNK = 20;
-
-const chunks = (ids) => {
-  const out = [];
-  for (let i = 0; i < ids.length; i += CHUNK) out.push(ids.slice(i, i + CHUNK));
-  return out;
-};
-/** Every resource of `type` whose `param` points at one of `refs` ("Encounter/<id>", …). */
-async function referencing(type, param, refs) {
-  const out = [];
-  for (const part of chunks(refs)) {
-    out.push(...(await searchAll(`${type}?${param}=${q(part.join(","))}&_count=200`)));
+/** Deletes a demo day as planned by planClear (see lib/demo-day-clear.mjs); --dry-run only lists. */
+async function clear(date, { dryRun }) {
+  const { problems, order } = await planClear(date, searchAll);
+  if (problems.length) {
+    console.error(`refusing to clear ${date}: nothing deleted.`);
+    for (const p of problems) console.error(`  ${p}`);
+    process.exit(1);
   }
-  return out;
-}
-const refId = (ref) => ref?.reference?.split("/").pop();
-
-/**
- * Deletes a demo day: the day's demo-tagged Appointments and Encounters, and everything that
- * references them, tagged or not — the Encounters the app created at check-in, the vitals,
- * visit notes, diagnoses, investigations, medicines and Invoices the app wrote on them, and the follow-up
- * Appointments the doctor asked for (with any visit made from a follow-up, the same way).
- * Children are deleted before what they point at. Nothing that isn't linked to one of the day's
- * demo-tagged visits is found, so nothing else is touched. Patients are never deleted.
- */
-async function clear(date) {
-  const [start, end] = dayBounds(date);
-  const tag = q(`${TAG_SYSTEM}|demo`);
-  const startAppts = (
-    await searchAll(`Appointment?date=ge${q(start)}&date=lt${q(end)}&_tag=${tag}&_count=200`)
-  ).filter(hasDemoTag);
-  const startEncs = (
-    await searchAll(`Encounter?date=ge${q(start)}&date=lt${q(end)}&_tag=${tag}&_count=200`)
-  ).filter(hasDemoTag);
-
-  // Walk outwards from the demo visits: Appointment → its Encounters → follow-ups → theirs.
-  const appts = new Map(startAppts.map((a) => [a.id, a]));
-  const encs = new Map(startEncs.map((e) => [e.id, e]));
-  let newAppts = [...appts.keys()];
-  let newEncs = [...encs.keys()];
-  while (newAppts.length || newEncs.length) {
-    const foundEncs = newAppts.length
-      ? await referencing(
-          "Encounter",
-          "appointment",
-          newAppts.map((id) => `Appointment/${id}`),
-        )
-      : [];
-    newAppts = [];
-    for (const e of foundEncs) {
-      if (!encs.has(e.id)) {
-        encs.set(e.id, e);
-        newEncs.push(e.id);
-      }
-    }
-    const followUps = newEncs.length
-      ? await referencing(
-          "Appointment",
-          "supporting-info",
-          newEncs.map((id) => `Encounter/${id}`),
-        )
-      : [];
-    newEncs = [];
-    for (const a of followUps) {
-      if (!appts.has(a.id)) {
-        appts.set(a.id, a);
-        newAppts.push(a.id);
-      }
-    }
+  if (dryRun) {
+    for (const r of order) console.log(describe(r));
+  } else {
+    for (const r of order) await fhir("DELETE", `${r.resourceType}/${r.id}`);
   }
-
-  const encRefs = [...encs.keys()].map((id) => `Encounter/${id}`);
-  const [obs, docs, conds, meds, orders] = await Promise.all([
-    referencing("Observation", "encounter", encRefs),
-    referencing("DocumentReference", "encounter", encRefs),
-    referencing("Condition", "encounter", encRefs),
-    referencing("MedicationRequest", "encounter", encRefs),
-    referencing("ServiceRequest", "encounter", encRefs),
-  ]);
-  // Invoices link to the Encounter by extension (no search parameter): look at the patients'.
-  const patientRefs = [
-    ...new Set(
-      [...encs.values()].map((e) => e.subject?.reference).filter((r) => r?.startsWith("Patient/")),
-    ),
-  ];
-  const encIds = new Set(encs.keys());
-  const invoices = (await referencing("Invoice", "subject", patientRefs)).filter((inv) =>
-    inv.extension?.some(
-      (x) => x.url === INVOICE_ENCOUNTER_URL && encIds.has(refId(x.valueReference)),
-    ),
-  );
-
-  // Children first. A BMI cites height and weight (derivedFrom), so derived ones go first.
-  const derivedFirst = [...obs].sort((a, b) => (b.derivedFrom ? 1 : 0) - (a.derivedFrom ? 1 : 0));
-  // A follow-up Appointment points at the Encounter that asked for it: delete Appointments that
-  // point at an Encounter (follow-ups) before Encounters, and the rest after.
-  const followUpAppts = [...appts.values()].filter((a) => a.supportingInformation?.length);
-  const visitAppts = [...appts.values()].filter((a) => !a.supportingInformation?.length);
-  // An Encounter made from a follow-up points at that follow-up: delete those Encounters first.
-  const followUpIds = new Set(followUpAppts.map((a) => a.id));
-  const fromFollowUp = [...encs.values()].filter((e) =>
-    e.appointment?.some((r) => followUpIds.has(refId(r))),
-  );
-  const otherEncs = [...encs.values()].filter((e) => !fromFollowUp.includes(e));
-  const order = [
-    ...invoices,
-    ...derivedFirst,
-    ...docs,
-    ...orders,
-    ...conds,
-    ...meds,
-    ...fromFollowUp,
-    ...followUpAppts,
-    ...otherEncs,
-    ...visitAppts,
-  ];
-  for (const r of order) await fhir("DELETE", `${r.resourceType}/${r.id}`);
   const count = (type) => order.filter((r) => r.resourceType === type).length;
+  const followUps = order.filter(
+    (r) => r.resourceType === "Appointment" && r.supportingInformation?.length,
+  );
   console.log(
-    `cleared ${date}: ${count("Appointment")} appointments (${followUpAppts.length} follow-ups), ` +
+    `${dryRun ? "would clear" : "cleared"} ${date}: ${count("Appointment")} appointments (${followUps.length} follow-ups), ` +
       `${count("Encounter")} encounters, ${count("Observation")} observations, ` +
       `${count("DocumentReference")} notes, ${count("Condition")} conditions, ` +
       `${count("ServiceRequest")} service requests, ` +
       `${count("MedicationRequest")} medication requests, ${count("Invoice")} invoices ` +
-      `(${order.length} deleted)`,
+      `(${order.length} ${dryRun ? "to delete" : "deleted"})`,
   );
 }
 
@@ -400,8 +300,8 @@ async function seed(date) {
 }
 
 async function main() {
-  const { date, clear: wantClear } = parseArgs();
-  if (wantClear) await clear(date);
+  const { date, clear: wantClear, dryRun } = parseArgs();
+  if (wantClear) await clear(date, { dryRun });
   else await seed(date);
 }
 

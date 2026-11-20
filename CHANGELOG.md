@@ -5,6 +5,26 @@ Versions are per stage (0.x while in the challenge). Dates are IST.
 
 ## [Unreleased]
 
+### Fixed
+- **`seed-demo-day.mjs --clear` deleted another day's visits** (7b-1). It found Encounters with
+  `Encounter?date=…`, which on Encounter matches period *overlap*; an unfinished Encounter (no `period.end`) overlaps
+  every later day, so clearing 25 Nov also deleted six of 20 Nov's Encounters. It now starts from the day's
+  Appointments and reaches Encounters only through `Encounter?appointment=`, and refuses (deleting nothing) if it
+  reaches anything that isn't that day's — an Appointment dated another day that isn't a follow-up booked by one of
+  the day's visits, a follow-up already checked in, or an Encounter not made from one of the day's Appointments.
+  New `--dry-run` lists what it would delete with each resource's date. Planner in `scripts/lib/demo-day-clear.mjs`,
+  tested against a fake server with HAPI's overlap semantics (`scripts/**/*.test.mjs` now run in `bun run test`).
+- **Slip and counter printed a medicine's duration twice** (7b-2), e.g. "1-0-0 · 30 days · 30 days", when the dosage
+  text already held the days and `dispenseRequest.expectedSupplyDuration` was set too. `medicineLine` appends the
+  days only when the text doesn't already state a duration (a number of days/weeks/months, or "continue"); the
+  counter now uses the same function. No app flow writes both: Stage 4–5 kept the days only in the supply duration,
+  Stage 6+ only in the text. The doubled records were R. Karthikeyan's on the 25 Nov demo day, written by the
+  Stage 7 verification scratch script (demo-tagged, no requester) and cleared since.
+- **An arrived visit with no Encounter looked like an ordinary "Check in"** (7b-3). In the lanes (Waiting for
+  vitals, red card border) and in the list (tinted row) it now shows a small red "Visit record missing" line above a
+  normal **Check in again** button (which, as before, creates just the Encounter), so bad data is visible rather
+  than hidden. `visitRecordMissing` in `visits.ts`.
+
 ## [0.10.0] — 2026-11-20 — Front desk and the patient-facing screen
 
 Stage 7 — front desk and patient-facing, Parts 1–4 (spec 07 A, B, D, H; F, C, D banner; E; G).

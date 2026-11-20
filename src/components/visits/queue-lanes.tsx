@@ -17,6 +17,7 @@ import {
   isRecallDue,
   minutesInStage,
   recallMinutes,
+  visitRecordMissing,
   type Lane,
   type Visit,
 } from "@/lib/visits";
@@ -84,6 +85,7 @@ function LaneCard({
         "focus-within:ring-2 focus-within:ring-ring",
         lane === "done" && "opacity-80",
         due && "border-signal bg-[#fdf3dc]",
+        visitRecordMissing(visit) && "border-destructive",
       )}
     >
       <div className="flex items-center gap-2 pr-9">
