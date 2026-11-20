@@ -37,7 +37,8 @@ Every feature in this spec works on **one laptop screen with no peripherals**.
 1. On `/`, the **front desk** role sees lanes instead of the list; the **doctor keeps the list** (unchanged).
    A small toggle "Lanes · List" lets the desk switch (remembered per device, `localStorage` in try/catch).
 2. Lanes, left to right: **Booked · Waiting for vitals · Ready for doctor · With doctor · Sent out · Checkout ·
-   Done**. *Sent out* is Stage 6's `onleave` state; due recalls show "Recall now" at the top of that lane.
+   Done**. *Sent out* is Stage 6's `onleave` state with its countdown; when a recall falls due the card **moves to the top of
+   Ready for doctor** with the "Recall now" chip, matching Stage 6's queue order and Call next.
 3. The four tiles become **lane headers with counts**; keep one slim summary line above the lanes:
    "Total waiting 9 · Average wait 18 min · 2 sent out" (same numbers as today's tiles).
 4. Card: photo (40 px), **"14 · FB"** token + initials (Stage 6 F), display name, age/sex, time in this stage
@@ -215,7 +216,8 @@ Extend `scripts/seed-clinic.mjs` (idempotent, as today) to set: address "7, Kola
    - **Duration:** "N days", "a week" → 7, "two weeks" → 14, "a month" → 30, "continue / long term" → continue.
    - Number words in Indian English ("half", "one and a half", "zero"), and the catalogue's default for anything
      not said.
-3. Results appear as **draft rows** (dashed turmeric outline, label "Dictated — check"), with any words that weren't
+3. Dictated rows join Stage 6's per-visit Finish draft (kept in memory until the visit is finished, so they survive
+   a Send out). Results appear as **draft rows** (dashed turmeric outline, label "Dictated — check"), with any words that weren't
    understood shown beneath the row. **Each draft row must be confirmed (✓) or deleted before Finish visit is
    enabled.** Nothing dictated is ever saved unconfirmed. Editing a draft row's field confirms nothing by itself.
 4. Tests: at least 20 phrases, including each "how often" form, an eye drop with site, an unknown name, a phrase with
@@ -229,6 +231,11 @@ Extend `scripts/seed-clinic.mjs` (idempotent, as today) to set: address "7, Kola
    (`[disabled]`, `aria-disabled`: reduced contrast, `cursor: not-allowed`) — **do not edit `src/components/ui/*`**
    (D-009). Where a primary action is disabled, a short reason sits beside it ("Fill in the name to save").
 2. **Hard-coded clinic name** removal (D3.3).
+3. **Helper example matches the catalogue** (Stage 6 report, item 11): Amlodipine's default has no food instruction,
+   so change the helper line to *"e.g. Metformin 500 mg tablet · 1-0-1 · after food · 30 days"* (the catalogue's
+   own default). Do not edit `medicines.json`.
+4. **Empty sections on the slip:** a visit with no diagnosis prints "Diagnosis —". Leave out any section with nothing
+   in it (Diagnosis, Investigations, ℞), on the slip and in the patient view.
 
 ## Task I — Docs and changelog
 
