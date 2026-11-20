@@ -319,6 +319,10 @@ describe("frequencyText", () => {
     expect(frequencyText("1-0-0")).toBe("once daily");
     expect(frequencyText("1-1-1")).toBe("three times daily");
     expect(frequencyText("when needed")).toBeNull();
+    // Structured dosage text (spec 06 B).
+    expect(frequencyText("1 tablet · 1-0-½ · after food · 30 days")).toBe("twice daily");
+    expect(frequencyText("½ tablet · 1-0-0")).toBe("once daily");
+    expect(frequencyText("5 mL · every 6 hours")).toBeNull();
     expect(frequencyText(null)).toBeNull();
   });
 });

@@ -12,6 +12,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertCircle, CalendarClock, Check, Loader2, Plus, X } from "lucide-react";
 
 import { DictationButton } from "@/components/patient-details/dictation";
+import { MedicineRow } from "@/components/patient-details/medicine-row";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -303,6 +304,9 @@ function FinishVisitForm({
             Medicines today{" "}
             <span className="font-sans text-sm text-muted-foreground">optional</span>
           </legend>
+          <p className="text-sm text-muted-foreground">
+            e.g. Amlodipine 5 mg tablet · 1-0-0 · after food · 30 days
+          </p>
           {draft.medicines.map((m, i) => (
             <MedicineRow
               key={i}
@@ -427,13 +431,15 @@ function FollowUpField({
             The front desk books it at checkout, between {windowText(window.start, window.end)}.
           </p>
           <Label htmlFor={id} className="text-base">
-            For <span className="text-sm font-normal text-muted-foreground">optional</span>
+            For{" "}
+            <span className="text-sm font-normal text-muted-foreground">
+              optional · e.g. BP review
+            </span>
           </Label>
           <Input
             id={id}
             value={reason}
             maxLength={FOLLOW_UP_FOR_MAX}
-            placeholder="e.g. BP review"
             onChange={(e) => onReasonChange(e.target.value)}
             aria-invalid={Boolean(error)}
             className="h-11 text-base md:text-base"
@@ -554,7 +560,10 @@ function DiagnosisSearch({
   return (
     <div>
       <Label htmlFor={id} className="text-base">
-        Add a diagnosis
+        Add a diagnosis{" "}
+        <span className="text-sm font-normal text-muted-foreground">
+          type, e.g. fever, URTI, dengue
+        </span>
       </Label>
       <Input
         id={id}
@@ -564,7 +573,6 @@ function DiagnosisSearch({
         aria-autocomplete="list"
         aria-activedescendant={highlight >= 0 ? `${id}-opt-${highlight}` : undefined}
         autoComplete="off"
-        placeholder="Type, e.g. fever, URTI, dengue"
         value={query}
         onChange={(e) => {
           setQuery(e.target.value);
@@ -614,85 +622,6 @@ function DiagnosisSearch({
           </li>
         </ul>
       )}
-    </div>
-  );
-}
-
-function MedicineRow({
-  index,
-  medicine,
-  errors,
-  onChange,
-  onRemove,
-}: {
-  index: number;
-  medicine: MedicineDraft;
-  errors: Record<string, string>;
-  onChange: (patch: Partial<MedicineDraft>) => void;
-  onRemove: (() => void) | undefined;
-}) {
-  const id = useId();
-  const rowErrors = [errors[`drug-${index}`], errors[`dosage-${index}`], errors[`days-${index}`]]
-    .filter(Boolean)
-    .join(" ");
-  return (
-    <div className="rounded-lg border border-border p-3">
-      <div className="grid grid-cols-[minmax(0,1fr)_5rem_auto] gap-2 sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_5rem_auto]">
-        <div className="col-span-3 space-y-1 sm:col-span-1">
-          <Label htmlFor={`${id}-drug`} className="text-sm">
-            Medicine
-          </Label>
-          <Input
-            id={`${id}-drug`}
-            value={medicine.drug}
-            placeholder="Paracetamol 650 mg"
-            onChange={(e) => onChange({ drug: e.target.value })}
-            aria-invalid={Boolean(errors[`drug-${index}`])}
-            className="h-11 text-base md:text-base"
-          />
-        </div>
-        <div className="space-y-1">
-          <Label htmlFor={`${id}-dosage`} className="text-sm">
-            Dosage
-          </Label>
-          <Input
-            id={`${id}-dosage`}
-            value={medicine.dosage}
-            placeholder="1-0-1"
-            onChange={(e) => onChange({ dosage: e.target.value })}
-            aria-invalid={Boolean(errors[`dosage-${index}`])}
-            className="h-11 text-base md:text-base"
-          />
-        </div>
-        <div className="space-y-1">
-          <Label htmlFor={`${id}-days`} className="text-sm">
-            Days
-          </Label>
-          <Input
-            id={`${id}-days`}
-            value={medicine.days}
-            inputMode="numeric"
-            placeholder="5"
-            onChange={(e) => onChange({ days: e.target.value })}
-            aria-invalid={Boolean(errors[`days-${index}`])}
-            className="h-11 w-20 text-base md:text-base"
-          />
-        </div>
-        <div className="flex items-end">
-          {onRemove && (
-            <Button
-              type="button"
-              variant="ghost"
-              className="h-11 w-11 p-0"
-              aria-label={`Remove medicine ${index + 1}`}
-              onClick={onRemove}
-            >
-              <X />
-            </Button>
-          )}
-        </div>
-      </div>
-      {rowErrors && <p className="mt-1.5 text-sm text-destructive">{rowErrors}</p>}
     </div>
   );
 }

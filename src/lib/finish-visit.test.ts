@@ -12,8 +12,30 @@ import {
   toBase64,
   visitNoteText,
   type FinishVisitDraft,
+  type MedicineDraft,
 } from "./finish-visit";
+import { dosageFromDefault, emptyDosage, type DosageDraft } from "./dosage";
+import { findMedicine } from "./medicines";
 import type { FhirEncounter } from "./visits";
+
+/** A medicine row picked from the catalogue, optionally changed. */
+function picked(name: string, dosage: Partial<DosageDraft> = {}): MedicineDraft {
+  const m = findMedicine(name)!;
+  return {
+    drug: m.name,
+    catalogueId: m.id,
+    route: m.route,
+    dosage: { ...dosageFromDefault(m.default, m.route), ...dosage },
+  };
+}
+
+/** A free-text medicine row. */
+const typed = (drug: string, dosage: Partial<DosageDraft> = {}): MedicineDraft => ({
+  drug,
+  catalogueId: null,
+  route: null,
+  dosage: { ...emptyDosage(), ...dosage },
+});
 
 const draft = (overrides: Partial<FinishVisitDraft> = {}): FinishVisitDraft => ({
   complaint: "Fever for 3 days",
@@ -51,22 +73,25 @@ describe("checking the panel", () => {
     expect(values?.medicines).toEqual([]);
   });
 
-  it("needs drug and dosage on a started row, and whole days from 1 to 365", () => {
+  it("needs the drug and a complete dosage on a started row", () => {
     const { values, errors } = checkFinishVisit(
       draft({
         medicines: [
-          { drug: "Paracetamol 650 mg", dosage: "", days: "3" },
-          { drug: "", dosage: "1-0-1", days: "0" },
-          { drug: "ORS", dosage: "after each loose stool", days: "2.5" },
+          typed("Paracetamol 650 mg", { days: "3" }),
+          typed("", { amount: "1", pattern: ["1", "0", "1"], days: "0" }),
+          typed("ORS", { amount: "1", how: "sos", days: "2.5" }),
+          picked("Moxifloxacin 0.5% eye drops"),
         ],
       }),
     );
     expect(values).toBeNull();
     expect(errors).toEqual({
-      "dosage-0": "Enter the dosage, e.g. 1-0-1.",
+      "amount-0": "Enter the amount, e.g. 1 or 0.5.",
+      "pattern-0": "Enter at least one dose, e.g. 1-0-1.",
       "drug-1": "Enter the medicine.",
       "days-1": "Days must be a whole number from 1 to 365.",
       "days-2": "Days must be a whole number from 1 to 365.",
+      "site-3": "Choose the eye.",
     });
   });
 
@@ -74,13 +99,18 @@ describe("checking the panel", () => {
     const { values } = checkFinishVisit(
       draft({
         diagnoses: [{ label: " Dengue fever ", code: "38362002", suspected: true }],
-        medicines: [{ drug: "Paracetamol 650 mg", dosage: "1-0-1", days: "3" }],
+        medicines: [
+          picked("Paracetamol 650 mg tablet"),
+          typed(" ORS ", { amount: "1", how: "sos" }),
+        ],
       }),
     );
     expect(values?.diagnoses).toEqual([
       { label: "Dengue fever", code: "38362002", suspected: true },
     ]);
-    expect(values?.medicines).toEqual([{ drug: "Paracetamol 650 mg", dosage: "1-0-1", days: 3 }]);
+    expect(values?.medicines.map((m) => m.drug)).toEqual(["Paracetamol 650 mg tablet", "ORS"]);
+    expect(values?.medicines[0]?.dosage).toMatchObject({ amount: 1, pattern: [1, 0, 1], days: 3 });
+    expect(values?.medicines[1]?.dosage).toMatchObject({ unit: "dose", how: "sos", route: null });
   });
 });
 
@@ -132,8 +162,8 @@ describe("the finish-visit transaction", () => {
         { label: "Body ache", code: null, suspected: false },
       ],
       medicines: [
-        { drug: "Paracetamol 650 mg", dosage: "1-0-1", days: "3" },
-        { drug: "ORS sachet", dosage: "after each loose stool", days: "" },
+        picked("Paracetamol 650 mg tablet"),
+        typed("ORS sachet", { amount: "1", how: "sos", food: null }),
       ],
     }),
   );
@@ -200,20 +230,38 @@ describe("the finish-visit transaction", () => {
     expect(ache!.verificationStatus.coding[0]!.code).toBe("confirmed");
   });
 
-  it("orders medicines with dosage text and the supply duration when days are given", () => {
+  it("orders medicines with a structured dosage (catalogue and free text)", () => {
     const [para, ors] = bundle.entry
       .slice(3, 5)
-      .map((e) => e.resource as { dispenseRequest?: unknown });
+      .map(
+        (e) => e.resource as unknown as { dispenseRequest?: unknown; dosageInstruction: unknown[] },
+      );
     expect(para).toMatchObject({
       status: "active",
       intent: "order",
-      medicationCodeableConcept: { text: "Paracetamol 650 mg" },
+      medicationCodeableConcept: { text: "Paracetamol 650 mg tablet" },
       requester: { reference: "Practitioner/anu" },
       encounter: { reference: "Encounter/enc1" },
-      dosageInstruction: [{ text: "1-0-1" }],
-      dispenseRequest: { expectedSupplyDuration: { value: 3, code: "d" } },
+      dosageInstruction: [
+        {
+          text: "1 tablet · 1-0-1 · after food · 3 days",
+          patientInstruction: "Take 1 tablet in the morning and 1 at night, after food, for 3 days",
+          timing: { repeat: { frequency: 2, when: ["PCM", "PCV"], boundsDuration: { value: 3 } } },
+          route: { coding: [{ code: "26643006" }] },
+          doseAndRate: [{ doseQuantity: { value: 1, unit: "tablet" } }],
+        },
+      ],
     });
-    expect(ors!.dispenseRequest).toBeUndefined();
+    // The duration lives in the dosage now; no separate supply duration.
+    expect(para!.dispenseRequest).toBeUndefined();
+    expect(ors!.dosageInstruction).toEqual([
+      {
+        text: "1 dose · when needed (SOS)",
+        patientInstruction: "Take 1 dose when needed",
+        asNeededBoolean: true,
+        doseAndRate: [{ doseQuantity: { value: 1, unit: "dose" } }],
+      },
+    ]);
   });
 
   it("finishes the Encounter with If-Match; the Appointment waits for checkout", () => {

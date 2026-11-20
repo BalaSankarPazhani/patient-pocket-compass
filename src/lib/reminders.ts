@@ -110,10 +110,14 @@ function findNsaid(meds: MedicationRow[]): { med: MedicationRow; drug: string } 
   return null;
 }
 
-/** "twice daily" from an Indian 1-0-1 style dosage; null when it isn't written that way. */
+/**
+ * "twice daily" from an Indian 1-0-1 style dosage, at the start ("1-0-1 after food") or as a
+ * part of a structured dosage's text ("1 tablet · 1-0-½ · after food"); null otherwise.
+ */
 export function frequencyText(dosage: string | null): string | null {
+  const slot = "(\\d*½|\\d+(?:[./]\\d)?)";
   const m = dosage
-    ? /^\s*(\d+(?:\/\d)?)\s*-\s*(\d+(?:\/\d)?)\s*-\s*(\d+(?:\/\d)?)\b/.exec(dosage)
+    ? new RegExp(`(?:^|·)\\s*${slot}\\s*-\\s*${slot}\\s*-\\s*${slot}(?![\\d.])`).exec(dosage)
     : null;
   if (!m) return null;
   const times = [m[1], m[2], m[3]].filter((x) => x !== "0").length;
