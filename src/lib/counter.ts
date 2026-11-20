@@ -10,7 +10,7 @@ import { followUpLine } from "./checkout";
 import { formatClinicDay, clinicDate } from "./clinic-time";
 import { printLink, type Letterhead } from "./clinic-settings";
 import { ageInYears, buildNameText, isValidIsoDate, todayIso } from "./patient";
-import type { VisitRecord } from "./visit-record";
+import { medicineLine, type VisitRecord } from "./visit-record";
 
 export const COUNTER_CHANNEL = "phoenix-counter";
 /** The view goes back to idle this long after the last message. */
@@ -167,11 +167,7 @@ export function prescriptionPayload(
     clinic,
     medicines: record.medicines.map((m) => ({
       name: m.drug,
-      instruction:
-        m.instruction ||
-        [m.dosage || null, m.days !== null ? `${m.days} day${m.days === 1 ? "" : "s"}` : null]
-          .filter(Boolean)
-          .join(" · "),
+      instruction: m.instruction || medicineLine(m),
     })),
     tests: record.investigations.map((x) => x.label),
     followUp: followUpLine(record.followUp),
