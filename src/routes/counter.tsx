@@ -1,7 +1,8 @@
 import { useEffect } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 
-import { PatientView, emptyIdle, useCounterScreen } from "@/components/counter/patient-view";
+import { PatientView } from "@/components/counter/patient-view";
+import { emptyIdle, useCounterScreen } from "@/hooks/use-counter-screen";
 import { useNow } from "@/hooks/use-now";
 import { COUNTER_CHANNEL, isCounterMessage, type CounterMessage } from "@/lib/counter";
 

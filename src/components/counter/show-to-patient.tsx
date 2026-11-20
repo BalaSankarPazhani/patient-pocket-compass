@@ -3,7 +3,8 @@ import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { ArrowLeft, MonitorUp } from "lucide-react";
 import { toast } from "sonner";
 
-import { PatientView, useCounterScreen } from "@/components/counter/patient-view";
+import { PatientView } from "@/components/counter/patient-view";
+import { useCounterScreen } from "@/hooks/use-counter-screen";
 import { Button } from "@/components/ui/button";
 import { useNow } from "@/hooks/use-now";
 import { useShowToPatient } from "@/hooks/use-counter";
