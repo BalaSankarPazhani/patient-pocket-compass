@@ -5,6 +5,8 @@ Versions are per stage (0.x while in the challenge). Dates are IST.
 
 ## [Unreleased]
 
+## [0.10.0] — 2026-11-20 — Front desk and the patient-facing screen
+
 Stage 7 — front desk and patient-facing, Parts 1–4 (spec 07 A, B, D, H; F, C, D banner; E; G).
 
 ### Added
