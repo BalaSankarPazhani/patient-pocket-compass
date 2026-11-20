@@ -12,6 +12,7 @@ challenge server.
 | `https://phoenix-clinic.lovable.app/id` | Demo cast records (seed only) | `<MRN>/condition/<snomed>`, `<MRN>/medication/<slug>`, `<MRN>/lab/<loinc>/<date>`, `<MRN>/smoking`, `<MRN>/visit/<date>` (Encounter), `<MRN>/vitals/<date>/<loinc>` |
 | `https://phoenix-clinic.lovable.app/token` | Appointment.identifier | `YYYY-MM-DD/N` (clinic-local day; N shown as the token) |
 | `https://phoenix-clinic.lovable.app/mrn` | Patient.identifier (clinic demo patients) | `SWC-0101` … `SWC-0110` |
+| `https://phoenix-clinic.lovable.app/id/registration` | Practitioner.identifier (Dr. Anu), `type.text` "Medical council registration" | `DEMO-0001` (demo) |
 | `https://phoenix-clinic.lovable.app/tag` | meta.tag | `demo` (demo-day visits and today's vitals), `demo-cast` (clinic demo patients and all their records) |
 
 ### Extensions (base `https://phoenix-clinic.lovable.app/StructureDefinition/`)
@@ -22,7 +23,19 @@ challenge server.
 | `payment-recording` | the clinic `Organization` | `valueCode`: `off` (default; also when absent) · `paid-flag` · `amounts` |
 | `default-fee` | the clinic `Organization` | `valueMoney` `{value, currency: INR}`; prefilled at checkout in amounts mode |
 | `invoice-encounter` | `Invoice` | `valueReference` → the visit's Encounter (R4 Invoice has no encounter element) |
+| `tagline` | the clinic `Organization` | `valueString`, ≤ 60 characters, printed under the clinic's name (FHIR has no element for it) |
 | `recall` | `Encounter` while `onleave` (sent out) | complex: `recall-at` (`valueDateTime`, clinic offset) and `recall-reason` (`valueString`, e.g. "Nebulisation", "Test: NS1 rapid test"). Removed when the patient is called back in |
+
+### Clinic identity (letterhead and hours, spec 07 D)
+
+Standard elements first. **Organization**: `name`; `alias[0]` (short name); `address[0]` (`line`, `city`,
+`postalCode`, `state`, `country` IN, `use` work); `telecom` phone and email (`use` work), website `{system: url,
+rank: 1}`, up to four social links `{system: url, rank: 2…}` — https only, full URLs ≤ 200 characters, the platform
+recognised from the host (`clinic-settings.ts`). **Practitioner** (Dr. Anu): `qualification[].code.text` in printed
+order ("MBBS", "MD (General Medicine)"); the registration identifier above. **Location** (OPD): `hoursOfOperation`,
+one entry per distinct session with the days that share it (`daysOfWeek` `mon`…`sun`, `openingTime`/`closingTime`
+`HH:MM:SS`); `availabilityExceptions` free text ("Closed on public holidays"). A Location without
+`hoursOfOperation` falls back to the built-in sessions (09:00–13:00, 17:00–20:00, every day).
 
 ### Patient contact details
 
@@ -41,18 +54,17 @@ same person.
 | Active conditions | `GET Condition?patient={id}&clinical-status=active&_count=200` | History view drops `clinical-status` |
 | Active medications | `GET MedicationRequest?patient={id}&status=active&_include=MedicationRequest:medication&_count=200` | History view drops `status` |
 | Queue / day view | `GET Appointment?date=ge<dayStart>&date=lt<nextDayStart>&_include=Appointment:patient&_revinclude=Encounter:appointment&_revinclude:iterate=Observation:encounter&_revinclude:iterate=Appointment:supporting-info&_elements=Patient.name,Patient.gender,Patient.birthDate,Patient.photo&_count=200` | One request per refresh (15 s). `:iterate` adds the Observations recorded on the day's Encounters (the queue's vitals line) and the follow-up Appointments requested on them (entries with `search.mode = include`; checkout and "Follow-ups to book"). `_elements` must be type-qualified, or Appointments and Observations come back trimmed; `_birthDate` (the estimate flag) comes with `birthDate` |
-| Clinic lookup | `GET PractitionerRole?identifier=<system>|anu-darshini-doctor,<system>|sheikh-rahman-frontdesk&_include=PractitionerRole:practitioner&_include=PractitionerRole:location&_include=PractitionerRole:organization` | One request, cached for the session; never created by the app. Practitioners are told apart by their own identifier (`anu-darshini`, `sheikh-rahman`) |
+| Clinic profile (shell, Settings, booking hours, checkout, slip letterhead; the references new visits carry) | `GET PractitionerRole?identifier=<system>|anu-darshini-doctor,<system>|sheikh-rahman-frontdesk&_include=PractitionerRole:practitioner&_include=PractitionerRole:location&_include=PractitionerRole:organization` | One request per session (cached 10 min; Settings saves update the cache): the Organization whole (name, letterhead, settings extensions), both Practitioners (told apart by their own identifier `anu-darshini`, `sheikh-rahman`) and the OPD Location (hours). Never created by the app |
 | Latest height (vitals form) | `GET Observation?subject=Patient/{id}&code=8302-2&_sort=-date&_count=1` | Prefills height when the vitals form opens; used only when in `cm` |
 | Labs | `GET Observation?patient={id}&category=laboratory&_sort=-date&_count=100` | One page (the newest 100 results). Grouped by LOINC in `clinical.ts`; HbA1c 4548-4, fasting glucose 1558-6, creatinine 2160-0 / 38483-4 (Synthea), eGFR 33914-3 / 62238-1 / 98979-8, Hb 718-7, ferritin 2276-4, TSH 3016-3, LDL 18262-6 / 13457-7, ALT 1742-6, vitamin D 1989-3, platelets 777-3 first |
 | Allergies | `GET AllergyIntolerance?patient={id}&clinical-status=active` | Empty → "No known allergies recorded" (never "no allergies") |
 | Smoking status | `GET Observation?patient={id}&code=72166-2&_sort=-date&_count=1` | Current smoker from SNOMED (449868002 …) or text; reminder R8 |
-| Recent visits | `GET Encounter?patient={id}&_sort=-date&_count=5` | Any facility; `serviceProvider.display` "Swasthya Clinic" shown bold |
+| Recent visits | `GET Encounter?patient={id}&_sort=-date&_count=5` | Any facility; ours (`serviceProvider.display` = the clinic's Organization name) shown bold |
 | Today's note | `GET DocumentReference?encounter={encounterId}&type=34108-1` | Only for a finished visit today; after Finish visit the saved note is put in the cache, so no request |
 | Duplicate check (new patient) | `GET Patient?given=<first 4 letters>&_count=20&_elements=name,gender,birthDate,photo,telecom`, `GET Patient?phone=+91…`, `GET Patient?email=…` | In parallel, 300 ms after typing stops: the given-name prefix once 3 letters are typed (HAPI's `given` is a case-insensitive prefix match); phone/email only once complete and valid. Each search is cached for 30 s per term. Filtered (sex; birth year ±1, ±2 when either side is an estimate) and ranked in `patient-match.ts` |
 | Last visit of the matches | `GET Encounter?patient=<id>,<id>…&_sort=-date&_count=50&_elements=subject,period` | One request for the (up to five) matches; the first Encounter per patient is the latest |
 | Visit record (checkout panel, prescription slip) | `POST /` — one `batch` Bundle of seven GETs: `Encounter?_id={id}&_include=Encounter:patient&_include=Encounter:appointment`, `DocumentReference?encounter={id}&type=34108-1`, `Condition?encounter={id}`, `MedicationRequest?encounter={id}`, `Observation?encounter={id}&category=vital-signs`, `Appointment?supporting-info=Encounter/{id}`, `ServiceRequest?encounter={id}` | One request for a one-shot view (the slip opens in its own tab, cold). The slip prints the investigations between Diagnosis and ℞ |
 | Follow-ups to book (Appointments page) | `GET Appointment?status=proposed&appointment-type=FOLLOWUP&_include=Appointment:patient&_elements=…&_count=100` | The "To book" list |
-| Clinic settings | `GET Organization?identifier=https://phoenix-clinic.lovable.app/id|swasthya-clinic` | Whole resource (its extensions are the settings); cached 5 min; front desk only on the queue |
 | Collected today | `GET Invoice?date=ge<dayStart>&date=lt<nextDayStart>&status=balanced&_elements=status,totalGross&_count=200` | Only in "Record amounts" mode, front desk only; a checkout adds its amount locally (no refetch) |
 
 The patient page starts with eight GETs in parallel (Patient, vitals, conditions, medications, labs, allergies,
@@ -61,6 +73,10 @@ Hovering a patient in the list prefetches the eight. A FHIR `batch` of the same 
 adopted (decisions.md D-021). The "Check during this visit" reminders make no request of their own, and neither
 do the same reminders at the top of Finish visit (shared hook over the same query keys). The medicine catalogue
 (`src/data/medicines.json`) and the investigation list are local: searching them makes no request.
+
+The **counter screen** (`/counter`) and the full-screen patient view make **no FHIR requests**: staff screens build
+a minimal payload (`src/lib/counter.ts`) and pass it in memory or over `BroadcastChannel('phoenix-counter')`.
+The front-desk **swimlanes** are a view over the queue request (`groupByLane` in `visits.ts`): no request of their own.
 
 ## 3. Writes
 
@@ -78,7 +94,8 @@ do the same reminders at the top of Finish visit (shared hook over the same quer
 | Finish visit (patient page; the queue row's button opens it) | `POST /` — one `transaction` Bundle | See "Finish-visit transaction" below. The Appointment stays `arrived` (Checkout) |
 | Complete checkout | `POST /` — one `transaction` Bundle | See "Checkout transaction" below |
 | Book a follow-up ("To book" list) | `PUT Appointment/{id}` + `If-Match` | `proposed` → `booked`, `start`/`end` (15 min), participants `accepted`, the OPD added; no token |
-| Save settings | `PUT Organization/{id}` + `If-Match` (the version the page loaded) | `payment-recording`, `default-fee` extensions; other extensions kept |
+| Save settings (payments) | `PUT Organization/{id}` + `If-Match` (the version the page loaded) | `payment-recording`, `default-fee` extensions; other extensions kept |
+| Save clinic details (letterhead, hours) | `POST /` — one `transaction` of `PUT`s with `ifMatch`, only for the resources that changed (Organization, Dr. Anu's Practitioner, the OPD Location; compared ignoring key order and `meta`) | See "Clinic identity" above; a stale version fails the whole save (409 → "Changed elsewhere, reload") |
 | Edit vitals (front desk, Ready for doctor) | `POST /` — one `transaction` Bundle | See "Vitals correction" below |
 | No-show / Cancel | `PUT Appointment` (+ `PUT Encounter` if one exists) | `noshow` / `cancelled`; Encounter `cancelled` |
 

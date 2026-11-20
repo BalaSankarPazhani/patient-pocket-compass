@@ -5,6 +5,46 @@ Versions are per stage (0.x while in the challenge). Dates are IST.
 
 ## [Unreleased]
 
+Stage 7 — front desk and patient-facing, Part 1 (spec 07 A, B, D, H).
+
+### Added
+- **Swimlanes for the front desk** (07 A): Booked · Waiting for vitals · Ready for doctor · With doctor · Sent out ·
+  Checkout · Done, with counts in the lane headers and one summary line ("Total waiting 6 · Average wait 34 min · 1
+  sent out"). Each card shows photo, "14 · FB", name, age/sex and minutes in this stage (the recall countdown when
+  sent out) and one button for the desk's next step (Check in · Record vitals · Checkout); rarer actions sit in a
+  More menu. A due recall moves to the top of Ready for doctor with "Recall now". Done is collapsed. All seven lanes
+  fit at 1280 px; 1024–1279 px the strip scrolls sideways; below 1024 px lanes stack, Waiting for vitals and
+  Checkout open. "Lanes · List" toggle, remembered per device. The doctor keeps the list. Same single queue request.
+- **Show to patient** (07 B): a large-type view the patient can read — their details as they will print (enrolment;
+  the mobile only while the desk is on that field), what to pay (the amount only in "Record amounts" mode), and how
+  to take the medicines, the tests to do and the next visit (prescription). Never the diagnosis, notes or vitals.
+  Buttons on the registration and edit form, the checkout panel and the slip. On one screen it opens full-screen
+  (Back or Esc closes); it returns to a Welcome screen after 60 s.
+- **Counter screen** (07 B3): `/counter` for a second monitor, opened from the shell (monitor icon). When it is open,
+  Show to patient goes there, the enrolment view follows the form as the desk types, and the shell shows "Counter
+  screen connected" with Clear. Staff windows talk to it over `BroadcastChannel`; it makes no FHIR requests and
+  nothing travels in URLs.
+- **Clinic letterhead** in Settings (07 D1): name, short name, tagline, address, phone, email, website and up to four
+  social links (https only), the doctor's qualifications in order and registration number. Saved in one transaction.
+- **Opening hours** in Settings (07 D2): per weekday closed or up to two sessions (15-minute steps) and an "Also
+  closed" line. Booking and the follow-up picker offer slots only within them; a follow-up window that falls only on
+  closed days widens to the next open day.
+- **The slip's letterhead** (07 D3): clinic name, tagline, doctor with qualifications, Reg. No., address, hours in one
+  line; a links footer (website · email · social, as text); a blank "Doctor's signature" line.
+
+### Changed
+- The clinic is called by its Organization name everywhere: the shell (short name on phones), tab titles ("Queue ·
+  Swasthya Clinic"), the slip, the counter's Welcome screen, and the references new visits carry.
+- One clinic-profile request (Organization, Dr. Anu, the front desk, the OPD Location) replaces the Organization-only
+  settings request; the clinic references for writes come from it. The shell loads it once per session (cached
+  10 min), so booking reads the hours without a request.
+- Disabled buttons look disabled (reduced contrast, not-allowed cursor) app-wide; a short reason sits beside disabled
+  primary actions ("No changes to save", "Choose a day and time to book", "Reload to save").
+- The medicines helper example now matches the catalogue's own default (Metformin 500 mg tablet · 1-0-1 · after food
+  · 30 days).
+- The slip leaves out Diagnosis and ℞ when there is nothing in them.
+- `seed-clinic.mjs` also sets the demo letterhead and opening hours (idempotent; re-running restores them).
+
 ## [0.9.0] — 2026-11-20 — Prescribing
 
 ### Added

@@ -1,7 +1,7 @@
 # Roadmap
 
 Plan to the Medblocks FHIR challenge: demo-ready **Nov 25 (T-7)**, video **Dec 1**, submit **Dec 2 (ET)**, demo
-**Dec 3, 20:30 IST**. Updated 2026-11-19.
+**Dec 3, 20:30 IST**. Updated 2026-11-20.
 
 ## Where we are
 
@@ -12,10 +12,14 @@ Plan to the Medblocks FHIR challenge: demo-ready **Nov 25 (T-7)**, video **Dec 1
 | 1c | Phoenix brand, clinic shell, problems vs findings | 0.3.0 | ✅ live Nov 19 |
 | 2 | Clinic seed, appointments, check-in, queue home, photos | 0.4.0 | ✅ live Nov 19 |
 | 2b | Demo cast (10 Pondicherry patients), Indian names, demo day | 0.5.0 | ✅ live Nov 19 |
-| **3** | **Vitals entry (one transaction), honest charts, clinic clock, sorted list** | 0.6.0 | 📝 spec ready |
-| 4 | Doctor's view: today vs last visit, labs panel (HbA1c, eGFR trends), compact problems/meds, finish-visit note, correct vitals | 0.7.0 | ⏳ planned Nov 21–22 |
-| 5 | Front-desk loop: no duplicates, checkout, follow-up, A5 Rx slip, payment setting (off by default), dictation | 0.8.0 | 📝 implemented, in review |
-| 6 | MedGemma "check during this visit" — optional, off by default, each suggestion linked to its source; video-first | 0.9.0 | ⏳ timebox Nov 24–27; slide if not working by Nov 27 |
+| 3 | Vitals entry (one transaction), honest charts, clinic clock, sorted list | 0.6.0 | ✅ |
+| 4 | Doctor's view: today vs last visit, labs panel (HbA1c, eGFR trends), compact problems/meds, finish-visit note, correct vitals | 0.7.0 | ✅ |
+| 5 | Front-desk loop: no duplicates, checkout, follow-up, A5 Rx slip, payment setting (off by default), dictation | 0.8.0 | ✅ |
+| 6 | Prescribing: medicine catalogue, structured dosage, reminder actions, investigations, send out and recall | 0.9.0 | ✅ |
+| **7** | **Front desk and patient-facing: swimlanes, Show to patient / counter screen, letterhead and hours (Part 1); payment QR and images (2); patient photo (3); dictating medicines (4)** | 0.10.0 | 📝 Part 1 in review |
+| 8 | Login and roles enforced by the proxy; the doctor's digital signature | — | ⏳ planned |
+| 9 | Dashboards | — | ⏳ planned |
+| 10 | Waiting-room TV; MedGemma "check during this visit" (optional, off by default) — if time | — | ⏳ if time |
 | H | Hardening: accessibility pass, performance audit on the live app, empty/error states, tenant clean, docs final | 1.0.0 | ⏳ Nov 28–30 |
 | V | Demo video (≈3 min, one clinic evening), README final, submission | — | ⏳ Dec 1–2 |
 

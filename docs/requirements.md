@@ -50,7 +50,7 @@ accessible · visual design and UX · business use case. Submission includes a d
 | CL-8 | Clinic's own demo patients with realistic local histories | Done (unreleased) | 02b |
 | CL-9 | Front desk records vitals as FHIR Observations linked to the visit | Done (unreleased) | 03 |
 | CL-10 | Doctor's at-a-glance view: today's vitals vs last visit, flags, problems, medications | Done (unreleased): visit header, today-vs-last tiles, labs panel, recent visits | 03, 04 |
-| CL-11 | Waiting-room token screen | Planned (Stage 6) | — |
+| CL-11 | Waiting-room token screen | Planned (Stage 10) | — |
 | CL-12 | Optional AI "check during this visit" suggestions (MedGemma), each linked to its source record, off by default | Planned | 06 |
 | CL-13 | "Check during this visit": deterministic rule-based reminders (R1–R9), each linked to its source records, labelled illustrative | Done (unreleased) | 04 |
 | CL-14 | Finish a visit with notes, diagnoses and medicines saved as FHIR (DocumentReference, Condition, MedicationRequest) in one transaction; front desk can correct vitals before call-in | Done (0.7.0) | 04 |
@@ -65,13 +65,20 @@ accessible · visual design and UX · business use case. Submission includes a d
 | CL-23 | Reminders inside Finish visit with actions: add an investigation, a note to plan or advice — never a diagnosis or a medicine | Done (unreleased) | 06 |
 | CL-24 | Investigations ordered at Finish visit (common OPD list + free text) as ServiceRequests in the same transaction; on the slip and Today's note | Done (unreleased) | 06 |
 | CL-25 | Send out and recall: timed waits (nebulisation, observation, rapid test, dilation) with a countdown; due recalls go first | Done (unreleased) | 06 |
-| CL-26 | Staff screens show the token with initials ("14 · FB"); the slip keeps token + full name | Done (unreleased) | 06 |
+| CL-26 | Staff screens show the token with initials ("14 · FB"); the slip keeps token + full name | Done (0.9.0) | 06 |
+| CL-27 | Front-desk swimlanes by stage (Booked → Done) with one next-step button per card; a view over the same single queue request; the doctor keeps the list | Done (unreleased) | 07 |
+| CL-28 | Patient-facing view ("Show to patient"): details as typed, what to pay, how to take the medicines — never the diagnosis; full-screen on one laptop, or a second-monitor counter screen fed over BroadcastChannel with no FHIR requests | Done (unreleased) | 07 |
+| CL-29 | Clinic letterhead entered once (standard FHIR elements first) and printed on the slip, with a blank signature line | Done (unreleased) | 07 |
+| CL-30 | Opening hours (per weekday, up to two sessions, "also closed"); booking and follow-ups offer slots only within them | Done (unreleased) | 07 |
+| CL-31 | Clinic payment QR at checkout, with "last changed" for fraud visibility | Planned (Stage 7 Part 2) | 07 |
+| CL-32 | Patient photo at registration, with recorded consent | Planned (Stage 7 Part 3) | 07 |
+| CL-33 | Dictating medicines into draft rows the doctor confirms (level 2) | Planned (Stage 7 Part 4) | 07 |
 
 ## 5. Non-functional requirements
 
 | ID | Requirement |
 |---|---|
-| NF-1 | Performance: each screen loads with the fewest FHIR requests (queue: 1 — the front desk adds the clinic settings, and in "Record amounts" mode today's Invoices; patient details: 8, in parallel, plus the shared queue query; checkout and the prescription slip: 1 batch); no duplicate requests; perceived instant navigation (prefetch, caching, optimistic updates) |
+| NF-1 | Performance: each screen loads with the fewest FHIR requests (queue: 1 per refresh, as lanes or list — the first load adds the clinic profile (once per session) and, front desk in "Record amounts" mode, today's Invoices; the counter screen: 0; patient details: 8, in parallel, plus the shared queue query; checkout and the prescription slip: 1 batch); no duplicate requests; perceived instant navigation (prefetch, caching, optimistic updates) |
 | NF-2 | Usability: body text ≥ 16 px, touch targets ≥ 44 px, contrast ≥ 4.5:1, works at 375 px wide with no sideways scroll |
 | NF-3 | Availability: the judged app (Lovable) never depends on the homelab |
 | NF-4 | Data integrity: no blind overwrites (`If-Match`), never save partial resources, server-side filtering |

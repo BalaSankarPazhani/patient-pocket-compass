@@ -37,6 +37,15 @@ and what is knowingly not — so nobody mistakes the prototype for a production 
 - **Clinical suggestions stay suggestions.** Reminder actions add investigations and advice only, never a diagnosis
   or a medicine; the medicine catalogue's default doses are adult demo values the doctor confirms, not prescribing
   guidance.
+- **Patient-facing view (counter).** A counter is semi-public: its payloads (`counter.ts`) carry only what the patient
+  may read — never the diagnosis, notes, vitals, MRN or FHIR ids, and the mobile only while the desk is editing it.
+  The counter never fetches; data travels only over a same-origin `BroadcastChannel`, never in URLs; incoming messages
+  are shape-checked and images must be same-origin paths. It remembers nothing (no storage) and clears to a Welcome
+  screen after 60 s.
+- **Clinic links.** Website and social links are accepted only as full `https://` URLs (≤ 200 characters, no
+  credentials in the URL); they print as plain text, and the platform label comes from an exact host match (a
+  look-alike host such as `instagram.com.evil.example` gets no label). The demo letterhead has no phone, email or
+  social handles (any real-looking handle could belong to someone).
 - **Data minimisation.** Payment recording is **off by default** (the clinic chooses "paid" only or amounts); the
   day's total is shown to the front desk only, never on the doctor's view. In "possible existing patients" lists
   the mobile is **masked** except its last four digits; the full number shows only on the patient's own page and
@@ -54,7 +63,7 @@ and what is knowingly not — so nobody mistakes the prototype for a production 
 | Clinical free text: visit notes, free-text diagnoses and medicines are stored as typed | Real patient details could be typed into a shared, unauthenticated tenant | Synthetic data only — never type real patients' details, in testing or in the demo | Authenticated, audited writes; a real tenant per clinic |
 | Patient photos are public files | Anyone can fetch them | AI-generated faces of non-existent people | Store as `Binary`/`DocumentReference` behind auth |
 | **Dictation audio** goes to the browser vendor's speech service (Chrome/Edge: Google/Microsoft) when the doctor taps the mic | Spoken clinical details leave the clinic, outside Phoenix's control | Demo data only — never dictate real patients; the button says so in its tooltip and is hidden where the browser has no speech recognition | On-device or self-hosted speech recognition under a data-processing agreement |
-| **Settings without authentication**: anyone with the URL can open `/settings` and change payment recording | A stranger could turn on payment recording or change the default fee | Same as "No authentication"; changes use `If-Match`, and Off is the default | Settings restricted to an admin role |
+| **Settings without authentication**: anyone with the URL can open `/settings` and change payment recording or the letterhead and hours | A stranger could turn on payment recording or change the default fee | Same as "No authentication"; changes use `If-Match`, and Off is the default | Settings restricted to an admin role |
 | Duplicate check reveals that a name, mobile or email is registered (with age, sex, masked mobile, last visit) | Enumeration of patients by anyone using the form | Synthetic data; no authentication anyway | Behind login; rate-limited |
 
 ## 4. If something goes wrong
