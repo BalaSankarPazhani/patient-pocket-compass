@@ -13,6 +13,9 @@ import {
   buildCheckInEncounter,
   canCheckIn,
   canMarkNoShow,
+  groupByLane,
+  minutesInStage,
+  stageSince,
   nextToCall,
   nextToken,
   patientVisitToday,
@@ -561,5 +564,113 @@ describe("send out and recall (spec 06 E)", () => {
 
   it("is the patient's visit today", () => {
     expect(patientVisitToday(day(), "p-out")?.id).toBe("out");
+  });
+});
+
+describe("swimlanes (spec 07 A)", () => {
+  const out = sendOutEncounter(
+    enc("out", [
+      ["arrived", "09:00"],
+      ["triaged", "09:10"],
+      ["in-progress", "09:30"],
+    ]),
+    { reason: "Nebulisation", note: "", minutes: 15 },
+    at("09:40"),
+  );
+  const appointments = [
+    appt("done", 1, { status: "fulfilled" }),
+    appt("pay", 2, { status: "arrived" }),
+    appt("doc", 3, { status: "arrived" }),
+    appt("ready1", 4, { status: "arrived" }),
+    appt("ready2", 5, { status: "arrived" }),
+    appt("desk", 6, { status: "arrived" }),
+    appt("later", 7, { start: "2026-11-19T17:30:00+05:30" }),
+    appt("soon", 8, { start: "2026-11-19T11:00:00+05:30" }),
+    appt("out", 9, { status: "arrived" }),
+    appt("noshow", 10, { status: "noshow" }),
+    appt("gone", 11, { status: "cancelled" }),
+  ];
+  const encounters = [
+    enc("done", [
+      ["arrived", "09:00"],
+      ["in-progress", "09:20"],
+      ["finished", "09:31"],
+    ]),
+    enc("pay", [
+      ["arrived", "09:02"],
+      ["in-progress", "09:32"],
+      ["finished", "09:44"],
+    ]),
+    enc("doc", [
+      ["arrived", "09:10"],
+      ["triaged", "09:15"],
+      ["in-progress", "09:46"],
+    ]),
+    enc("ready1", [
+      ["arrived", "09:30"],
+      ["triaged", "09:35"],
+    ]),
+    enc("ready2", [
+      ["arrived", "09:20"],
+      ["triaged", "09:45"],
+    ]),
+    enc("desk", [["arrived", "09:50"]]),
+    { ...out, id: "e-out", appointment: [{ reference: "Appointment/out" }] },
+  ];
+  const visits = toVisits({ appointments, encounters, patients: [] });
+  const ids = (lanes: Record<string, { id: string }[]>) =>
+    Object.fromEntries(Object.entries(lanes).map(([k, v]) => [k, v.map((x) => x.id)]));
+
+  it("puts each visit in its stage's lane, in queue order, and leaves out no-show and cancelled", () => {
+    expect(ids(groupByLane(visits, at("09:50")))).toEqual({
+      booked: ["soon", "later"],
+      "front-desk": ["desk"],
+      ready: ["ready2", "ready1"],
+      "with-doctor": ["doc"],
+      "sent-out": ["out"],
+      checkout: ["pay"],
+      done: ["done"],
+    });
+  });
+
+  it("moves a due recall to the top of Ready for doctor", () => {
+    const lanes = groupByLane(visits, at("09:56"));
+    expect(lanes.ready.map((v) => v.id)).toEqual(["out", "ready2", "ready1"]);
+    expect(lanes["sent-out"]).toEqual([]);
+  });
+
+  it("is a view: the same visits, none lost or doubled", () => {
+    const lanes = groupByLane(visits, at("09:50"));
+    const all = Object.values(lanes).flat();
+    expect(all).toHaveLength(visits.length - 2);
+    expect(new Set(all.map((v) => v.id)).size).toBe(all.length);
+    expect(Object.keys(lanes)).toEqual([
+      "booked",
+      "front-desk",
+      "ready",
+      "with-doctor",
+      "sent-out",
+      "checkout",
+      "done",
+    ]);
+  });
+
+  it("times each card from when it entered its current stage", () => {
+    const byId = new Map(visits.map((v) => [v.id, v]));
+    const now = at("10:00");
+    expect(minutesInStage(byId.get("desk")!, now)).toBe(10);
+    // Ready since triaged at 09:45, not since arrival.
+    expect(minutesInStage(byId.get("ready2")!, now)).toBe(15);
+    expect(minutesInStage(byId.get("doc")!, now)).toBe(14);
+    expect(minutesInStage(byId.get("out")!, now)).toBe(20);
+    expect(minutesInStage(byId.get("pay")!, now)).toBe(16);
+    expect(minutesInStage(byId.get("soon")!, now)).toBeNull();
+    expect(minutesInStage(byId.get("done")!, now)).toBeNull();
+    // An Encounter without history counts from arrival.
+    const bare = {
+      ...byId.get("desk")!,
+      encounter: { ...byId.get("desk")!.encounter!, statusHistory: [] },
+    };
+    expect(stageSince(bare)).toEqual(at("09:50"));
   });
 });

@@ -51,11 +51,17 @@ export function VisitActions({
   role,
   now,
   actions,
+  layout = "row",
 }: {
   visit: Visit;
   role: Role;
   now: Date;
   actions: Actions;
+  /**
+   * "card": a swimlane card (spec 07 A) — one primary button for the desk's next step, and the
+   * rarer actions (no-show, cancel, send without vitals, edit vitals) in a "More" menu.
+   */
+  layout?: "row" | "card";
 }) {
   const openVisit = useOpenVisit();
   const [vitalsOpen, setVitalsOpen] = useState(false);
@@ -66,6 +72,19 @@ export function VisitActions({
   const who = visit.patient ? patientDisplayName(visit.patient) : "patient";
   const spinner = pending ? <Loader2 className="animate-spin" /> : null;
   const big = "h-11 px-4 text-base";
+
+  if (role === "front-desk" && layout === "card") {
+    return (
+      <DeskCardActions
+        visit={visit}
+        now={now}
+        actions={actions}
+        who={who}
+        pending={pending}
+        spinner={spinner}
+      />
+    );
+  }
 
   if (role === "front-desk") {
     const checkIn = canCheckIn(visit, now);
@@ -230,6 +249,149 @@ export function VisitActions({
           {spinner ?? <CheckCheck />} Finish visit
         </Button>
       )}
+    </div>
+  );
+}
+
+/**
+ * A swimlane card's actions: at most one primary button (Check in · Record vitals · Checkout) and
+ * a "More" menu for the rest. The same dialogs and single FHIR writes as the list's row.
+ */
+function DeskCardActions({
+  visit,
+  now,
+  actions,
+  who,
+  pending,
+  spinner,
+}: {
+  visit: Visit;
+  now: Date;
+  actions: Actions;
+  who: string;
+  pending: boolean;
+  spinner: React.ReactNode;
+}) {
+  const [vitalsOpen, setVitalsOpen] = useState(false);
+  const [editOpen, setEditOpen] = useState(false);
+  const [confirmSend, setConfirmSend] = useState(false);
+  const [checkoutOpen, setCheckoutOpen] = useState(false);
+  const checkIn = canCheckIn(visit, now);
+  const noShow = canMarkNoShow(visit, now);
+  const booked = visit.stage === "booked";
+  const atDesk = visit.stage === "front-desk" && Boolean(visit.encounter);
+  const canEditVitals =
+    visit.stage === "ready" && Boolean(visit.encounter) && visit.observations.length > 0;
+  const hasMore = booked || atDesk || canEditVitals;
+  const primary = "relative z-10 h-10 w-full px-3 text-sm";
+
+  return (
+    <div className="flex items-center">
+      {checkIn && (
+        <Button
+          className={primary}
+          disabled={pending}
+          onClick={() => actions.run("check-in", visit)}
+          aria-label={`Check in ${who}`}
+        >
+          {spinner ?? <LogIn />} Check in
+        </Button>
+      )}
+      {atDesk && (
+        <Button
+          className={primary}
+          disabled={pending}
+          onClick={() => setVitalsOpen(true)}
+          aria-label={`Record vitals for ${who}`}
+        >
+          {spinner ?? <Activity />} Record vitals
+        </Button>
+      )}
+      {visit.stage === "checkout" && (
+        <Button
+          className={primary}
+          disabled={pending}
+          onClick={() => setCheckoutOpen(true)}
+          aria-label={`Check out ${who}`}
+        >
+          {spinner ?? <Receipt />} Checkout
+        </Button>
+      )}
+      {hasMore && (
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button
+              variant="ghost"
+              // Top-right corner of the card (the card is the positioning parent).
+              className="absolute right-1 top-1 z-10 h-10 w-10 p-0"
+              disabled={pending}
+              aria-label={`More actions for ${who}`}
+            >
+              <MoreHorizontal />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            {atDesk && (
+              <DropdownMenuItem
+                className="min-h-11 text-base"
+                onSelect={() => setConfirmSend(true)}
+              >
+                <DoorOpen /> Send without vitals
+              </DropdownMenuItem>
+            )}
+            {canEditVitals && (
+              <DropdownMenuItem className="min-h-11 text-base" onSelect={() => setEditOpen(true)}>
+                <PencilLine /> Edit vitals
+              </DropdownMenuItem>
+            )}
+            {booked && noShow && (
+              <DropdownMenuItem
+                className="min-h-11 text-base"
+                onSelect={() => actions.run("no-show", visit)}
+              >
+                <UserX /> Mark no-show
+              </DropdownMenuItem>
+            )}
+            {booked && (
+              <DropdownMenuItem
+                className="min-h-11 text-base text-destructive focus:text-destructive"
+                onSelect={() => actions.run("cancel", visit)}
+              >
+                <Ban /> Cancel appointment
+              </DropdownMenuItem>
+            )}
+          </DropdownMenuContent>
+        </DropdownMenu>
+      )}
+      {(checkoutOpen || visit.stage === "checkout") && (
+        <CheckoutPanel visit={visit} open={checkoutOpen} onOpenChange={setCheckoutOpen} now={now} />
+      )}
+      {(vitalsOpen || atDesk) && (
+        <RecordVitalsDialog visit={visit} open={vitalsOpen} onOpenChange={setVitalsOpen} />
+      )}
+      {(editOpen || (visit.stage === "ready" && visit.encounter)) && (
+        <RecordVitalsDialog visit={visit} open={editOpen} onOpenChange={setEditOpen} mode="edit" />
+      )}
+      <AlertDialog open={confirmSend} onOpenChange={setConfirmSend}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Send {who} without vitals?</AlertDialogTitle>
+            <AlertDialogDescription className="text-base">
+              For urgent cases. The doctor will see no vitals for this visit, and they can't be
+              added from the desk afterwards.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel className="h-11 text-base">Go back</AlertDialogCancel>
+            <AlertDialogAction
+              className="h-11 text-base"
+              onClick={() => actions.run("send-to-doctor", visit)}
+            >
+              Send to doctor
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }

@@ -696,3 +696,53 @@ export function patientVisitToday(
     null
   );
 }
+
+// ---------------------------------------------------------------------------------------------
+// Swimlanes (spec 07 A): the front desk's view over the same day's visits. No extra request.
+
+export const LANES = [
+  "booked",
+  "front-desk",
+  "ready",
+  "with-doctor",
+  "sent-out",
+  "checkout",
+  "done",
+] as const satisfies readonly Stage[];
+export type Lane = (typeof LANES)[number];
+
+/** Lanes the front desk acts in: their cards carry the desk's next step. */
+export const DESK_LANES: readonly Lane[] = ["booked", "front-desk", "checkout"];
+
+/**
+ * The day's visits by lane, each lane in queue order (sortQueue). A sent-out patient whose recall
+ * is due moves to the top of Ready for doctor, as in the doctor's queue and Call next. No-shows and
+ * cancelled visits are in no lane.
+ */
+export function groupByLane(visits: Visit[], now: Date = new Date()): Record<Lane, Visit[]> {
+  const lanes = Object.fromEntries(LANES.map((l) => [l, [] as Visit[]])) as Record<Lane, Visit[]>;
+  for (const v of sortQueue(visits, now)) {
+    if (isRecallDue(v, now)) lanes.ready.push(v);
+    else if ((LANES as readonly string[]).includes(v.stage)) lanes[v.stage as Lane].push(v);
+  }
+  return lanes;
+}
+
+/**
+ * When the visit entered its current stage: the start of the Encounter's latest status, the
+ * finish time at checkout; null for booked (not yet here), done and visits without an Encounter.
+ */
+export function stageSince(visit: Visit): Date | null {
+  const e = visit.encounter;
+  if (!e || visit.stage === "booked" || visit.stage === "done") return null;
+  if (visit.stage === "checkout") return visit.finishedAt;
+  const last = e.statusHistory?.[e.statusHistory.length - 1];
+  if (last?.status === e.status) return parseInstant(last.period.start);
+  return visit.arrivedAt;
+}
+
+/** Whole minutes in the current stage; null when the stage has no start (see stageSince). */
+export function minutesInStage(visit: Visit, now: Date): number | null {
+  const since = stageSince(visit);
+  return since ? minutesBetween(since, now) : null;
+}
