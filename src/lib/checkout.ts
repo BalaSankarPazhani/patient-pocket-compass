@@ -62,6 +62,18 @@ export function shortDay(date: string): string {
 export const windowText = (r: Pick<FollowUpRequest, "start" | "end">) =>
   r.start === r.end ? shortDay(r.start) : `${shortDay(r.start)} – ${shortDay(r.end)}`;
 
+/**
+ * The follow-up as the slip and the patient see it: "Wed 2 Dec, 10:15 am — BP review" when booked,
+ * else "in about 2 weeks (Fri 4 Dec – Tue 8 Dec) — BP review"; null when there is none.
+ */
+export function followUpLine(appointment: FhirAppointment | null): string | null {
+  if (!appointment) return null;
+  const request = followUpRequest(appointment);
+  const reason = request && request.reason !== "Follow-up" ? ` — ${request.reason}` : "";
+  if (appointment.status === "booked") return `${bookedText(appointment)}${reason}`;
+  return request ? `${request.when} (${windowText(request)})${reason}` : null;
+}
+
 /** "Wed 2 Dec, 10:15 am" for a booked follow-up. */
 export function bookedText(appointment: FhirAppointment): string {
   const start = parseInstant(appointment.start);

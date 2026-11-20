@@ -3,9 +3,11 @@ import { useQuery } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 import { Loader2, Printer } from "lucide-react";
 
+import { ShowToPatientButton } from "@/components/counter/show-to-patient";
 import { SectionError } from "@/components/patient-details/section-state";
 import { Button } from "@/components/ui/button";
-import { bookedText, followUpRequest, windowText } from "@/lib/checkout";
+import { followUpLine } from "@/lib/checkout";
+import { counterClinic, prescriptionPayload } from "@/lib/counter";
 import { clinicDate, parseInstant } from "@/lib/clinic-time";
 import {
   formatMobile,
@@ -85,7 +87,12 @@ function PrintPage() {
     <div className="min-h-screen bg-muted/40 px-4 py-6 print:bg-white print:p-0">
       <style>{PRINT_CSS}</style>
       <div className="mx-auto mb-4 flex max-w-[148mm] items-center justify-between gap-3 print:hidden">
-        <p className="text-sm text-muted-foreground">A5 prescription slip</p>
+        <p className="mr-auto text-sm text-muted-foreground">A5 prescription slip</p>
+        {record && (
+          <ShowToPatientButton
+            getPayload={() => prescriptionPayload(counterClinic(clinic.letterhead), record)}
+          />
+        )}
         <Button
           className="h-11 px-5 text-base"
           onClick={() => window.print()}
@@ -181,14 +188,7 @@ function Slip({
   const age = patient ? patientAgeText(patient) : null;
   const mobile = patient ? patientMobile(patient) : null;
   const vitals = slipVitals(record.vitals);
-  const request = record.followUp ? followUpRequest(record.followUp) : null;
-  const followUpText = record.followUp
-    ? record.followUp.status === "booked"
-      ? `${bookedText(record.followUp)}${request && request.reason !== "Follow-up" ? ` — ${request.reason}` : ""}`
-      : request
-        ? `${request.when} (${windowText(request)})${request.reason !== "Follow-up" ? ` — ${request.reason}` : ""}`
-        : null
-    : null;
+  const followUpText = followUpLine(record.followUp);
 
   return (
     <article

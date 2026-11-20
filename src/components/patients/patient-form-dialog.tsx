@@ -17,7 +17,10 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
+import { ShowToPatientButton } from "@/components/counter/show-to-patient";
 import { PossibleMatches } from "@/components/patients/possible-matches";
+import { useCounterFollow } from "@/hooks/use-counter";
+import { counterClinic, enrolmentPayload } from "@/lib/counter";
 import { createPatient, isVersionConflict, updatePatient } from "@/lib/fhir-client";
 import { patientQuery } from "@/lib/patient-queries";
 import {
@@ -28,11 +31,13 @@ import {
   buildPatientResource,
   createPatientFormSchema,
   patientDisplayName,
+  patientPhotoSrc,
   patientToFormValues,
   todayIso,
   type FhirPatient,
   type PatientFormValues,
 } from "@/lib/patient";
+import { useClinicProfile } from "@/lib/visit-queries";
 import { cn } from "@/lib/utils";
 
 type FieldName = keyof PatientFormValues;
@@ -196,6 +201,15 @@ export function PatientForm({
   const [errors, setErrors] = useState<Partial<Record<FieldName, string>>>({});
   const [reloading, setReloading] = useState(false);
   const [reloadError, setReloadError] = useState<string | null>(null);
+  // The mobile shows on the patient view only while the desk is on that field (spec 07 B1).
+  const [mobileActive, setMobileActive] = useState(false);
+  const { letterhead } = useClinicProfile();
+  const enrolment = enrolmentPayload(counterClinic(letterhead), draft, {
+    editingMobile: mobileActive,
+    photo: patient ? patientPhotoSrc(patient) : null,
+  });
+  // With a counter window open, its view follows the form as the desk types.
+  useCounterFollow(enrolment, true);
 
   const mutation = useMutation({
     mutationFn: async (values: PatientFormValues) => {
@@ -249,7 +263,18 @@ export function PatientForm({
   };
 
   return (
-    <form onSubmit={onSubmit} noValidate className="space-y-6">
+    <form
+      onSubmit={onSubmit}
+      noValidate
+      className="space-y-6"
+      onFocusCapture={(e) => {
+        const el = e.target as HTMLElement;
+        if (el.id === "mobile") setMobileActive(true);
+        else if (el.tagName === "INPUT" || el.getAttribute("role") === "radio") {
+          setMobileActive(false);
+        }
+      }}
+    >
       <DialogHeader>
         <p className="eyebrow">{isEdit ? `PUT Patient/${patient?.id}` : "POST Patient"}</p>
         <DialogTitle className="font-display text-2xl tracking-tight">
@@ -466,6 +491,11 @@ export function PatientForm({
       )}
 
       <DialogFooter className="gap-2">
+        <ShowToPatientButton
+          getPayload={() => enrolment}
+          variant="ghost"
+          className="h-10 text-sm sm:mr-auto"
+        />
         <Button type="button" variant="ghost" onClick={onDone} disabled={mutation.isPending}>
           Cancel
         </Button>
