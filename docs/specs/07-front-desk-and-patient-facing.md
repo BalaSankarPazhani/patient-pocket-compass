@@ -301,7 +301,95 @@ clean.
 
 ### Part 1 (A, B, D, H)
 
-_To be filled in by Codio._
+Branch `stage7-front-desk` (merged `github/main` at 0.9.0 first). Commits: `stage7(A)`, `stage7(D)` ×2, `stage7(B)` ×2,
+`stage7(H)`, `stage7(docs)`, this report. Order inside Part 1 was A → D → B → H: B's views need the clinic's name and
+links, so D's clinic-profile query came first.
+
+**What changed**
+
+- **A — Swimlanes.** `groupByLane` / `stageSince` / `minutesInStage` in `visits.ts` (tests: each stage's lane in queue
+  order, due recall to the top of Ready, no visit lost or doubled, minutes from the current status). `queue-lanes.tsx`;
+  `VisitActions` gained a `card` layout: one primary button (Check in · Record vitals · Checkout) plus a **More** menu
+  for No-show, Cancel, Send without vitals and Edit vitals — the list has these today and dropping them from lanes
+  would have been a regression. `use-queue-view.ts` remembers Lanes · List (`phoenix.queueView`, try/catch).
+- **D — Clinic identity.** One **clinic profile** request (the existing `PractitionerRole` + 3 `_include`s, both roles)
+  replaces the Organization-only query; `clinicQuery` (write references) now derives from it instead of making its own
+  request, and its display names come from the resources. `clinic-settings.ts`: `readLetterhead` / `withLetterhead` /
+  `withDoctorDetails`, `platformOf` / `linkLabel` / `printLink` / `checkLink`, `readHours` / `toHoursOfOperation` /
+  `withHours` / `checkHours` / `hoursLine`, `buildClinicSaveTransaction`, `sameResource` (key-order-insensitive, so only
+  really changed resources are PUT). `clinic-time.ts`: `slotTimes(date, hours)`, `availableSlots(date, hours, now)`,
+  `isOpenOn`, `weekdayOf`; `SESSIONS` is the fallback. `followUpSlots` skips closed days and widens a closed-only window
+  (≤ 7 days). Settings has a Clinic details form (letterhead + hours, one Save). Slip: text letterhead, links footer,
+  blank "Doctor's signature". Shell, tab titles, Recent visits ("ours"), Patients subtitle, Settings and the slip
+  use the Organization name. `seed-clinic.mjs` sets the demo letterhead and hours idempotently.
+- **B — Show to patient.** `counter.ts` (payload builders, message validation, `createCounterScreen` with the 60 s
+  auto-clear), `use-counter.ts` (one channel per staff window, 300 ms ping, 5 s heartbeat, `bye` on close),
+  `use-counter-screen.ts`, `patient-view.tsx`, `show-to-patient.tsx` (button + Radix full-screen overlay),
+  `/counter` route. Buttons: registration/edit form (live follow when a counter is connected), checkout panel ("Show
+  medicines", "Show payment to patient"), slip page. Shell: monitor icon "Open counter screen", chip "Counter screen
+  connected" with **Clear**. `RecordMedicine.instruction` carries Stage 6's `patientInstruction`; `followUpLine` is
+  shared by the slip and the counter.
+- **H.** Unlayered CSS in `styles.css` for `:disabled` / `aria-disabled` (0.45 opacity, grayscale, not-allowed cursor,
+  pointer events back on so the cursor shows); reasons beside disabled primaries (Settings ×2, follow-up booking,
+  patient form on conflict). Helper example → Metformin (matches `m049`'s default). Slip omits empty Diagnosis and ℞
+  (Investigations already did; the patient view omits all three).
+
+**How each criterion was verified** — headless Debian Chromium over CDP (Node built-ins), dev server on CT110,
+real tenant, demo day **2026-11-25** seeded, browser clock shifted to it; two demo visits put into Checkout and Sent
+out (and one given a diagnosis, two medicines and a test) by a scratch script, all demo-tagged; every route visited
+once before counting.
+
+| Criterion | Result |
+|---|---|
+| A1 lanes for desk, list for doctor, toggle remembered | ✅ front desk sees lanes; doctor's `/` unchanged; toggle survives reload |
+| A2 seven lanes; due recall → top of Ready with "Recall now" | ✅ 11:32: Fathima in Sent out "Nebulisation · recall in 8 min"; 11:45: top of Ready with the chip (`07-screens/lanes-sent-out-1280`, `lanes-recall-now-1280`); unit-tested |
+| A3 lane headers with counts + summary line | ✅ "Total waiting 6 · Average wait 34 min · 1 sent out · Collected today ₹0"; `aria-live="polite"` on that line only |
+| A4 card content, one desk button, none in doctor lanes | ✅ (see screenshots); clicking the card opens the patient (stretched link, buttons above it) |
+| A6 Done collapsed | ✅ count + "Show" |
+| A7 layout | ✅ 1280: 7 × 165 px, `scrollWidth` 1280 = viewport; 1100: page 1100, strip scrolls inside (1456 / 1034, `x mandatory`); 375: stacked, Waiting for vitals and Checkout open, page 375 |
+| A8 network | ✅ 46 s on the lanes view: first load profile + day + invoices, then **one** `GET Appointment` at 16.8 s and 32.9 s |
+| B1 modes, never the diagnosis | ✅ enrolment / checkout (₹250 in amounts mode) / prescription (plain lines, Tests to do) / idle; the staff panel shows "Essential hypertension", **the counter DOM does not** (asserted on `outerHTML`) and neither does the overlay |
+| B1 auto-clear | ✅ fake timers in `counter.test.ts`; one real wait: idle **61.0 s** after Show medicines (incl. the 0.3 s ping) |
+| B2 overlay on one screen, Back / Esc | ✅ with no counter, both checkout buttons open it; Esc closes |
+| B3 counter: follows typing, chip, closing safe, no data in URLs | ✅ name appeared after typing the given name; mobile shown only while the mobile field was focused, gone on moving to email; Cancel → idle; closing the counter removed the chip and Show fell back to the overlay; **counter: 0 FHIR requests** (180 requests total were Vite/JS assets) |
+| D1 letterhead saved in one transaction, https-only links | ✅ added two test social links (one invalid first → "Enter the full link, starting with https://"), Save = **one** `POST /api/fhir`; slip footer "swasthya-clinic.example · instagram.com/zztest.only · maps.app.goo.gl/zztest"; removed again (one POST); `seed-clinic` then reported all three resources `same` |
+| D2 hours; booking | ✅ Settings shows "Mon–Sat 9–1, 5–8 · Sun closed"; booking Sunday 29 Nov → 0 slots, "The clinic is closed on Sundays.", option "Closed"; Saturday 28 Nov → 28 slots; no request when opening the dialog (hours from the cached profile) |
+| D3 slip, name everywhere | ✅ `07-screens/slip-letterhead`; titles "Queue · Swasthya Clinic", "Settings · Swasthya Clinic", "Prescription · S. Nikhil Kumar · Swasthya Clinic"; shell "Swasthya Clinic · Puducherry" |
+| D4 seed | ✅ run twice: second run `exists` ×6, `same` ×3 |
+| H1–H4 | ✅ disabled Save: `cursor not-allowed`, opacity 0.45, grayscale (`07-screens/disabled-save`); slip without diagnosis/medicines has only TODAY; with them DIAGNOSIS · INVESTIGATIONS · ℞ |
+| tests / tsc / build / lint | ✅ 321 tests (was 286), tsc clean, build OK, lint **32 errors / 6 warnings = baseline** (only pre-existing errors; new and changed code prettier-clean) |
+| Tenant clean | ✅ `seed-demo-day 2026-11-25 --clear` (120 deleted, including the scratch diagnosis/medicines/test); 0 appointments on 25 Nov; 0 ZZTest patients (the form test was cancelled, never saved); letterhead/hours `same` as seeded |
+
+**Deviations and notes for Bala**
+
+1. **Decision numbers:** D-025…D-027 were already used by Stage 6, so the spec's D-025/026/027 are **D-028/029/030**
+   (D-028 for images will be **D-031** in Part 2).
+2. **Doctor's first load +1 request:** the shell now needs the clinic's name, so the doctor's queue also loads the
+   clinic profile once per session (in parallel; cached 10 min). Before, only the front desk loaded the Organization.
+   Refreshes are unchanged (one request).
+3. **More menu on cards** (A4 says "one primary button"): kept No-show / Cancel / Send without vitals / Edit vitals
+   behind ⋯ so lanes don't lose actions the list has. Easy to remove if you'd rather not.
+4. **"Open counter screen"** is an icon button (monitor) in the top bar, not a menu entry — the shell has no menu.
+   Hidden where `BroadcastChannel` is missing.
+5. **Clear** for the counter sits in the "Counter screen connected" chip. A new `clinic` message gives a counter
+   opened before any Show its clinic name for the Welcome screen without clearing anything shown.
+6. **Doctor's name** is shown read-only in Settings (the spec allows editing; not needed for the demo).
+7. Route `head()` descriptions still say "Swasthya Clinic" in some static SEO meta (server-rendered, no FHIR at SSR);
+   everything visible uses the Organization name.
+8. **Ops:** CT110 was swapping (load 44): 39 orphaned headless Chromium processes from an earlier session (parent
+   PID 1, ~1.4 GB) — killed by exact PID. My CDP helper kills its browser in `finally`.
+
+**Proposed scar-tissue entries** (not edited)
+
+- **[phoenix] Headless CDP: a background tab gets no focus events.** With two targets open (staff + `/counter`),
+  `el.focus()` in the non-front tab fired no `focus`/`focusin`, so focus-driven UI (mobile shown only while focused)
+  looked broken. **Fix:** `Page.bringToFront` + `Emulation.setFocusEmulationEnabled({enabled: true})` before typing.
+- **[global] Compare FHIR resources by canonical JSON, never `JSON.stringify`.** HAPI returns keys in its own order, so
+  an "only write if changed" check with `JSON.stringify` re-PUTs unchanged resources every time (seed-clinic did, on
+  the second run). Sort keys (and drop `meta`) before comparing.
+- **[proxmox/phoenix] Orphaned headless Chromiums pile up on CT110.** A CDP script that exits without killing its
+  browser leaves it under PID 1; a few sessions later the 4 GB container swaps and tsc takes minutes. Kill the
+  browser in `finally`; at session start check `ps -eo ppid,args | awk '$1==1 && /chromium/'`.
 
 ### Part 2 (F, C, D banner)
 
