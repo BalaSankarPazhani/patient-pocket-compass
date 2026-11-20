@@ -58,7 +58,7 @@ render. All query keys sit under `["patients", …]` or the visit/day keys so sa
   full-screen overlay opens on the same screen. With a counter open, the registration form's view follows typing
   (debounced 300 ms). Both return to a Welcome screen 60 s after the last message. **Hardware is optional**: every
   feature works on one laptop screen with no peripherals; a second monitor (or later a webcam, printer) only adds.
-- **Images** (payment QR, banner): decoded with `createImageBitmap` and re-encoded on a `<canvas>` in the browser
+- **Images** (payment QR, banner, patient photos): decoded with `createImageBitmap` and re-encoded on a `<canvas>` in the browser
   (`images.ts`), uploaded as a FHIR `Binary` in the same transaction as the Organization change, and displayed with
   `<img src="/api/fhir/Binary/<id>">` — the proxy streams HAPI's raw bytes, cached immutably by the browser.
 - **Recording vitals**: one `POST /api/fhir` transaction (Observations + Encounter update); the row moves

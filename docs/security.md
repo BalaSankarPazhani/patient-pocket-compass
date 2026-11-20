@@ -51,6 +51,9 @@ and what is knowingly not — so nobody mistakes the prototype for a production 
   WebP are accepted, checked by their first bytes as well as the declared type; **never SVG** (it can carry script);
   ≤ 5 MB in, ≤ 300 KB out. The proxy serves a Binary raw only as PNG, JPEG or WebP (else 415) with
   `X-Content-Type-Options: nosniff`, so a stored file can never be served as HTML or script.
+- **Photo consent.** A photo can be saved only after the desk ticks "The patient agreed to a photo, for
+  identification at this clinic only."; the consent is recorded with the photo (`Attachment.title` and `creation`).
+  The camera stream is stopped as soon as the dialog closes; nothing is recorded but the one cropped still.
 - **Payment QR swap.** The classic counter fraud is replacing a clinic's QR with someone else's. Settings and the
   checkout panel show "QR last changed <date, time>" (the attachment's `creation`); replacing deletes the old one.
   Anyone can still change it until Stage 8 makes Settings doctor-only (see "Settings without authentication").
@@ -70,7 +73,7 @@ and what is knowingly not — so nobody mistakes the prototype for a production 
 | No audit trail of who did what | Cannot attribute changes | Single-user demo | `AuditEvent` / `Provenance` on writes |
 | No consent model | — | Synthetic data | `Consent` resources, purpose-of-use |
 | Clinical free text: visit notes, free-text diagnoses and medicines are stored as typed | Real patient details could be typed into a shared, unauthenticated tenant | Synthetic data only — never type real patients' details, in testing or in the demo | Authenticated, audited writes; a real tenant per clinic |
-| Patient photos are public files | Anyone can fetch them | AI-generated faces of non-existent people | Store as `Binary`/`DocumentReference` behind auth |
+| Patient photos: the cast's are public files; photos taken in Phoenix are `Binary`s behind the same **open** proxy | Anyone who can reach the app can fetch them (by id) | Cast photos are AI-generated faces of non-existent people; photos taken in the app are of test patients only (`ZZTest`), never real people, and are stored only with the consent box ticked | Authenticated proxy (Stage 8); photos only for logged-in staff |
 | **Dictation audio** goes to the browser vendor's speech service (Chrome/Edge: Google/Microsoft) when the doctor taps the mic | Spoken clinical details leave the clinic, outside Phoenix's control | Demo data only — never dictate real patients; the button says so in its tooltip and is hidden where the browser has no speech recognition | On-device or self-hosted speech recognition under a data-processing agreement |
 | **Settings without authentication**: anyone with the URL can open `/settings` and change payment recording, the letterhead and hours, or **swap the payment QR** | A stranger could turn on payment recording, change the default fee, or replace the QR so payments go elsewhere |  Same as "No authentication"; changes use `If-Match`, Off is the default, and the QR shows when it last changed | Settings restricted to an admin role |
 | Duplicate check reveals that a name, mobile or email is registered (with age, sex, masked mobile, last visit) | Enumeration of patients by anyone using the form | Synthetic data; no authentication anyway | Behind login; rate-limited |

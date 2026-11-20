@@ -437,7 +437,36 @@ Commits `stage7(F)`, `stage7(C)`, `stage7(D)` (banner), `stage7(docs)`, this rep
 
 ### Part 3 (E)
 
-_To be filled in._
+Commits `stage7(E)`, `stage7(docs)`, this report.
+
+**What changed** — `patient.ts`: `buildPatientPhotoTransaction` (POST Binary + POST Patient or PUT with ifMatch; DELETE
+the old photo only when it is a Phoenix `Binary/<id>`), `photoConsentTitle`, `isOwnPhoto`; `patientPhotoSrc` (the
+spec's `photoUrl()`) resolves `Binary/<id>` to `/api/fhir/Binary/<id>`. `fhir-client.ts`: `savePatientTransaction`.
+`photo-capture-dialog.tsx`: camera (getUserMedia, front-facing, mirrored preview) with Capture / Retake, "Choose file
+instead" / file fallback (`accept="image/*" capture="user"`), square crop and WebP via `images.ts`, required consent
+box with the reason beside the disabled "Use photo"; every track stopped on Use, Cancel, Esc and unmount. The
+registration / edit form shows the current or new photo with Add / Change photo.
+
+**Verification** — Chromium with `--use-fake-device-for-media-stream --use-fake-ui-for-media-stream` (localhost),
+real tenant, clock on 2026-11-25:
+
+| Criterion | Result |
+|---|---|
+| E1 camera, Capture | ✅ live preview 960 × 540 from the fake camera; Capture → square preview |
+| E2 consent required; recorded | ✅ "Use photo" disabled with "Tick the consent box to use the photo." until ticked; `photo[0].title` "Photo taken with consent, 25 Nov 2026", `creation` 11:50:05 +05:30 |
+| E2 camera stops | ✅ a `MediaStreamTrack` counter (instrumented `getUserMedia` / `stop`): 1 live while open → **0 after Esc**, 0 after Use |
+| E3 one transaction | ✅ Create patient with photo = one `POST /api/fhir`; Patient `photo[0].url` `Binary/…`; Binary `image/webp`, **2,232 bytes** (≤ 300 KB) |
+| E3 replace deletes old | ✅ Edit → Change photo → Save changes = one `POST`; the first Binary then answers **410** |
+| F3 serving | ✅ `GET /api/fhir/Binary/<id>` → 200 `image/webp`, `nosniff` |
+| Shown everywhere a photo is | ✅ walk-in booked for the ZZTest patient; its lane card loads `/api/fhir/Binary/<id>` |
+| E4 test patients only | ✅ only `Lakshmi ZZTest-Narayanan` was given a photo; no cast or Synthea photo touched |
+| tests / tsc / lint | ✅ 339 tests; tsc clean; lint at baseline |
+
+**Notes** — 1. Headless check pitfall: with a shifted clock, React regenerates the tree after hydration; clicking a
+server-rendered button before that does nothing. The checks now wait for a client-only element (the counter button).
+2. The new photo isn't sent to the counter's enrolment view until saved (the view accepts same-origin paths only, not
+`data:` URLs). 3. The ZZTest patient and its walk-in are kept for Part 4's end-to-end run and removed by exact id
+afterwards.
 
 ### Part 4 (G)
 

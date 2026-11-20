@@ -5,7 +5,7 @@ Versions are per stage (0.x while in the challenge). Dates are IST.
 
 ## [Unreleased]
 
-Stage 7 — front desk and patient-facing, Parts 1–2 (spec 07 A, B, D, H; F, C, D banner).
+Stage 7 — front desk and patient-facing, Parts 1–3 (spec 07 A, B, D, H; F, C, D banner; E).
 
 ### Added
 - **Swimlanes for the front desk** (07 A): Booked · Waiting for vitals · Ready for doctor · With doctor · Sent out ·
@@ -34,6 +34,10 @@ Stage 7 — front desk and patient-facing, Parts 1–2 (spec 07 A, B, D, H; F, C
   QR is a non-decodable placeholder stamped DEMO ("not a real payee").
 - **Letterhead banner** (07 D): an optional wide image printed instead of the text letterhead (≤ 30 mm tall); the
   links footer and signature line stay.
+- **Patient photo with consent** (07 E): "Add photo" on the registration and edit form — a live camera preview with
+  Capture / Retake, or a file (phones open the camera); a required box "The patient agreed to a photo, for
+  identification at this clinic only." The photo is cropped square (WebP 480 px) and saved with the patient in one
+  transaction; the camera stops as soon as the dialog closes. No camera → nothing breaks.
 - **One safe image path** (07 F): every image is decoded in the browser and re-encoded on a canvas (QR → PNG ≤ 600 px,
   banner → WebP ≤ 1600 × 400), which strips EXIF; only PNG, JPEG and WebP (checked by their bytes), ≤ 5 MB in, ≤ 300 KB
   out; never SVG. Stored as FHIR `Binary` and served raw through the proxy.

@@ -45,7 +45,7 @@ accessible · visual design and UX · business use case. Submission includes a d
 | CL-3 | Book an appointment with a reason for visit; walk-in or later slot; daily token numbers | Done (0.4.0) | 02 |
 | CL-4 | Check in → send to doctor → call in → finish, recorded with timestamps | Done (0.4.0) | 02 |
 | CL-5 | Role-appropriate actions for front desk and doctor | Done (0.4.0, no real auth) | 02 |
-| CL-6 | Patient photos with initials fallback | Done (0.4.0) | 02 |
+| CL-6 | Patient photos with initials fallback | Done (0.4.0); taken in the app since 07 (CL-32) | 02 |
 | CL-7 | Indian names: optional family name, initials | Done (unreleased) | 02b |
 | CL-8 | Clinic's own demo patients with realistic local histories | Done (unreleased) | 02b |
 | CL-9 | Front desk records vitals as FHIR Observations linked to the visit | Done (unreleased) | 03 |
@@ -71,7 +71,7 @@ accessible · visual design and UX · business use case. Submission includes a d
 | CL-29 | Clinic letterhead entered once (standard FHIR elements first) and printed on the slip, with a blank signature line | Done (unreleased) | 07 |
 | CL-30 | Opening hours (per weekday, up to two sessions, "also closed"); booking and follow-ups offer slots only within them | Done (unreleased) | 07 |
 | CL-31 | Clinic payment QR at checkout and on the patient view, with "last changed" for fraud visibility; optional letterhead banner; images re-encoded in the browser (no SVG, EXIF stripped) and stored as `Binary` | Done (unreleased) | 07 |
-| CL-32 | Patient photo at registration, with recorded consent | Planned (Stage 7 Part 3) | 07 |
+| CL-32 | Patient photo at registration and edit (camera or file), with recorded consent, saved with the patient in one transaction | Done (unreleased) | 07 |
 | CL-33 | Dictating medicines into draft rows the doctor confirms (level 2) | Planned (Stage 7 Part 4) | 07 |
 
 ## 5. Non-functional requirements

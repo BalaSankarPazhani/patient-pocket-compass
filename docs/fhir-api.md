@@ -39,6 +39,12 @@ one entry per distinct session with the days that share it (`daysOfWeek` `mon`�
 `HH:MM:SS`); `availabilityExceptions` free text ("Closed on public holidays"). A Location without
 `hoursOfOperation` falls back to the built-in sessions (09:00–13:00, 17:00–20:00, every day).
 
+### Patient photo (spec 07 E)
+
+`Patient.photo[0]` `{contentType: image/webp, url: "Binary/<id>", title: "Photo taken with consent, 20 Nov 2026",
+creation}` for a photo taken in Phoenix; the cast's published photos stay absolute `…/photos/…` URLs and are never
+deleted by the app. Displayed as `/api/fhir/Binary/<id>` (raw through the proxy).
+
 ### Patient contact details
 
 `telecom`: the mobile as `{system: phone, use: mobile, value: "+91XXXXXXXXXX"}` (10 digits starting 6–9), the
@@ -85,6 +91,7 @@ The front-desk **swimlanes** are a view over the queue request (`groupByLane` in
 
 | Action | Requests | Resource changes |
 |---|---|---|
+| Create / edit a patient **with a new photo** | `POST /` — one `transaction`: `POST Binary` (`urn:uuid` placeholder, WebP 480²) + `POST Patient` (or `PUT Patient/{id}` with `ifMatch`) whose `photo[0]` points at it + `DELETE Binary/<old>` only when the photo it replaces was a Phoenix Binary | As below, plus the photo |
 | Create patient | `POST Patient` | `name[0]`: `use` official, `given`, `family` (only if entered), `text` = initials + given + family; `telecom` mobile/email when given; `birthDate` exact, or the year + `_birthDate` estimate flag ("Age only") |
 | Edit patient | `PUT Patient/{id}` + `If-Match` | Merged onto the fresh server copy; unshown fields kept. `name[0]` is kept exactly when the name fields are unchanged; otherwise rebuilt as above. An estimated birth year is kept while the age is unchanged; an exact date never becomes an estimate unless the user switches to Age only |
 | Book (later) | `POST Appointment` | `status: booked`, `appointmentType` ROUTINE, `reasonCode[0].text`, participants (Patient, Dr. Anu, OPD), token identifier |
