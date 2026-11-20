@@ -24,6 +24,7 @@ import {
   type Letterhead,
 } from "@/lib/clinic-settings";
 import type { OpeningHours } from "@/lib/clinic-time";
+import { binaryImageUrl } from "@/lib/fhir-client";
 import { useClinicProfile, visitRecordQuery } from "@/lib/visit-queries";
 import { medicineLine, slipVitals, type VisitRecord } from "@/lib/visit-record";
 
@@ -120,6 +121,7 @@ function PrintPage() {
       ) : (
         <Slip
           record={record}
+          banner={binaryImageUrl(clinic.banner?.url)}
           letterhead={clinic.letterhead}
           hours={clinic.hours}
           alsoClosed={clinic.alsoClosed}
@@ -170,11 +172,14 @@ function SlipLetterhead({
 
 function Slip({
   record,
+  banner,
   letterhead,
   hours,
   alsoClosed,
 }: {
   record: VisitRecord;
+  /** The uploaded banner's URL; replaces the text letterhead (the footer stays). */
+  banner: string | null;
   letterhead: Letterhead;
   hours: OpeningHours | null;
   alsoClosed: string;
@@ -195,7 +200,17 @@ function Slip({
       className="rx-slip mx-auto flex min-h-[210mm] w-full max-w-[148mm] flex-col border border-border bg-white px-[10mm] py-[9mm] font-sans text-[11pt] leading-snug text-black shadow-card"
       aria-label="Prescription slip"
     >
-      <SlipLetterhead letterhead={letterhead} hours={hours} alsoClosed={alsoClosed} />
+      {banner ? (
+        <header className="border-b-2 border-black pb-2">
+          <img
+            src={banner}
+            alt={letterhead.name ? `${letterhead.name} letterhead` : "Clinic letterhead"}
+            className="block max-h-[30mm] w-full object-contain object-left"
+          />
+        </header>
+      ) : (
+        <SlipLetterhead letterhead={letterhead} hours={hours} alsoClosed={alsoClosed} />
+      )}
 
       <section className="grid grid-cols-[1fr_auto] gap-x-4 border-b border-black py-2">
         <p>

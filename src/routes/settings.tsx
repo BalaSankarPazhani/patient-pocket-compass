@@ -14,7 +14,7 @@ import { PAYMENT_MODES, readClinicSettings, type PaymentMode } from "@/lib/clini
 import { isVersionConflict } from "@/lib/fhir-client";
 import { ClinicIdentityForm } from "@/components/settings/clinic-identity-form";
 import { ClinicImageField } from "@/components/settings/clinic-image-field";
-import { PAYMENT_QR_URL } from "@/lib/clinic-settings";
+import { LETTERHEAD_BANNER_URL, PAYMENT_QR_URL } from "@/lib/clinic-settings";
 import {
   useClinicName,
   useClinicProfile,
@@ -42,7 +42,7 @@ export const Route = createFileRoute("/settings")({
  * is no authentication in the demo (security.md).
  */
 function SettingsPage() {
-  const { query, letterhead, hours, alsoClosed, paymentQr } = useClinicProfile();
+  const { query, letterhead, hours, alsoClosed, paymentQr, banner } = useClinicProfile();
   const { name } = useClinicName();
   const saveIdentity = useSaveClinicIdentity();
   const data = query.data;
@@ -87,6 +87,25 @@ function SettingsPage() {
                   initialHours={hours}
                   initialAlsoClosed={alsoClosed}
                   save={saveIdentity}
+                />
+              )}
+            </section>
+            <section className="mt-8 rounded-xl border border-border bg-card p-5 shadow-card sm:p-7">
+              {!data ? (
+                loading
+              ) : (
+                <ClinicImageField
+                  extUrl={LETTERHEAD_BANNER_URL}
+                  image={banner}
+                  title="Letterhead banner"
+                  previewClassName="h-auto max-h-32 w-full max-w-xl"
+                  description={
+                    <>
+                      Optional. A wide image (up to 1600 × 400) printed instead of the text
+                      letterhead above. The text letterhead is crisper in print and readable aloud;
+                      the footer with your links prints either way.
+                    </>
+                  }
                 />
               )}
             </section>
