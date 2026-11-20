@@ -5,6 +5,8 @@ Versions are per stage (0.x while in the challenge). Dates are IST.
 
 ## [Unreleased]
 
+## [0.10.1] — 2026-11-21 — Fixes
+
 ### Fixed
 - **`seed-demo-day.mjs --clear` deleted another day's visits** (7b-1). It found Encounters with
   `Encounter?date=…`, which on Encounter matches period *overlap*; an unfinished Encounter (no `period.end`) overlaps
