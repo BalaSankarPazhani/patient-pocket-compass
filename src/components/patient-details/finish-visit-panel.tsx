@@ -365,7 +365,7 @@ function FinishVisitForm({
             <span className="font-sans text-sm text-muted-foreground">optional</span>
           </legend>
           <p className="text-sm text-muted-foreground">
-            e.g. Amlodipine 5 mg tablet · 1-0-0 · after food · 30 days
+            e.g. Metformin 500 mg tablet · 1-0-1 · after food · 30 days
           </p>
           {draft.medicines.map((m, i) => (
             <MedicineRow

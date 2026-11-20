@@ -490,12 +490,13 @@ export function PatientForm({
         </Alert>
       )}
 
-      <DialogFooter className="gap-2">
+      <DialogFooter className="gap-2 sm:items-center">
         <ShowToPatientButton
           getPayload={() => enrolment}
           variant="ghost"
           className="h-10 text-sm sm:mr-auto"
         />
+        {conflict && <p className="text-sm text-muted-foreground">Reload to save.</p>}
         <Button type="button" variant="ghost" onClick={onDone} disabled={mutation.isPending}>
           Cancel
         </Button>

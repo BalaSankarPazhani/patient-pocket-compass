@@ -175,7 +175,10 @@ function BookFollowUpForm({
           <AlertDescription>{error}</AlertDescription>
         </Alert>
       )}
-      <DialogFooter className="gap-2">
+      <DialogFooter className="gap-2 sm:items-center">
+        {!ready && (
+          <p className="text-sm text-muted-foreground sm:mr-auto">Choose a day and time to book.</p>
+        )}
         <Button type="button" variant="ghost" className="h-11" onClick={onDone}>
           Cancel
         </Button>

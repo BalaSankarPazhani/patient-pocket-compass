@@ -218,16 +218,17 @@ function Slip({
         </section>
       )}
 
-      <section className="py-2">
-        <h2 className="text-[9pt] font-semibold uppercase tracking-wider">Diagnosis</h2>
-        <p>
-          {record.diagnoses.length
-            ? record.diagnoses
-                .map((d) => `${d.label}${d.suspected ? " (suspected)" : ""}`)
-                .join(", ")
-            : "—"}
-        </p>
-      </section>
+      {/* Sections with nothing in them are left out (spec 07 H4). */}
+      {record.diagnoses.length > 0 && (
+        <section className="py-2">
+          <h2 className="text-[9pt] font-semibold uppercase tracking-wider">Diagnosis</h2>
+          <p>
+            {record.diagnoses
+              .map((d) => `${d.label}${d.suspected ? " (suspected)" : ""}`)
+              .join(", ")}
+          </p>
+        </section>
+      )}
 
       {record.investigations.length > 0 && (
         <section className="py-2">
@@ -236,11 +237,11 @@ function Slip({
         </section>
       )}
 
-      <section className="py-2">
-        <h2 className="font-display text-[18pt] leading-none" aria-label="Prescription">
-          ℞
-        </h2>
-        {record.medicines.length ? (
+      {record.medicines.length > 0 && (
+        <section className="py-2">
+          <h2 className="font-display text-[18pt] leading-none" aria-label="Prescription">
+            ℞
+          </h2>
           <ol className="mt-1 list-decimal space-y-1 pl-6">
             {record.medicines.map((m) => (
               <li key={m.id}>
@@ -249,10 +250,8 @@ function Slip({
               </li>
             ))}
           </ol>
-        ) : (
-          <p className="mt-1">No medicines prescribed.</p>
-        )}
-      </section>
+        </section>
+      )}
 
       {record.note?.plan && (
         <section className="py-2">
