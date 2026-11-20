@@ -1,0 +1,264 @@
+# Spec 07 — Front desk swimlanes, patient-facing screen, clinic identity
+
+| | |
+|---|---|
+| Author | Claudio (from Bala's hands-on review, 20 Nov) |
+| Implementer | Codio (CT110) |
+| Branch | `stage7-front-desk`, from `github/main` **after Stage 6 is merged** (see "Before you start") |
+| Judging criteria served | 4 UX · 5 Business use case · 2 Performant FHIR (no new queue requests) · 3 Deployed |
+| New dependencies | **None.** QR is an uploaded image, camera is `getUserMedia`, images are re-encoded with `<canvas>`, the second screen uses `BroadcastChannel` |
+| Status | Ready for implementation |
+
+## Before you start
+
+```bash
+git fetch github && git checkout stage7-front-desk && git merge --no-edit github/main
+git log --oneline -3   # must contain the Stage 6 release; if github/main has no Stage 6, STOP and ask Bala
+```
+
+Dictation level 2 (Task G) builds on Stage 6's catalogue (`src/lib/medicines.ts`) and structured dosage
+(`src/lib/dosage.ts`). This branch already carries this spec and `scripts/assets/demo-upi-qr.png`; merging main
+into it is a normal merge commit (never rebase).
+
+## Why
+
+Mr. Sheikh's screen is a list built for the doctor. He thinks in **stages**: who is booked, who needs vitals, who is
+with the doctor, who is waiting to pay. Patients at the desk can't see what is being typed about them, so spelling
+mistakes in names and ages get printed onto slips. And the slip still says nothing about the clinic: no letterhead,
+no doctor's qualifications, no registration number, no hours.
+
+**Design rule (Bala, Stage 6):** extra hardware (second monitor, webcam, printer) only ever *adds* usability.
+Every feature in this spec works on **one laptop screen with no peripherals**.
+
+---
+
+## Task A — Swimlane queue for the front desk
+
+1. On `/`, the **front desk** role sees lanes instead of the list; the **doctor keeps the list** (unchanged).
+   A small toggle "Lanes · List" lets the desk switch (remembered per device, `localStorage` in try/catch).
+2. Lanes, left to right: **Booked · Waiting for vitals · Ready for doctor · With doctor · Sent out · Checkout ·
+   Done**. *Sent out* is Stage 6's `onleave` state; due recalls show "Recall now" at the top of that lane.
+3. The four tiles become **lane headers with counts**; keep one slim summary line above the lanes:
+   "Total waiting 9 · Average wait 18 min · 2 sent out" (same numbers as today's tiles).
+4. Card: photo (40 px), **"14 · FB"** token + initials (Stage 6 F), display name, age/sex, time in this stage
+   ("12 min"), and **one primary button** for the next step the desk owns (Check in · Record vitals · Checkout).
+   Cards in doctor-owned lanes have no primary button. Clicking a card opens the patient page as today.
+5. **Buttons, not drag-and-drop**: every move is a deliberate, single FHIR write, as today.
+6. **Done** is collapsed to its count and "Show" by default.
+7. Layout: ≥ 1280 px all seven lanes fit with no horizontal page scroll (lanes ~170 px, cards wrap text);
+   1024–1279 px the lane strip scrolls horizontally inside its own container with scroll-snap; < 1024 px the lanes
+   stack as collapsible sections (Waiting for vitals and Checkout open first). Lanes are `<section>`s with headings;
+   counts are announced (`aria-live="polite"` on the summary line only, not on every card).
+8. **Network: still the one queue request every 15 s.** Lanes are a view over the same data — grouping lives in
+   `src/lib/visits.ts` (`groupByLane`) with tests.
+
+## Task B — "Show to patient": single screen first, second screen if present
+
+The patient checks what the desk typed, and later sees what to pay and how to take the medicines.
+**The patient-facing view never fetches FHIR.** The staff screen sends it a ready-made, minimal payload.
+
+### B1. The view (one component, `src/components/counter/patient-view.tsx`)
+
+Large type (≥ 28 px body, ≥ 48 px headings), cream background, high contrast, clinic name at the top, nothing
+clickable. Four modes; the payload builders live in `src/lib/counter.ts` with tests:
+
+| Mode | Sent from | Shows | Never shows |
+|---|---|---|---|
+| `enrolment` | Registration form / patient edit | Photo (if any), name as it will print, age (or "about 70 years" when estimated), sex, mobile **only while the desk is editing that field**, email | Possible-match list, other patients, MRN, FHIR ids |
+| `checkout` | Checkout panel | "Consultation" + amount **only in amounts mode**, the clinic's **payment QR** (Task C), "Pay at the desk" | Diagnosis, notes, payment history |
+| `prescription` | Checkout panel / print page | Each medicine's **plain-language line** (`patientInstruction` from Stage 6; old records fall back to `dosageInstruction.text`), "Tests to do" (Stage 6 investigations), follow-up date and time | **Diagnosis**, notes, vitals (a counter is semi-public) |
+| `idle` | Clear / timeout | Clinic name, "Welcome", today's date | — |
+
+The view **auto-clears to idle after 60 s** without a new message, and on **Clear** from the staff screen.
+
+### B2. Single screen (always available)
+
+A **"Show to patient"** button on the registration form, the patient edit form and the checkout panel opens the view
+**full-screen as an overlay on the same screen** (the desk turns the laptop round). Esc or a "Back" button
+(staff-side, top-left, small) closes it. Works with no second monitor.
+
+### B3. Second screen (optional, adds usability)
+
+1. Route **`/counter`**: just the patient view, no app shell, no navigation, `<meta name="robots" content="noindex">`.
+   Opened by the desk with "Open counter screen" (in the shell's menu) → `window.open('/counter', 'phoenix-counter')`;
+   the desk drags it to the external monitor and presses F11. Remember-nothing page.
+2. Staff screens post to `new BroadcastChannel('phoenix-counter')`. When a counter window is connected (it answers a
+   `hello` ping within 300 ms), **"Show to patient" sends to the counter instead of the overlay**, and the enrolment
+   view **follows the form live** while the counter is open (debounced 300 ms). With no counter, nothing changes.
+3. A small status chip in the shell: "Counter screen connected" / nothing when not. Closing the counter window must
+   not break anything on the staff side.
+4. **No patient data in URLs**, ever; data travels only through the channel (same browser, same origin).
+5. `BroadcastChannel` missing (very old browsers) → overlay only; the menu item is hidden.
+
+## Task C — Clinic payment QR (upload, demo-stamped)
+
+1. Settings → **Payment QR**: upload a PNG/JPEG/WebP (≤ 5 MB input). It is shown at **checkout** (staff panel, small)
+   and in the patient view's `checkout` mode (large). Independent of the payment-recording setting (Off still shows
+   the QR — the clinic just doesn't record anything).
+2. Stored as a `Binary` (re-encoded, Task F) referenced from an `Organization` extension
+   `https://phoenix-clinic.lovable.app/StructureDefinition/payment-qr` (`valueAttachment`: `contentType`,
+   `url: "Binary/<id>"`, `title`, `creation`). Upload = **one transaction**: `POST Binary` (urn:uuid) + `PUT Organization`
+   with `ifMatch`; replacing also `DELETE`s the old Binary in the same transaction.
+3. **Fraud visibility** (the classic counter fraud is swapping the clinic's QR for someone else's): Settings and the
+   staff checkout panel show "QR last changed 20 Nov, 4:10 pm" from `creation`. Stage 8 makes Settings doctor-only;
+   until then this is part of the "no authentication" known gap.
+4. **Demo:** the seeded QR is `scripts/assets/demo-upi-qr.png` (written by Claudio): a **non-decodable placeholder
+   pattern** with a DEMO band and "not a real payee". Never upload a real UPI QR to the shared tenant.
+5. Remove QR: a "Remove" button (transaction: `PUT Organization` without the extension + `DELETE Binary`).
+
+## Task D — Clinic identity: letterhead and opening hours
+
+Entered once by the doctor in Settings, used on the slip, the counter's idle screen, and booking.
+
+### D1. Letterhead fields — standard FHIR first
+
+| Field | Stored on | Element |
+|---|---|---|
+| Clinic name | `Organization` | `name` |
+| Address (lines, city, PIN, state) | `Organization` | `address[0]` |
+| Phone (optional) | `Organization` | `telecom[system=phone]` |
+| Doctor's name | `Practitioner` (Dr. Anu) | `name` (unchanged by this task unless edited) |
+| Qualifications ("MBBS", "MD (General Medicine)") | `Practitioner` | `qualification[].code.text` (one per entry, in order) |
+| Registration number | `Practitioner` | `identifier` with `type.text` "Medical council registration" and system `https://phoenix-clinic.lovable.app/id/registration` |
+| Opening hours | `Location` (OPD) | `hoursOfOperation` (D2) |
+| Banner image (optional) | `Binary` + `Organization` extension `.../StructureDefinition/letterhead-banner` | as Task C |
+
+Saving Settings writes the changed resources in **one transaction** with `ifMatch` on each (409 → "Changed
+elsewhere, reload"). Builders/parsers in `src/lib/clinic-settings.ts` (extend) with tests.
+
+### D2. Working days and sessions
+
+1. Settings → **Opening hours**: per weekday, closed or up to two sessions (start/end, 15-minute steps).
+   Default (seeded): Mon–Sat 09:00–13:00 and 17:00–20:00, Sunday closed. Plus a free-text "Also closed" line →
+   `Location.availabilityExceptions` (e.g. "Closed on public holidays").
+2. Stored as `Location.hoursOfOperation` — one entry per (session × same days), `daysOfWeek` codes `mon`…`sun`,
+   `openingTime`/`closingTime` `HH:MM:SS`.
+3. `src/lib/clinic-time.ts`: `SESSIONS` becomes the **fallback** only; `slotTimes(date, hours)` and
+   `availableSlots(date, hours, now)` take the clinic's hours, so booking and the Stage 5 follow-up slot picker
+   offer **no slots on closed days** and only within that day's sessions. A proposed follow-up window that falls
+   only on closed days widens to the next open day. Tests: Sunday closed, Saturday morning only (if configured),
+   a custom Wednesday, the fallback when the Location has no hours.
+4. The hours are loaded with the clinic settings query (already cached); **no extra request on booking**.
+
+### D3. The slip
+
+1. Top of the A5 slip: either the **banner image** (if uploaded; full width, max 30 mm tall) **or** the text
+   letterhead: clinic name (DM Serif Display), doctor's name + qualifications, "Reg. No. …", address, phone,
+   hours in one compact line ("Mon–Sat 9–1, 5–8 · Sun closed"). Text is the default: crisp in print and accessible.
+2. Bottom: a **"Doctor's signature"** line, blank, for a wet signature. (A digital signature with safeguards is
+   Stage 8 — do not add one here.)
+3. The counter's idle screen and the app shell's clinic line use the Organization name (no more hard-coded
+   "Swasthya Clinic" in `app-shell.tsx`, `recent-visits.tsx`, `visit-queries.ts`; tests may keep literals).
+
+### D4. Seed
+
+Extend `scripts/seed-clinic.mjs` (idempotent, as today) to set: address "7, Kolam Street (demo), White Town, Puducherry
+605001"; **no phone** (demo); Dr. Anu's qualifications "MBBS", "MD (General Medicine)"; registration
+**`DEMO-0001`**; the default hours above with "Closed on public holidays"; and, with `--payment-qr`, upload
+`scripts/assets/demo-upi-qr.png`. No banner is seeded (the text letterhead is the demo).
+
+## Task E — Patient photo at registration (optional, with consent)
+
+1. Registration form and patient edit: **"Add photo"** → if `navigator.mediaDevices.getUserMedia` works, a live
+   preview with **Capture / Retake**; otherwise (or on "Choose file instead") a file input with
+   `accept="image/*" capture="user"` (phones open the camera). No camera → nothing breaks.
+2. A **required checkbox** before saving a photo: *"The patient agreed to a photo, for identification at this
+   clinic only."* Recorded as the photo's `Attachment.title` ("Photo taken with consent, 20 Nov 2026") and
+   `creation`. The camera stream stops as soon as the dialog closes.
+3. Stored as a `Binary` (Task F: square crop, ≤ 480 px, WebP) and `Patient.photo[0].url = "Binary/<id>"`, saved
+   with the patient in **one transaction** (replace = old Binary deleted in the same transaction; only Binaries
+   this app created — never touch the published `/photos/` URLs). `photoUrl()` in `src/lib/patient.ts` resolves
+   `Binary/<id>` to `/api/fhir/Binary/<id>` (Task F3).
+4. Test only on `ZZTest` patients. **Never** change photos of the Synthea patients, Claudio Maria Ponti or the cast.
+
+## Task F — Images: one safe path
+
+1. `src/lib/images.ts`: pure size/crop maths with tests (`fitWithin`, `squareCrop`); a small browser helper that
+   decodes with `createImageBitmap`, draws to `<canvas>` and re-encodes: QR → PNG ≤ 600 px; banner → WebP ≤ 1600 ×
+   400; photo → WebP 480 × 480, quality 0.8. **Re-encoding strips EXIF** (no GPS from a phone photo). Reject
+   anything that fails to decode; accept only `image/png`, `image/jpeg`, `image/webp` as input; **never SVG**.
+2. Output > 300 KB after re-encoding → lower quality once, then refuse with a clear message.
+3. **Serving:** `<img src="/api/fhir/Binary/<id>">`. HAPI returns the raw bytes when `Accept` is not a FHIR type —
+   **verify this** on the tenant. In `src/lib/fhir-proxy.ts`, for `GET Binary/<id>` responses that are not FHIR JSON:
+   pass the body through **as bytes** (no URL rewriting), only if the content type is png/jpeg/webp (else 415),
+   with `X-Content-Type-Options: nosniff` and `Cache-Control: private, max-age=31536000, immutable` (a Binary is
+   never edited — replacing creates a new id). Tests in `fhir-proxy.test.ts`. If raw serving doesn't work on HAPI,
+   stop and report; the fallback is FHIR JSON → data URL in a React Query cache, but ask first.
+
+## Task G — Dictation level 2: medicines
+
+1. A mic button on the **Medicines** section of Finish visit (same browser speech service, `en-IN`, same tooltip and
+   hiding rules as level 1). The doctor says, e.g.: *"Amlodipine 5 mg, one zero zero, after food, thirty days. Next.
+   Paracetamol 650 SOS for three days. Next. Moxifloxacin eye drops one drop left eye four times a day five days."*
+2. `src/lib/dictate-medicines.ts` (pure, tests beside it) splits on "next" / "next medicine" / sentence ends and
+   parses each part into Stage 6's row model using the catalogue search and the dosage types:
+   - **Name:** best catalogue match (`medicines.ts`); strength words ("650", "5 mg") help pick; no match → free text.
+   - **How often:** "one zero one" / "1-0-1" / "one dash zero dash one" → pattern; "once a day/daily" → 1-0-0;
+     "twice a day" → 1-0-1; "thrice / three times a day" → 1-1-1; "four times a day" → every 6 hours;
+     "at night / bedtime" → bedtime; "every N hours"; "SOS / when needed / as needed"; "once a week"; "once".
+   - **Food:** before food · after food · empty stomach. **Site:** left/right/both eye(s)/ear(s), nose.
+   - **Duration:** "N days", "a week" → 7, "two weeks" → 14, "a month" → 30, "continue / long term" → continue.
+   - Number words in Indian English ("half", "one and a half", "zero"), and the catalogue's default for anything
+     not said.
+3. Results appear as **draft rows** (dashed turmeric outline, label "Dictated — check"), with any words that weren't
+   understood shown beneath the row. **Each draft row must be confirmed (✓) or deleted before Finish visit is
+   enabled.** Nothing dictated is ever saved unconfirmed. Editing a draft row's field confirms nothing by itself.
+4. Tests: at least 20 phrases, including each "how often" form, an eye drop with site, an unknown name, a phrase with
+   no duration (default used), and two medicines in one utterance.
+5. Docs: dictation section in `security.md` already covers the speech service; add that medicines dictation
+   produces drafts the doctor confirms.
+
+## Task H — Small items
+
+1. **Disabled buttons look disabled.** Today a disabled Save looks clickable. Fix through tokens/global CSS
+   (`[disabled]`, `aria-disabled`: reduced contrast, `cursor: not-allowed`) — **do not edit `src/components/ui/*`**
+   (D-009). Where a primary action is disabled, a short reason sits beside it ("Fill in the name to save").
+2. **Hard-coded clinic name** removal (D3.3).
+
+## Task I — Docs and changelog
+
+CHANGELOG (Unreleased); `requirements.md` (new CL items: swimlanes, patient-facing view + counter, payment QR,
+letterhead, opening hours, patient photo with consent, dictation level 2); `fhir-api.md` (Binary + extensions
+`payment-qr`, `letterhead-banner`; Practitioner qualification/identifier; Location `hoursOfOperation`; raw Binary
+via the proxy; the counter makes no FHIR requests); `architecture.md` (BroadcastChannel counter, single-screen
+fallback, hardware-optional rule); `security.md` (QR swap risk and "last changed" line; photos now `Binary` behind
+the same open proxy — update the "Patient photos are public files" row; EXIF stripped; consent line; counter shows
+no diagnosis; images re-encoded, no SVG); `decisions.md` (D-025 lanes are a view over the one queue request, buttons
+not drag; D-026 patient-facing view gets a payload, never fetches; D-027 letterhead in standard elements first,
+hours on `Location.hoursOfOperation`; D-028 images re-encoded and served raw through the proxy); `roadmap.md` (Stage
+7 row; Stage 8 = login + signature; the MedGemma row moves to Stage 10 "if time").
+
+## Out of scope
+
+Login and roles enforced by the proxy, the doctor's digital signature, verification codes (all Stage 8); dashboards
+(Stage 9); waiting-room TV (Stage 10); touch input on the counter (patients only read it); a dynamic UPI QR with the
+amount; Tamil on the counter; drag-and-drop between lanes; public holidays calendar.
+
+## Verification
+
+Tests, tsc, build; lint ≤ baseline. Demo day for checks: **2026-11-25** (`seed-demo-day.mjs 2026-11-25`, then
+`--clear`).
+
+Headless (Stage 3 screenshot method), front desk role:
+1. Lanes at **1280**, **1100** (inner scroll) and **375** (stacked) with cards in at least five lanes, a Sent out card
+   with countdown, Done collapsed.
+2. Patient view overlay in each mode, and **two Chromium windows** (CDP: staff page + `/counter`) showing the
+   enrolment view following typing, the checkout QR, the prescription view (no diagnosis text anywhere in the
+   counter DOM — assert it), auto-clear after 60 s (fake timers in a unit test; one real 60 s wait is fine once).
+3. Settings with letterhead, hours (Sunday closed), QR "last changed" line; the slip with the text letterhead and
+   the blank signature line; booking dialog offers **no slots on a Sunday**.
+
+CDP on a **`ZZTest`** patient: register with a photo from a **fake camera** (`--use-fake-device-for-media-stream
+--use-fake-ui-for-media-stream`, localhost only) → assert one transaction (Binary + Patient), the Binary is WebP
+≤ 300 KB, and `GET /api/fhir/Binary/<id>` returns `image/webp` with `nosniff` → walk-in → … → finish with two
+**dictated** medicines (feed the parser directly; Web Speech can't run headless) confirmed → checkout shows the demo
+QR. **Network:** the queue page still makes **one** FHIR request per refresh; the counter makes **zero**. Count
+requests and report the numbers. Upload and remove a test banner. Clean up: delete the ZZTest patient, its Binary
+and visits; restore the seeded letterhead/hours/QR by re-running `seed-clinic.mjs --payment-qr`. Leave the tenant
+clean.
+
+---
+
+## Codio report
+
+_To be filled in by Codio._
