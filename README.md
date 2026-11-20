@@ -71,8 +71,11 @@ set -a; source .env.local; set +a
   patients get their `visitReason`, and those past the front desk get today's vital signs
   (`todaysVitals`) on today's Encounter. For a day other than today, "now" is 11:30. Every resource
   it creates is tagged `https://phoenix-clinic.lovable.app/tag|demo`.
-- `node scripts/seed-demo-day.mjs [YYYY-MM-DD] --clear`: deletes only that day's resources carrying
-  the demo tag (Observations, Encounters, Appointments). Nothing else is touched.
+- `node scripts/seed-demo-day.mjs [YYYY-MM-DD] --clear`: deletes that day's demo-tagged
+  Appointments and everything reached from them (their Encounters, what was written on those, the
+  follow-ups they booked). Add `--dry-run` to list what it would delete, with each resource's date.
+  It refuses, deleting nothing, if it reaches anything that isn't that day's. Patients are never
+  deleted.
 
 ## Roles
 

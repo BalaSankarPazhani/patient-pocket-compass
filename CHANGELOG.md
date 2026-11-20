@@ -5,6 +5,16 @@ Versions are per stage (0.x while in the challenge). Dates are IST.
 
 ## [Unreleased]
 
+### Fixed
+- **`seed-demo-day.mjs --clear` deleted another day's visits** (7b-1). It found Encounters with
+  `Encounter?date=…`, which on Encounter matches period *overlap*; an unfinished Encounter (no `period.end`) overlaps
+  every later day, so clearing 25 Nov also deleted six of 20 Nov's Encounters. It now starts from the day's
+  Appointments and reaches Encounters only through `Encounter?appointment=`, and refuses (deleting nothing) if it
+  reaches anything that isn't that day's — an Appointment dated another day that isn't a follow-up booked by one of
+  the day's visits, a follow-up already checked in, or an Encounter not made from one of the day's Appointments.
+  New `--dry-run` lists what it would delete with each resource's date. Planner in `scripts/lib/demo-day-clear.mjs`,
+  tested against a fake server with HAPI's overlap semantics (`scripts/**/*.test.mjs` now run in `bun run test`).
+
 ## [0.10.0] — 2026-11-20 — Front desk and the patient-facing screen
 
 Stage 7 — front desk and patient-facing, Parts 1–4 (spec 07 A, B, D, H; F, C, D banner; E; G).
