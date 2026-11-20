@@ -50,6 +50,11 @@ export interface RecordDiagnosis {
   suspected: boolean;
 }
 
+export interface RecordInvestigation {
+  id: string;
+  label: string;
+}
+
 export interface RecordMedicine {
   id: string;
   drug: string;
@@ -67,6 +72,8 @@ export interface VisitRecord {
   noteText: string | null;
   note: NoteSections | null;
   diagnoses: RecordDiagnosis[];
+  /** Tests ordered at Finish visit (ServiceRequests, spec 06 D). */
+  investigations: RecordInvestigation[];
   medicines: RecordMedicine[];
   /** Vital-sign Observations recorded on the visit. */
   vitals: FhirObservation[];
@@ -89,12 +96,20 @@ function docText(doc: AnyResource | undefined): string | null {
 const isLive = (r: AnyResource) => r["status"] !== "entered-in-error";
 
 /**
- * The batch's six result lists, in request order: [Encounter + Patient + Appointment, notes,
- * Conditions, MedicationRequests, vital-sign Observations, Appointments pointing at the visit].
- * Null when the Encounter isn't there.
+ * The batch's seven result lists, in request order: [Encounter + Patient + Appointment, notes,
+ * Conditions, MedicationRequests, vital-sign Observations, Appointments pointing at the visit,
+ * ServiceRequests]. Null when the Encounter isn't there.
  */
 export function toVisitRecord(results: AnyResource[][]): VisitRecord | null {
-  const [visit = [], notes = [], conditions = [], meds = [], vitals = [], linked = []] = results;
+  const [
+    visit = [],
+    notes = [],
+    conditions = [],
+    meds = [],
+    vitals = [],
+    linked = [],
+    orders = [],
+  ] = results;
   const encounter = visit.find((r) => r.resourceType === "Encounter") as
     (FhirEncounter & { id: string }) | undefined;
   if (!encounter?.id) return null;
@@ -113,6 +128,17 @@ export function toVisitRecord(results: AnyResource[][]): VisitRecord | null {
         id: String(c["id"] ?? ""),
         label: code?.text ?? code?.coding?.[0]?.display ?? "Diagnosis",
         suspected: ver?.coding?.some((x) => x.code === "provisional") ?? false,
+      };
+    });
+
+  const investigations = orders
+    .filter((r) => r.resourceType === "ServiceRequest" && isLive(r) && r["status"] !== "revoked")
+    .sort((a, b) => String(a["authoredOn"] ?? "").localeCompare(String(b["authoredOn"] ?? "")))
+    .map((r) => {
+      const code = r["code"] as { text?: string; coding?: { display?: string }[] } | undefined;
+      return {
+        id: String(r["id"] ?? ""),
+        label: code?.text ?? code?.coding?.[0]?.display ?? "Investigation",
       };
     });
 
@@ -150,6 +176,7 @@ export function toVisitRecord(results: AnyResource[][]): VisitRecord | null {
     noteText,
     note: noteText ? noteSections(noteText) : null,
     diagnoses,
+    investigations,
     medicines,
     vitals: vitals.filter(
       (r) => r.resourceType === "Observation" && isLive(r),

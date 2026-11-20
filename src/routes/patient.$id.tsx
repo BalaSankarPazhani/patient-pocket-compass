@@ -14,12 +14,14 @@ import { TodaysNote } from "@/components/patient-details/todays-note";
 import type { VitalsView } from "@/components/patient-details/vital-card";
 import { VitalsSection } from "@/components/patient-details/vitals-section";
 import { FinishVisitBar, PatientHeader } from "@/components/patient-details/visit-header";
+import { SendOutDialog } from "@/components/patient-details/send-out-dialog";
 import { Button } from "@/components/ui/button";
 import { useRole } from "@/hooks/use-role";
 import { useTodaysVisit } from "@/hooks/use-todays-visit";
 import { FhirRequestError } from "@/lib/fhir-client";
 import { patientQuery as patientQueryOptions } from "@/lib/patient-queries";
 import { patientDisplayName } from "@/lib/patient";
+import { useVisitActions } from "@/lib/visit-queries";
 import { cn } from "@/lib/utils";
 
 /** `from`: the list the patient was opened from; the back link returns there (default: queue). */
@@ -85,6 +87,8 @@ function PatientDetailsPage() {
   const navigate = useNavigate({ from: Route.fullPath });
   const [role] = useRole();
   const [finishing, setFinishing] = useState(false);
+  const [sendingOut, setSendingOut] = useState(false);
+  const actions = useVisitActions();
 
   const patientQuery = useQuery(patientQueryOptions(id));
   const patient = patientQuery.data;
@@ -197,11 +201,25 @@ function PatientDetailsPage() {
             visit={visit}
             name={displayName ?? "Patient"}
             now={now}
+            onSendOut={() => setSendingOut(true)}
             onFinish={() => setFinishing(true)}
+          />
+          <SendOutDialog
+            key={`send-out-${visit.id}`}
+            name={displayName ?? "the patient"}
+            open={sendingOut}
+            onOpenChange={setSendingOut}
+            onSend={(out) => {
+              // Optimistic: the queue shows the countdown at once; a failure is reported there.
+              actions.run("send-out", visit, out);
+              setSendingOut(false);
+              void navigate({ to: "/" });
+            }}
           />
           <FinishVisitPanel
             key={visit.id}
             visit={visit}
+            now={now}
             open={finishing}
             onOpenChange={setFinishing}
             onFinished={() => {

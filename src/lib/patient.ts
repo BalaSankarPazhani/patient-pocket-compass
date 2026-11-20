@@ -431,6 +431,31 @@ export function patientDisplayName(patient: FhirPatient): string {
 const INITIAL_TOKEN = /^(?:\p{L}\.)+$/u;
 
 /**
+ * Initials for staff screens (spec 06 F): the first letter of up to three words of the display
+ * name, each single-letter initial counting as a word ("M. Maragatham" → MM, "G. Subramania
+ * Iyer" → GSI, "K.R. Mohan" → KRM). Empty for an unnamed patient.
+ */
+export function tokenInitials(patient: FhirPatient): string {
+  if (!patient.name?.[0]) return "";
+  const letters = patientDisplayName(patient)
+    .split(/\s+/)
+    .flatMap((word) =>
+      INITIAL_TOKEN.test(word)
+        ? [...word.matchAll(/\p{L}/gu)].map((m) => m[0])
+        : [word.match(/\p{L}/u)?.[0] ?? ""],
+    )
+    .filter(Boolean);
+  return letters.slice(0, 3).join("").toUpperCase();
+}
+
+/** "14 · FB" for staff screens; the token alone without a name, "—" without a token. */
+export function tokenWithInitials(token: number | null, patient: FhirPatient | null): string {
+  if (token === null) return "—";
+  const initials = patient ? tokenInitials(patient) : "";
+  return initials ? `${token} · ${initials}` : String(token);
+}
+
+/**
  * The key the Patients list sorts by: the display name without initials, lower-cased, so
  * "M. Maragatham" sorts under M for Maragatham and "V. Joseph" under J.
  */

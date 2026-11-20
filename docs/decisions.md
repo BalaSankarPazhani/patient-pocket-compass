@@ -131,3 +131,30 @@ The doctor's time is for patients; the slip, the follow-up booking and payment h
 row's quick "Finish visit" now opens the Finish panel. **Consequence:** the queue shows who still needs the desk;
 "Done" means the patient has left with their slip. Visits finished before this change were already `fulfilled` and
 read as Done.
+
+## D-025 — Medicines by generic name from a small local catalogue (2026-11-20)
+A doctor types the same thirty medicines all day; a picker saves seconds and spelling, but brand lists are huge,
+change often and push one manufacturer. **Decision:** `src/data/medicines.json` (written by Claudio; 110 common
+Indian OPD medicines by **generic name**, with form, route, category and a typical **adult** default dose) is
+searched locally, word-prefix, at most eight results. Picking fills the structured dosage row; the doctor can
+change anything, and free text always works (generic "dose" row). No codes are claimed for the medicines
+(`medicationCodeableConcept.text` only); routes and sites are SNOMED CT checked on tx.fhir.org. **Consequence:** no
+request while typing; the catalogue is demo data, not a formulary or prescribing guidance — no stock, brands,
+interaction or dose checks (out of scope).
+
+## D-026 — Reminder actions add checks and advice, never diagnoses or medicines (2026-11-20)
+The reminders know an HbA1c is due; they do not know what the patient has. **Decision:** inside Finish visit, each
+reminder offers only *investigations* (ServiceRequest, `reasonReference` → the Condition / Observation behind the
+reminder), a *note to plan* (the reminder's title and why line) or a plain *advice* sentence appended to Plan /
+advice. No action creates a Condition or a MedicationRequest; the doctor decides what a result means and what to
+give. Buttons read "Added ✓" and are undone by removing the item. **Consequence:** the rules stay suggestions with
+provenance; everything is saved in the one finish transaction.
+
+## D-027 — "Send out and recall" is Encounter `onleave` with a recall extension (2026-11-20)
+A GP sends a patient out and calls them back (nebulisation, observation after an injection, a rapid test,
+dilation drops). **Decision:** use FHIR R4's own status for a temporarily absent patient, `Encounter.status =
+onleave`, with `statusHistory` appended, and one complex extension `…/StructureDefinition/recall` (`recall-at`,
+`recall-reason`), removed on Call in. One `PUT Encounter` with `If-Match`, optimistic like every status change.
+**Consequence:** the queue reads it from the request it already makes; due recalls go to the top of Ready for
+doctor and Call next takes them first; average wait stays arrival → first call-in. The Finish visit draft is kept in
+memory per visit while the patient is out (lost on reload).

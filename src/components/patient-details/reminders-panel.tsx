@@ -1,29 +1,9 @@
-import { useMemo } from "react";
-import { useQuery } from "@tanstack/react-query";
 import { ClipboardCheck } from "lucide-react";
 
 import { revealSource, sourceAnchor } from "@/components/patient-details/reveal";
 import { Skeleton } from "@/components/ui/skeleton";
-import { useTempUnit } from "@/hooks/use-temp-unit";
-import { clinicDate } from "@/lib/clinic-time";
-import {
-  extractVitalSeries,
-  groupConditionRows,
-  groupLabs,
-  toConditionRows,
-  toMedicationRows,
-  toSmokingStatus,
-  vitalTiles,
-} from "@/lib/clinical";
-import {
-  conditionsQuery,
-  labsQuery,
-  medicationsQuery,
-  patientQuery,
-  smokingStatusQuery,
-  vitalsQuery,
-} from "@/lib/patient-queries";
-import { checkDuringVisit, type Reminder, type ReminderSource } from "@/lib/reminders";
+import { useReminders } from "@/hooks/use-reminders";
+import type { ReminderSource } from "@/lib/reminders";
 
 const KIND_LABEL: Record<ReminderSource["kind"], string> = {
   condition: "Condition",
@@ -64,53 +44,7 @@ function SourceLinks({ sources }: { sources: ReminderSource[] }) {
  * page (no extra request), labelled as illustrative. Each links to its source records.
  */
 export function RemindersPanel({ patientId, now }: { patientId: string; now: Date }) {
-  const [tempUnit] = useTempUnit();
-  const patient = useQuery(patientQuery(patientId));
-  const conditions = useQuery(conditionsQuery(patientId));
-  const medications = useQuery(medicationsQuery(patientId));
-  const labs = useQuery(labsQuery(patientId));
-  const vitals = useQuery(vitalsQuery(patientId));
-  const smoking = useQuery(smokingStatusQuery(patientId));
-  const today = clinicDate(now);
-
-  const sources = [
-    ["patient", patient],
-    ["conditions", conditions],
-    ["medications", medications],
-    ["labs", labs],
-    ["vitals", vitals],
-    ["smoking status", smoking],
-  ] as const;
-  const failed = sources.filter(([, q]) => q.error).map(([name]) => name);
-  const ready = sources.every(([, q]) => q.data !== undefined);
-
-  const reminders = useMemo<Reminder[] | null>(() => {
-    if (!patient.data || !conditions.data || !medications.data || !labs.data) return null;
-    if (!vitals.data || !smoking.data) return null;
-    return checkDuringVisit({
-      today,
-      birthDate: patient.data.birthDate,
-      problems: groupConditionRows(toConditionRows(conditions.data.resources)).problems,
-      medications: toMedicationRows(medications.data.resources).filter(
-        (m) => m.status === "active",
-      ),
-      labs: groupLabs(labs.data),
-      tiles: vitalTiles(extractVitalSeries(vitals.data.resources), today, (t) =>
-        clinicDate(new Date(t)),
-      ),
-      smoking: toSmokingStatus(smoking.data),
-      tempUnit,
-    });
-  }, [
-    patient.data,
-    conditions.data,
-    medications.data,
-    labs.data,
-    vitals.data,
-    smoking.data,
-    today,
-    tempUnit,
-  ]);
+  const { reminders, failed } = useReminders(patientId, now);
 
   const cards = reminders?.filter((r) => !r.quiet) ?? [];
   const quiet = reminders?.filter((r) => r.quiet) ?? [];
@@ -134,7 +68,7 @@ export function RemindersPanel({ patientId, now }: { patientId: string; now: Dat
         <p className="mt-4 text-base text-destructive">
           Couldn't check: the {failed.join(", ")} didn't load. Reload the page to try again.
         </p>
-      ) : !ready || !reminders ? (
+      ) : !reminders ? (
         <div className="mt-4 space-y-3" aria-busy="true">
           <Skeleton className="h-12 w-full bg-signal/30" />
           <Skeleton className="h-12 w-full bg-signal/30" />

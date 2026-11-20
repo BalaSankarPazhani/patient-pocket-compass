@@ -2,7 +2,13 @@ import { describe, expect, it } from "vitest";
 
 import {
   IllegalTransitionError,
+  RECALL_URL,
   TOKEN_SYSTEM,
+  isRecallDue,
+  recallMinutes,
+  recallOf,
+  sendOutEncounter,
+  sendOutReasonText,
   buildAppointment,
   buildCheckInEncounter,
   canCheckIn,
@@ -270,6 +276,7 @@ describe("the queue", () => {
       frontDesk: 1,
       withDoctor: 1,
       waiting: 3,
+      sentOut: 0,
       // Called in: done waited 20 min, doc waited 30 min.
       averageWait: 25,
       // ready2 arrived 09:20.
@@ -435,5 +442,124 @@ describe("checkout (spec 05)", () => {
     expect(() => transitionAppointment(followUp("proposed"), "arrived")).toThrow(
       IllegalTransitionError,
     );
+  });
+});
+
+describe("send out and recall (spec 06 E)", () => {
+  const withDoctor = () =>
+    enc("s", [
+      ["arrived", "09:00"],
+      ["triaged", "09:10"],
+      ["in-progress", "09:30"],
+    ]);
+  const out = sendOutEncounter(
+    withDoctor(),
+    { reason: "Nebulisation", note: "", minutes: 15 },
+    at("09:40"),
+  );
+
+  it("goes onleave with history and the recall extension", () => {
+    expect(out.status).toBe("onleave");
+    expect(out.statusHistory?.map((h) => h.status)).toEqual([
+      "arrived",
+      "triaged",
+      "in-progress",
+      "onleave",
+    ]);
+    expect(out["extension"]).toEqual([
+      {
+        url: RECALL_URL,
+        extension: [
+          { url: "recall-at", valueDateTime: "2026-11-19T09:55:00+05:30" },
+          { url: "recall-reason", valueString: "Nebulisation" },
+        ],
+      },
+    ]);
+    expect(recallOf(out)).toEqual({ at: at("09:55"), reason: "Nebulisation" });
+  });
+
+  it("only a patient with the doctor can be sent out; call in brings them back without the recall", () => {
+    expect(() =>
+      sendOutEncounter(
+        enc("x", [["arrived", "09:00"]]),
+        { reason: "Test", note: "", minutes: 10 },
+        at("09:05"),
+      ),
+    ).toThrow(IllegalTransitionError);
+    expect(() => transitionEncounter(out, "finished", at("10:00"))).toThrow(IllegalTransitionError);
+    const back = transitionEncounter(out, "in-progress", at("09:56"));
+    expect(back.status).toBe("in-progress");
+    expect(back["extension"]).toBeUndefined();
+    expect(back.statusHistory?.map((h) => h.status)).toEqual([
+      "arrived",
+      "triaged",
+      "in-progress",
+      "onleave",
+      "in-progress",
+    ]);
+    // Other extensions stay.
+    const other = { url: "https://example.org/x", valueString: "keep" };
+    const tagged = sendOutEncounter(
+      { ...withDoctor(), extension: [other] },
+      { reason: "Test", note: "", minutes: 10 },
+      at("09:40"),
+    );
+    expect(transitionEncounter(tagged, "in-progress", at("09:50"))["extension"]).toEqual([other]);
+  });
+
+  it("words the reason", () => {
+    expect(sendOutReasonText({ reason: "Test", note: " NS1 rapid " })).toBe("Test: NS1 rapid");
+    expect(sendOutReasonText({ reason: "Other", note: "ECG next door" })).toBe("ECG next door");
+    expect(sendOutReasonText({ reason: "Other", note: "" })).toBe("Other");
+    expect(sendOutReasonText({ reason: "Dilation drops", note: "" })).toBe("Dilation drops");
+  });
+
+  const day = () => {
+    const appointments = ["out", "ready", "doc"].map((id, i) =>
+      appt(id, i + 1, { status: "arrived" }),
+    );
+    const encounters = [
+      { ...out, id: "e-out", appointment: [{ reference: "Appointment/out" }] },
+      enc("ready", [
+        ["arrived", "09:20"],
+        ["triaged", "09:25"],
+      ]),
+      enc("doc", [
+        ["arrived", "09:05"],
+        ["in-progress", "09:41"],
+      ]),
+    ];
+    return toVisits({ appointments, encounters, patients: [] });
+  };
+
+  it("reads the stage, recall time and reason", () => {
+    const v = day().find((x) => x.id === "out")!;
+    expect(v.stage).toBe("sent-out");
+    expect(v.recallAt).toEqual(at("09:55"));
+    expect(v.recallReason).toBe("Nebulisation");
+    expect(recallMinutes(v, at("09:43"))).toBe(12);
+    expect(isRecallDue(v, at("09:54"))).toBe(false);
+    expect(isRecallDue(v, at("09:55"))).toBe(true);
+    expect(recallMinutes(v, at("10:05"))).toBe(0);
+  });
+
+  it("sorts a due recall to the top of Ready for doctor, and Call next prefers it", () => {
+    const visits = day();
+    const order = (now: Date) => sortQueue(visits, now).map((v) => v.id);
+    expect(order(at("09:45"))).toEqual(["doc", "ready", "out"]);
+    expect(order(at("09:56"))).toEqual(["doc", "out", "ready"]);
+    expect(nextToCall(visits, at("09:45"))?.id).toBe("ready");
+    expect(nextToCall(visits, at("09:56"))?.id).toBe("out");
+  });
+
+  it("counts sent-out patients as waiting; average wait stays arrival to first call-in", () => {
+    const stats = queueStats(day(), at("09:45"));
+    expect(stats).toMatchObject({ waiting: 2, sentOut: 1, withDoctor: 1 });
+    // out: 09:00 → 09:30 (30), doc: 09:05 → 09:41 (36).
+    expect(stats.averageWait).toBe(33);
+  });
+
+  it("is the patient's visit today", () => {
+    expect(patientVisitToday(day(), "p-out")?.id).toBe("out");
   });
 });

@@ -12,6 +12,11 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertCircle, CalendarClock, Check, Loader2, Plus, X } from "lucide-react";
 
 import { DictationButton } from "@/components/patient-details/dictation";
+import {
+  InvestigationsField,
+  VisitRemindersSection,
+} from "@/components/patient-details/finish-visit-sections";
+import { MedicineRow } from "@/components/patient-details/medicine-row";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -31,6 +36,7 @@ import { isVersionConflict } from "@/lib/fhir-client";
 import {
   FOLLOW_UP_FOR_MAX,
   FOLLOW_UP_OPTIONS,
+  appendToPlan,
   checkFinishVisit,
   emptyMedicine,
   followUpWindow,
@@ -40,8 +46,9 @@ import {
   type FinishVisitDraft,
   type MedicineDraft,
 } from "@/lib/finish-visit";
+import type { InvestigationEntry } from "@/lib/investigations";
 import { clinicDate, formatClinicDay } from "@/lib/clinic-time";
-import { patientDisplayName } from "@/lib/patient";
+import { patientDisplayName, tokenWithInitials } from "@/lib/patient";
 import { conditionsQuery } from "@/lib/patient-queries";
 import { clinicQuery, useFinishVisit } from "@/lib/visit-queries";
 import type { Visit } from "@/lib/visits";
@@ -49,6 +56,8 @@ import { cn } from "@/lib/utils";
 
 interface Props {
   visit: Visit;
+  /** The page's clock (reminders are for this clinic day). */
+  now: Date;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   /** Called after the visit is saved as finished. */
@@ -60,20 +69,33 @@ interface Props {
  * transaction; on failure the panel stays open with everything typed. Closing it ("Not yet")
  * keeps what was typed for as long as the patient page is open.
  */
-export function FinishVisitPanel({ visit, open, onOpenChange, onFinished }: Props) {
+/**
+ * Drafts by visit, for this browser tab: what was typed survives sending the patient out and
+ * coming back to the page (spec 06 E). In memory only; dropped once the visit is finished.
+ */
+const drafts = new Map<string, FinishVisitDraft>();
+
+export function FinishVisitPanel({ visit, now, open, onOpenChange, onFinished }: Props) {
   const isMobile = useIsMobile();
   const name = visit.patient ? patientDisplayName(visit.patient) : "Patient";
   // Held here, not in the form: the sheet unmounts its content when closed.
-  const [draft, setDraft] = useState<FinishVisitDraft>(() => ({
-    complaint: visit.reason,
-    findings: "",
-    plan: "",
-    diagnoses: [],
-    stillActive: [],
-    medicines: [emptyMedicine()],
-    followUp: "none",
-    followUpFor: "",
-  }));
+  const [draft, setDraft] = useState<FinishVisitDraft>(
+    () =>
+      drafts.get(visit.id) ?? {
+        complaint: visit.reason,
+        findings: "",
+        plan: "",
+        diagnoses: [],
+        stillActive: [],
+        investigations: [],
+        medicines: [emptyMedicine()],
+        followUp: "none",
+        followUpFor: "",
+      },
+  );
+  useEffect(() => {
+    drafts.set(visit.id, draft);
+  }, [visit.id, draft]);
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent
@@ -87,16 +109,20 @@ export function FinishVisitPanel({ visit, open, onOpenChange, onFinished }: Prop
           <p className="eyebrow">Finish visit</p>
           <SheetTitle className="font-display text-2xl">{name}</SheetTitle>
           <SheetDescription className="text-base">
-            Token {visit.token ?? "—"}
+            Token {tokenWithInitials(visit.token, visit.patient)}
             {visit.reason ? ` · ${visit.reason}` : ""}
           </SheetDescription>
         </SheetHeader>
         <FinishVisitForm
           visit={visit}
+          now={now}
           draft={draft}
           setDraft={setDraft}
           onCancel={() => onOpenChange(false)}
-          onDone={onFinished}
+          onDone={() => {
+            drafts.delete(visit.id);
+            onFinished();
+          }}
         />
       </SheetContent>
     </Sheet>
@@ -105,12 +131,14 @@ export function FinishVisitPanel({ visit, open, onOpenChange, onFinished }: Prop
 
 function FinishVisitForm({
   visit,
+  now,
   draft,
   setDraft,
   onCancel,
   onDone,
 }: {
   visit: Visit;
+  now: Date;
   draft: FinishVisitDraft;
   setDraft: Dispatch<SetStateAction<FinishVisitDraft>>;
   onCancel: () => void;
@@ -118,9 +146,11 @@ function FinishVisitForm({
 }) {
   const queryClient = useQueryClient();
   const finish = useFinishVisit();
+  // The page already loaded them: opening the panel adds no request.
   const conditions = useQuery({
     ...conditionsQuery(visit.patientId ?? ""),
     enabled: Boolean(visit.patientId),
+    refetchOnMount: false,
   });
   const active = useMemo(
     () =>
@@ -154,6 +184,14 @@ function FinishVisitForm({
         ? d
         : { ...d, diagnoses: [...d.diagnoses, entry] },
     );
+  const addInvestigation = (entry: InvestigationEntry) =>
+    setDraft((d) =>
+      d.investigations.some((x) => x.key === entry.key)
+        ? d
+        : { ...d, investigations: [...d.investigations, entry] },
+    );
+  const appendPlan = (text: string) =>
+    setDraft((d) => (d.plan.includes(text) ? d : { ...d, plan: appendToPlan(d.plan, text) }));
   const setMedicine = (i: number, patch: Partial<MedicineDraft>) =>
     setDraft((d) => ({
       ...d,
@@ -181,6 +219,17 @@ function FinishVisitForm({
   return (
     <>
       <div className="flex-1 space-y-6 overflow-y-auto px-5 py-5">
+        {visit.patientId && (
+          <VisitRemindersSection
+            patientId={visit.patientId}
+            now={now}
+            investigations={draft.investigations}
+            plan={draft.plan}
+            onAddInvestigation={addInvestigation}
+            onAppendPlan={appendPlan}
+          />
+        )}
+
         <fieldset className="space-y-3">
           <legend className="mb-1 font-display text-lg text-foreground">Notes</legend>
           <NoteField
@@ -298,11 +347,26 @@ function FinishVisitForm({
           )}
         </fieldset>
 
+        <InvestigationsField
+          investigations={draft.investigations}
+          errors={errors}
+          onAdd={addInvestigation}
+          onRemove={(i) =>
+            set(
+              "investigations",
+              draft.investigations.filter((_, j) => j !== i),
+            )
+          }
+        />
+
         <fieldset className="space-y-3">
           <legend className="mb-1 font-display text-lg text-foreground">
             Medicines today{" "}
             <span className="font-sans text-sm text-muted-foreground">optional</span>
           </legend>
+          <p className="text-sm text-muted-foreground">
+            e.g. Amlodipine 5 mg tablet · 1-0-0 · after food · 30 days
+          </p>
           {draft.medicines.map((m, i) => (
             <MedicineRow
               key={i}
@@ -427,13 +491,15 @@ function FollowUpField({
             The front desk books it at checkout, between {windowText(window.start, window.end)}.
           </p>
           <Label htmlFor={id} className="text-base">
-            For <span className="text-sm font-normal text-muted-foreground">optional</span>
+            For{" "}
+            <span className="text-sm font-normal text-muted-foreground">
+              optional · e.g. BP review
+            </span>
           </Label>
           <Input
             id={id}
             value={reason}
             maxLength={FOLLOW_UP_FOR_MAX}
-            placeholder="e.g. BP review"
             onChange={(e) => onReasonChange(e.target.value)}
             aria-invalid={Boolean(error)}
             className="h-11 text-base md:text-base"
@@ -554,7 +620,10 @@ function DiagnosisSearch({
   return (
     <div>
       <Label htmlFor={id} className="text-base">
-        Add a diagnosis
+        Add a diagnosis{" "}
+        <span className="text-sm font-normal text-muted-foreground">
+          type, e.g. fever, URTI, dengue
+        </span>
       </Label>
       <Input
         id={id}
@@ -564,7 +633,6 @@ function DiagnosisSearch({
         aria-autocomplete="list"
         aria-activedescendant={highlight >= 0 ? `${id}-opt-${highlight}` : undefined}
         autoComplete="off"
-        placeholder="Type, e.g. fever, URTI, dengue"
         value={query}
         onChange={(e) => {
           setQuery(e.target.value);
@@ -614,85 +682,6 @@ function DiagnosisSearch({
           </li>
         </ul>
       )}
-    </div>
-  );
-}
-
-function MedicineRow({
-  index,
-  medicine,
-  errors,
-  onChange,
-  onRemove,
-}: {
-  index: number;
-  medicine: MedicineDraft;
-  errors: Record<string, string>;
-  onChange: (patch: Partial<MedicineDraft>) => void;
-  onRemove: (() => void) | undefined;
-}) {
-  const id = useId();
-  const rowErrors = [errors[`drug-${index}`], errors[`dosage-${index}`], errors[`days-${index}`]]
-    .filter(Boolean)
-    .join(" ");
-  return (
-    <div className="rounded-lg border border-border p-3">
-      <div className="grid grid-cols-[minmax(0,1fr)_5rem_auto] gap-2 sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_5rem_auto]">
-        <div className="col-span-3 space-y-1 sm:col-span-1">
-          <Label htmlFor={`${id}-drug`} className="text-sm">
-            Medicine
-          </Label>
-          <Input
-            id={`${id}-drug`}
-            value={medicine.drug}
-            placeholder="Paracetamol 650 mg"
-            onChange={(e) => onChange({ drug: e.target.value })}
-            aria-invalid={Boolean(errors[`drug-${index}`])}
-            className="h-11 text-base md:text-base"
-          />
-        </div>
-        <div className="space-y-1">
-          <Label htmlFor={`${id}-dosage`} className="text-sm">
-            Dosage
-          </Label>
-          <Input
-            id={`${id}-dosage`}
-            value={medicine.dosage}
-            placeholder="1-0-1"
-            onChange={(e) => onChange({ dosage: e.target.value })}
-            aria-invalid={Boolean(errors[`dosage-${index}`])}
-            className="h-11 text-base md:text-base"
-          />
-        </div>
-        <div className="space-y-1">
-          <Label htmlFor={`${id}-days`} className="text-sm">
-            Days
-          </Label>
-          <Input
-            id={`${id}-days`}
-            value={medicine.days}
-            inputMode="numeric"
-            placeholder="5"
-            onChange={(e) => onChange({ days: e.target.value })}
-            aria-invalid={Boolean(errors[`days-${index}`])}
-            className="h-11 w-20 text-base md:text-base"
-          />
-        </div>
-        <div className="flex items-end">
-          {onRemove && (
-            <Button
-              type="button"
-              variant="ghost"
-              className="h-11 w-11 p-0"
-              aria-label={`Remove medicine ${index + 1}`}
-              onClick={onRemove}
-            >
-              <X />
-            </Button>
-          )}
-        </div>
-      </div>
-      {rowErrors && <p className="mt-1.5 text-sm text-destructive">{rowErrors}</p>}
     </div>
   );
 }

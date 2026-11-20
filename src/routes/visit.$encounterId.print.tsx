@@ -56,8 +56,8 @@ function sex(patient: FhirPatient | null): string | null {
 
 /**
  * The prescription slip the front desk prints at checkout (spec 05 D). One FHIR batch request
- * loads the visit: Encounter, Patient, Appointment (token), note, diagnoses, medicines, vitals and
- * the follow-up. Opens in its own tab; Print uses the browser's dialog.
+ * loads the visit: Encounter, Patient, Appointment (token), note, diagnoses, investigations,
+ * medicines, vitals and the follow-up. Opens in its own tab; Print uses the browser's dialog.
  */
 function PrintPage() {
   const { encounterId } = Route.useParams();
@@ -162,6 +162,13 @@ function Slip({ record }: { record: VisitRecord }) {
             : "—"}
         </p>
       </section>
+
+      {record.investigations.length > 0 && (
+        <section className="py-2">
+          <h2 className="text-[9pt] font-semibold uppercase tracking-wider">Investigations</h2>
+          <p>{record.investigations.map((x) => x.label).join(", ")}</p>
+        </section>
+      )}
 
       <section className="py-2">
         <h2 className="font-display text-[18pt] leading-none" aria-label="Prescription">

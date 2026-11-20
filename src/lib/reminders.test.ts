@@ -13,7 +13,11 @@ import {
   MAX_REMINDERS,
   checkDuringVisit,
   frequencyText,
+  reminderActions,
+  reminderReasons,
   runRule,
+  type Reminder,
+  type ReminderId,
   type ReminderInput,
 } from "./reminders";
 
@@ -319,6 +323,89 @@ describe("frequencyText", () => {
     expect(frequencyText("1-0-0")).toBe("once daily");
     expect(frequencyText("1-1-1")).toBe("three times daily");
     expect(frequencyText("when needed")).toBeNull();
+    // Structured dosage text (spec 06 B).
+    expect(frequencyText("1 tablet · 1-0-½ · after food · 30 days")).toBe("twice daily");
+    expect(frequencyText("½ tablet · 1-0-0")).toBe("once daily");
+    expect(frequencyText("5 mL · every 6 hours")).toBeNull();
     expect(frequencyText(null)).toBeNull();
+  });
+});
+
+describe("actions in Finish visit", () => {
+  const reminder = (id: ReminderId): Reminder => ({
+    id,
+    title: `Title ${id}`,
+    why: `Why ${id}`,
+    sources: [],
+  });
+  const buttons = (id: ReminderId) => reminderActions(reminder(id)).map((a) => a.button);
+
+  it("offers the buttons of spec 06 D", () => {
+    expect(buttons("R1")).toEqual(["+ Investigation: HbA1c"]);
+    expect(buttons("R2")).toEqual(["+ Investigation: HbA1c"]);
+    expect(buttons("R3")).toEqual(["+ Investigation: Creatinine", "+ Investigation: eGFR"]);
+    expect(buttons("R4")).toEqual(["+ Note to plan"]);
+    expect(buttons("R5")).toEqual(["+ Note to plan"]);
+    expect(buttons("R6")).toEqual([
+      "+ Investigation: Dengue NS1 antigen",
+      "+ Investigation: CBC with platelets",
+      "+ Advice: avoid NSAIDs, paracetamol only",
+    ]);
+    expect(buttons("R7")).toEqual(["+ Investigation: Fasting blood glucose", "+ Note to plan"]);
+    expect(buttons("R8")).toEqual(["+ Advice: smoking cessation"]);
+    expect(buttons("R9")).toEqual([
+      "+ Investigation: Diabetic foot examination",
+      "+ Investigation: Fundus examination",
+    ]);
+  });
+
+  it("investigations name a test on the list; notes carry the title and why", () => {
+    const all = (
+      Object.keys({ R1: 1, R2: 1, R3: 1, R4: 1, R5: 1, R6: 1, R7: 1, R8: 1, R9: 1 }) as ReminderId[]
+    ).flatMap((id) => reminderActions(reminder(id)));
+    expect(all.filter((a) => a.kind === "investigation").map((a) => a.key)).toEqual([
+      "hba1c",
+      "hba1c",
+      "creatinine",
+      "egfr",
+      "ns1",
+      "cbc",
+      "fbs",
+      "foot-exam",
+      "fundus",
+    ]);
+    expect(reminderActions(reminder("R4"))).toEqual([
+      { kind: "plan", text: "Title R4: Why R4", button: "+ Note to plan" },
+    ]);
+  });
+
+  it("never adds a diagnosis or a medicine", () => {
+    for (const id of ["R1", "R2", "R3", "R4", "R5", "R6", "R7", "R8", "R9"] as ReminderId[]) {
+      for (const a of reminderActions(reminder(id))) {
+        expect(["investigation", "plan"]).toContain(a.kind);
+      }
+    }
+  });
+
+  it("cites the reminder's Conditions and Observations as reasons", () => {
+    const fever = tiles({
+      temperature: [{ ...reading(`${TODAY}T10:00:00+05:30`, 38.6), id: "temp1" }, null],
+    });
+    const r = runRule(
+      "R6",
+      input({ tiles: fever, medications: [med("m1", "Ibuprofen 400 mg tablet")] }),
+    )!;
+    expect(r.sources.map((s) => s.reference)).toEqual([
+      "Observation/temp1",
+      "MedicationRequest/m1",
+    ]);
+    // A MedicationRequest can't be a ServiceRequest's reasonReference.
+    expect(reminderReasons(r)).toEqual(["Observation/temp1"]);
+
+    const r1 = runRule(
+      "R1",
+      input({ problems: [DIABETES], labs: groupLabs([lab("4548-4", 8.1, "%", "2025-01-10")]) }),
+    )!;
+    expect(reminderReasons(r1)).toEqual(["Condition/c-dm", "Observation/4548-4-2025-01-10"]);
   });
 });

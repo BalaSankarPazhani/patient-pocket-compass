@@ -103,7 +103,7 @@ const refId = (ref) => ref?.reference?.split("/").pop();
 /**
  * Deletes a demo day: the day's demo-tagged Appointments and Encounters, and everything that
  * references them, tagged or not — the Encounters the app created at check-in, the vitals,
- * visit notes, diagnoses, medicines and Invoices the app wrote on them, and the follow-up
+ * visit notes, diagnoses, investigations, medicines and Invoices the app wrote on them, and the follow-up
  * Appointments the doctor asked for (with any visit made from a follow-up, the same way).
  * Children are deleted before what they point at. Nothing that isn't linked to one of the day's
  * demo-tagged visits is found, so nothing else is touched. Patients are never deleted.
@@ -155,11 +155,12 @@ async function clear(date) {
   }
 
   const encRefs = [...encs.keys()].map((id) => `Encounter/${id}`);
-  const [obs, docs, conds, meds] = await Promise.all([
+  const [obs, docs, conds, meds, orders] = await Promise.all([
     referencing("Observation", "encounter", encRefs),
     referencing("DocumentReference", "encounter", encRefs),
     referencing("Condition", "encounter", encRefs),
     referencing("MedicationRequest", "encounter", encRefs),
+    referencing("ServiceRequest", "encounter", encRefs),
   ]);
   // Invoices link to the Encounter by extension (no search parameter): look at the patients'.
   const patientRefs = [
@@ -190,6 +191,7 @@ async function clear(date) {
     ...invoices,
     ...derivedFirst,
     ...docs,
+    ...orders,
     ...conds,
     ...meds,
     ...fromFollowUp,
@@ -203,6 +205,7 @@ async function clear(date) {
     `cleared ${date}: ${count("Appointment")} appointments (${followUpAppts.length} follow-ups), ` +
       `${count("Encounter")} encounters, ${count("Observation")} observations, ` +
       `${count("DocumentReference")} notes, ${count("Condition")} conditions, ` +
+      `${count("ServiceRequest")} service requests, ` +
       `${count("MedicationRequest")} medication requests, ${count("Invoice")} invoices ` +
       `(${order.length} deleted)`,
   );
