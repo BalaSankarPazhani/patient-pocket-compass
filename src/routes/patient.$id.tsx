@@ -21,7 +21,7 @@ import { useTodaysVisit } from "@/hooks/use-todays-visit";
 import { FhirRequestError } from "@/lib/fhir-client";
 import { patientQuery as patientQueryOptions } from "@/lib/patient-queries";
 import { patientDisplayName } from "@/lib/patient";
-import { useVisitActions } from "@/lib/visit-queries";
+import { useClinicName, useVisitActions } from "@/lib/visit-queries";
 import { cn } from "@/lib/utils";
 
 /** `from`: the list the patient was opened from; the back link returns there (default: queue). */
@@ -93,11 +93,13 @@ function PatientDetailsPage() {
   const patientQuery = useQuery(patientQueryOptions(id));
   const patient = patientQuery.data;
   const displayName = patient ? patientDisplayName(patient) : null;
+  const { name: clinicName } = useClinicName();
   // The patient loads client-side, so head() can only give the fallback title. React rewrites
   // <title> only when the route's title string changes, so this survives until navigation.
   useEffect(() => {
-    document.title = displayName ? `${displayName} · Phoenix` : "Patient · Phoenix";
-  }, [displayName]);
+    const site = clinicName ?? "Phoenix";
+    document.title = displayName ? `${displayName} · ${site}` : `Patient · ${site}`;
+  }, [displayName, clinicName]);
 
   const { visit, now } = useTodaysVisit(id, visitParam);
   const withDoctor = role === "doctor" && visit?.stage === "with-doctor";

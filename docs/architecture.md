@@ -28,13 +28,13 @@ flowchart LR
 
 | Layer | Where | Responsibility |
 |---|---|---|
-| Routes (pages) | `src/routes/` | `/` Queue · `/patients` · `/appointments` · `/patient/$id` · `/settings` · `/visit/$encounterId/print` (A5 slip, no shell) · `api/fhir/$` (proxy) |
-| Shell | `src/components/app-shell.tsx` | Top bar, navigation, role switcher, settings gear, kolam strip |
+| Routes (pages) | `src/routes/` | `/` Queue (front desk: swimlanes or list; doctor: list) · `/patients` · `/appointments` · `/patient/$id` · `/settings` · `/visit/$encounterId/print` (A5 slip, no shell) · `/counter` (patient-facing second screen, no shell, noindex) · `api/fhir/$` (proxy) |
+| Shell | `src/components/app-shell.tsx` | Top bar with the clinic's name (from its Organization), navigation, "Open counter screen" and the connected chip, role switcher, settings gear, kolam strip; sets tab titles "<Page> · <clinic>" |
 | Components | `src/components/patients`, `patient-details`, … | Render rows prepared by the lib layer |
 | FHIR client | `src/lib/fhir-client.ts` | Every URL the browser builds; fetch wrapper; error mapping (`FhirRequestError`, version conflicts) |
-| Domain logic | `src/lib/patient.ts`, `patient-match.ts`, `clinical.ts`, `visits.ts`, `vitals-entry.ts`, `reminders.ts`, `finish-visit.ts`, `medicines.ts`, `dosage.ts`, `investigations.ts`, `checkout.ts`, `clinic-settings.ts`, `visit-record.ts`, `dictation.ts`, `clinic-time.ts` | Pure functions with tests: validation (incl. mobile, email, partial and estimated birth dates), resource building, duplicate-check ranking, vitals by LOINC, clinical ranges and flags, problem/finding grouping, labs grouping, today-vs-last tiles, visit transitions and stages, vitals entry and correction (limits, °F→°C, BMI, the transaction Bundles), the "Check during this visit" rules and their Finish-visit actions, medicine catalogue search, structured dosage (FHIR Dosage, plain-words instruction), investigations (ServiceRequest), send out and recall, the finish-visit transaction (with the follow-up), checkout (slots, booking a follow-up, Invoice, the transaction), clinic settings on the Organization, the visit record for checkout and the slip, clinic-local time |
+| Domain logic | `src/lib/patient.ts`, `patient-match.ts`, `clinical.ts`, `visits.ts`, `vitals-entry.ts`, `reminders.ts`, `finish-visit.ts`, `medicines.ts`, `dosage.ts`, `investigations.ts`, `checkout.ts`, `clinic-settings.ts`, `visit-record.ts`, `dictation.ts`, `dictate-medicines.ts`, `clinic-time.ts`, `counter.ts`, `images.ts` | Pure functions with tests: validation (incl. mobile, email, partial and estimated birth dates), resource building, duplicate-check ranking, vitals by LOINC, clinical ranges and flags, problem/finding grouping, labs grouping, today-vs-last tiles, visit transitions and stages, vitals entry and correction (limits, °F→°C, BMI, the transaction Bundles), the "Check during this visit" rules and their Finish-visit actions, medicine catalogue search, structured dosage (FHIR Dosage, plain-words instruction), investigations (ServiceRequest), send out and recall, the finish-visit transaction (with the follow-up), checkout (slots, booking a follow-up, Invoice, the transaction), clinic settings and identity (letterhead, links, opening hours) on the Organization / Practitioner / Location, the visit record for checkout and the slip, clinic-local time and hours-aware slots, swimlane grouping, the patient-facing payloads and their 60 s auto-clear, image size/crop maths and type sniffing (plus the small canvas re-encoder), dictated medicines → draft rows |
 | Query layer | `src/lib/patient-queries.ts`, `visit-queries.ts` | React Query option factories (shared keys), mutations, optimistic updates, prefetch |
-| Proxy | `src/lib/fhir-proxy.ts` | Forwards to `FHIR_BASE_URL`, adds `Authorization`, forwards selected headers (`If-Match`, `ETag`, …), rewrites absolute server URLs in responses to `/api/fhir` |
+| Proxy | `src/lib/fhir-proxy.ts` | Forwards to `FHIR_BASE_URL`, adds `Authorization`, forwards selected headers (`If-Match`, `ETag`, …), rewrites absolute server URLs in responses to `/api/fhir`; passes `GET Binary/<id>` image bytes through untouched (PNG/JPEG/WebP only) |
 | Data | `src/data/medicines.json` | Demo medicine catalogue (generic names, adult default doses), bundled; written by Claudio |
 | Operator scripts | `scripts/*.mjs` | Seeding and demo data; Node built-ins only |
 
@@ -49,8 +49,18 @@ render. All query keys sit under `["patients", …]` or the visit/day keys so sa
 - **Queue**: one search — today's Appointments with `_include=Appointment:patient`,
   `_revinclude=Encounter:appointment`, `_revinclude:iterate=Observation:encounter` (the visit's vitals) and
   `_revinclude:iterate=Appointment:supporting-info` (follow-ups asked for today), trimmed with type-qualified
-  `_elements` — refetched every 15 s while visible. The front desk also reads the clinic settings (cached 5 min) and,
-  in "Record amounts" mode, today's Invoices.
+  `_elements` — refetched every 15 s while visible. The front desk's swimlanes are a view over the same data
+  (`groupByLane`). The first load also reads the clinic profile (once per session, cached 10 min; the shell needs the
+  clinic's name) and, front desk in "Record amounts" mode, today's Invoices.
+- **Patient-facing view and counter screen**: no FHIR at all. Staff screens build a ready-made payload
+  (`counter.ts`: only display text, never ids, diagnoses, notes or vitals). "Show to patient" pings
+  `BroadcastChannel('phoenix-counter')`; a `/counter` window answers within 300 ms and shows it, otherwise a
+  full-screen overlay opens on the same screen. With a counter open, the registration form's view follows typing
+  (debounced 300 ms). Both return to a Welcome screen 60 s after the last message. **Hardware is optional**: every
+  feature works on one laptop screen with no peripherals; a second monitor (or later a webcam, printer) only adds.
+- **Images** (payment QR, banner, patient photos): decoded with `createImageBitmap` and re-encoded on a `<canvas>` in the browser
+  (`images.ts`), uploaded as a FHIR `Binary` in the same transaction as the Organization change, and displayed with
+  `<img src="/api/fhir/Binary/<id>">` — the proxy streams HAPI's raw bytes, cached immutably by the browser.
 - **Recording vitals**: one `POST /api/fhir` transaction (Observations + Encounter update); the row moves
   optimistically, the day is refetched once, and the patient's vitals query is invalidated (refetched only when the
   details page is shown).

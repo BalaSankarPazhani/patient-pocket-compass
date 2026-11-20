@@ -10,9 +10,11 @@ import {
   clinicInstant,
   formatClinicDay,
   formatClinicTime,
+  isOpenOn,
   parseInstant,
   SLOT_MINUTES,
   toClinicIso,
+  type OpeningHours,
 } from "./clinic-time";
 import type { PaymentMode } from "./clinic-settings";
 import {
@@ -60,6 +62,18 @@ export function shortDay(date: string): string {
 export const windowText = (r: Pick<FollowUpRequest, "start" | "end">) =>
   r.start === r.end ? shortDay(r.start) : `${shortDay(r.start)} – ${shortDay(r.end)}`;
 
+/**
+ * The follow-up as the slip and the patient see it: "Wed 2 Dec, 10:15 am — BP review" when booked,
+ * else "in about 2 weeks (Fri 4 Dec – Tue 8 Dec) — BP review"; null when there is none.
+ */
+export function followUpLine(appointment: FhirAppointment | null): string | null {
+  if (!appointment) return null;
+  const request = followUpRequest(appointment);
+  const reason = request && request.reason !== "Follow-up" ? ` — ${request.reason}` : "";
+  if (appointment.status === "booked") return `${bookedText(appointment)}${reason}`;
+  return request ? `${request.when} (${windowText(request)})${reason}` : null;
+}
+
 /** "Wed 2 Dec, 10:15 am" for a booked follow-up. */
 export function bookedText(appointment: FhirAppointment): string {
   const start = parseInstant(appointment.start);
@@ -75,17 +89,29 @@ export interface SlotDay {
 
 /**
  * The days of the requested window that can still be booked, each with its open slots (the same
- * sessions and steps as booking). Days already past are left out; days with no slot left too.
+ * sessions and steps as booking, from the clinic's opening hours). Days already past, closed days and
+ * days with no slot left are left out.
  */
 export function followUpSlots(
   request: Pick<FollowUpRequest, "start" | "end">,
   now: Date,
+  hours: OpeningHours | null = null,
 ): SlotDay[] {
   const out: SlotDay[] = [];
   const today = clinicDate(now);
-  for (let date = request.start; date <= request.end; date = addDays(date, 1)) {
+  let end = request.end;
+  // A window that falls only on closed days (e.g. "Sunday") widens to the next open day.
+  let anyOpen = false;
+  for (let date = request.start; date <= end; date = addDays(date, 1)) {
+    if (isOpenOn(date, hours)) anyOpen = true;
+  }
+  for (let i = 0; !anyOpen && i < 7; i++) {
+    end = addDays(end, 1);
+    anyOpen = isOpenOn(end, hours);
+  }
+  for (let date = request.start; date <= end; date = addDays(date, 1)) {
     if (date < today) continue;
-    const times = availableSlots(date, now);
+    const times = availableSlots(date, hours, now);
     if (times.length) out.push({ date, times });
   }
   return out;

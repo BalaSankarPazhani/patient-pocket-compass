@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertCircle, CalendarCheck, Check, Loader2, Printer } from "lucide-react";
 
+import { ShowToPatientButton } from "@/components/counter/show-to-patient";
 import { SectionError } from "@/components/patient-details/section-state";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -30,11 +31,18 @@ import {
   type PaymentDraft,
   type PaymentMethod,
 } from "@/lib/checkout";
-import type { PaymentMode } from "@/lib/clinic-settings";
+import { lastChangedText, type PaymentMode } from "@/lib/clinic-settings";
+import { checkoutPayload, counterClinic, prescriptionPayload } from "@/lib/counter";
 import { clinicInstant, formatClinicTime } from "@/lib/clinic-time";
-import { isVersionConflict } from "@/lib/fhir-client";
+import { binaryImageUrl, isVersionConflict } from "@/lib/fhir-client";
 import { patientDisplayName, tokenWithInitials } from "@/lib/patient";
-import { clinicQuery, useCheckout, useClinicSettings, visitRecordQuery } from "@/lib/visit-queries";
+import {
+  clinicQuery,
+  useCheckout,
+  useClinicProfile,
+  useClinicSettings,
+  visitRecordQuery,
+} from "@/lib/visit-queries";
 import { medicineLine } from "@/lib/visit-record";
 import type { FhirAppointment, Visit } from "@/lib/visits";
 import { cn } from "@/lib/utils";
@@ -90,6 +98,8 @@ function CheckoutForm({ visit, now, onDone }: { visit: Visit; now: Date; onDone:
   const encounterId = visit.encounter?.id ?? "";
   const record = useQuery({ ...visitRecordQuery(encounterId), enabled: Boolean(encounterId) });
   const { settings, isPending: settingsPending } = useClinicSettings();
+  const { letterhead, paymentQr } = useClinicProfile();
+  const qrSrc = binaryImageUrl(paymentQr?.url);
   const checkout = useCheckout();
   const queryClient = useQueryClient();
   // Warm the clinic lookup (front desk, OPD) so "Complete checkout" is a single request.
@@ -191,13 +201,21 @@ function CheckoutForm({ visit, now, onDone }: { visit: Visit; now: Date; onDone:
               )}
             </dl>
           )}
-          {encounterId && (
-            <Button asChild variant="outline" className="h-11 text-base">
-              <a href={`/visit/${encounterId}/print`} target="_blank" rel="noopener noreferrer">
-                <Printer /> Print prescription
-              </a>
-            </Button>
-          )}
+          <div className="flex flex-wrap gap-2">
+            {encounterId && (
+              <Button asChild variant="outline" className="h-11 text-base">
+                <a href={`/visit/${encounterId}/print`} target="_blank" rel="noopener noreferrer">
+                  <Printer /> Print prescription
+                </a>
+              </Button>
+            )}
+            {data && (
+              <ShowToPatientButton
+                label="Show medicines"
+                getPayload={() => prescriptionPayload(counterClinic(letterhead), data)}
+              />
+            )}
+          </div>
         </Section>
 
         <Section title="Follow-up">
@@ -244,6 +262,41 @@ function CheckoutForm({ visit, now, onDone }: { visit: Visit; now: Date; onDone:
             </div>
           )}
         </Section>
+
+        {/* The clinic's QR (spec 07 C), shown whatever the payment setting; "last changed" makes a
+            swapped QR visible. */}
+        {qrSrc && paymentQr && (
+          <div className="flex items-center gap-4">
+            <img
+              src={qrSrc}
+              alt="The clinic's payment QR code"
+              width={96}
+              height={96}
+              className="h-24 w-24 rounded-md border border-border bg-white object-contain p-1"
+            />
+            <p className="text-sm text-muted-foreground">
+              Payment QR
+              {lastChangedText(paymentQr.creation) && (
+                <>
+                  <br />
+                  last changed {lastChangedText(paymentQr.creation)}
+                </>
+              )}
+            </p>
+          </div>
+        )}
+
+        {/* What to pay and the clinic's QR, shown to the patient (spec 07 B, C). */}
+        <ShowToPatientButton
+          label="Show payment to patient"
+          getPayload={() =>
+            checkoutPayload(counterClinic(letterhead), {
+              recordsAmounts: settings.paymentMode === "amounts",
+              fee: draft.fee,
+              qr: qrSrc ? { src: qrSrc } : null,
+            })
+          }
+        />
 
         {!settingsPending && settings.paymentMode !== "off" && (
           <PaymentSection

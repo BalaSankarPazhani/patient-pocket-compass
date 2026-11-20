@@ -17,22 +17,36 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
+import { ShowToPatientButton } from "@/components/counter/show-to-patient";
+import { PatientAvatar } from "@/components/patients/patient-avatar";
+import { PhotoCaptureDialog, type TakenPhoto } from "@/components/patients/photo-capture-dialog";
 import { PossibleMatches } from "@/components/patients/possible-matches";
-import { createPatient, isVersionConflict, updatePatient } from "@/lib/fhir-client";
+import { useCounterFollow } from "@/hooks/use-counter";
+import { counterClinic, enrolmentPayload } from "@/lib/counter";
+import {
+  createPatient,
+  isVersionConflict,
+  savePatientTransaction,
+  updatePatient,
+} from "@/lib/fhir-client";
+import { toClinicIso } from "@/lib/clinic-time";
 import { patientQuery } from "@/lib/patient-queries";
 import {
   EARLIEST_BIRTH_DATE,
   GENDERS,
   MAX_AGE,
   buildNameText,
+  buildPatientPhotoTransaction,
   buildPatientResource,
   createPatientFormSchema,
   patientDisplayName,
+  patientPhotoSrc,
   patientToFormValues,
   todayIso,
   type FhirPatient,
   type PatientFormValues,
 } from "@/lib/patient";
+import { useClinicProfile } from "@/lib/visit-queries";
 import { cn } from "@/lib/utils";
 
 type FieldName = keyof PatientFormValues;
@@ -196,10 +210,34 @@ export function PatientForm({
   const [errors, setErrors] = useState<Partial<Record<FieldName, string>>>({});
   const [reloading, setReloading] = useState(false);
   const [reloadError, setReloadError] = useState<string | null>(null);
+  // The mobile shows on the patient view only while the desk is on that field (spec 07 B1).
+  const [mobileActive, setMobileActive] = useState(false);
+  const { letterhead } = useClinicProfile();
+  const enrolment = enrolmentPayload(counterClinic(letterhead), draft, {
+    editingMobile: mobileActive,
+    photo: patient ? patientPhotoSrc(patient) : null,
+  });
+  // With a counter window open, its view follows the form as the desk types.
+  useCounterFollow(enrolment, true);
+  // A new photo (spec 07 E), taken with consent; saved with the patient in one transaction.
+  const [photo, setPhoto] = useState<TakenPhoto | null>(null);
+  const [photoOpen, setPhotoOpen] = useState(false);
 
   const mutation = useMutation({
     mutationFn: async (values: PatientFormValues) => {
       const resource = buildPatientResource(values, patient ?? undefined);
+      if (photo) {
+        return savePatientTransaction(
+          buildPatientPhotoTransaction({
+            resource,
+            ...(patient?.id ? { edited: patient } : {}),
+            photo: { contentType: photo.image.contentType, base64: photo.image.base64 },
+            now: toClinicIso(new Date()),
+            binaryPlaceholder: crypto.randomUUID(),
+            patientPlaceholder: crypto.randomUUID(),
+          }),
+        );
+      }
       if (patient?.id) return updatePatient(patient.id, resource, patient);
       return createPatient(resource);
     },
@@ -249,7 +287,18 @@ export function PatientForm({
   };
 
   return (
-    <form onSubmit={onSubmit} noValidate className="space-y-6">
+    <form
+      onSubmit={onSubmit}
+      noValidate
+      className="space-y-6"
+      onFocusCapture={(e) => {
+        const el = e.target as HTMLElement;
+        if (el.id === "mobile") setMobileActive(true);
+        else if (el.tagName === "INPUT" || el.getAttribute("role") === "radio") {
+          setMobileActive(false);
+        }
+      }}
+    >
       <DialogHeader>
         <p className="eyebrow">{isEdit ? `PUT Patient/${patient?.id}` : "POST Patient"}</p>
         <DialogTitle className="font-display text-2xl tracking-tight">
@@ -261,6 +310,34 @@ export function PatientForm({
             : "The patient is created on the FHIR server."}
         </DialogDescription>
       </DialogHeader>
+
+      <div className="flex items-center gap-4">
+        {photo ? (
+          <img
+            src={photo.preview}
+            alt="New photo"
+            width={64}
+            height={64}
+            className="h-16 w-16 shrink-0 rounded-full object-cover"
+          />
+        ) : (
+          <PatientAvatar patient={patient} size="lg" />
+        )}
+        <div className="space-y-1">
+          <Button
+            type="button"
+            variant="outline"
+            className="h-10 text-sm"
+            onClick={() => setPhotoOpen(true)}
+          >
+            {photo || (patient && patientPhotoSrc(patient)) ? "Change photo" : "Add photo"}
+          </Button>
+          <p className="text-sm text-muted-foreground">
+            {photo ? "Taken with consent; saved with the patient." : "Optional, with consent."}
+          </p>
+        </div>
+      </div>
+      <PhotoCaptureDialog open={photoOpen} onOpenChange={setPhotoOpen} onUse={setPhoto} />
 
       <div className="grid gap-4 sm:grid-cols-[6rem_minmax(0,1fr)_minmax(0,1fr)]">
         <Field id="initials" label="Initial(s)" hint="Optional" error={errors.initials}>
@@ -465,7 +542,13 @@ export function PatientForm({
         </Alert>
       )}
 
-      <DialogFooter className="gap-2">
+      <DialogFooter className="gap-2 sm:items-center">
+        <ShowToPatientButton
+          getPayload={() => enrolment}
+          variant="ghost"
+          className="h-10 text-sm sm:mr-auto"
+        />
+        {conflict && <p className="text-sm text-muted-foreground">Reload to save.</p>}
         <Button type="button" variant="ghost" onClick={onDone} disabled={mutation.isPending}>
           Cancel
         </Button>

@@ -207,6 +207,11 @@ export interface MedicineDraft {
   /** From the catalogue; null for free text (no site, food shown). */
   route: MedicineRoute | null;
   dosage: DosageDraft;
+  /**
+   * Set while the row is a dictated draft (spec 07 G): what was heard and the words not
+   * understood. The doctor confirms (clears it) or deletes the row; editing a field doesn't.
+   */
+  dictated?: { heard: string; unparsed: string[] };
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -345,6 +350,7 @@ export function checkFinishVisit(draft: FinishVisitDraft): FinishVisitCheck {
   const medicines: Medicine[] = [];
   draft.medicines.forEach((m, i) => {
     const drug = m.drug.trim();
+    if (m.dictated) errors[`dictated-${i}`] = "Confirm or delete this dictated medicine.";
     if (!drug && isDosageEmpty(m.dosage)) return;
     if (!drug) errors[`drug-${i}`] = "Enter the medicine.";
     else if (drug.length > DRUG_MAX) {

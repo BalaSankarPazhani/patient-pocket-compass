@@ -1,5 +1,4 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { useQuery } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 import { AlertCircle, Loader2, ShieldCheck } from "lucide-react";
 
@@ -13,7 +12,15 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { FEE_MAX } from "@/lib/checkout";
 import { PAYMENT_MODES, readClinicSettings, type PaymentMode } from "@/lib/clinic-settings";
 import { isVersionConflict } from "@/lib/fhir-client";
-import { clinicOrganizationQuery, useSaveClinicSettings } from "@/lib/visit-queries";
+import { ClinicIdentityForm } from "@/components/settings/clinic-identity-form";
+import { ClinicImageField } from "@/components/settings/clinic-image-field";
+import { LETTERHEAD_BANNER_URL, PAYMENT_QR_URL } from "@/lib/clinic-settings";
+import {
+  useClinicName,
+  useClinicProfile,
+  useSaveClinicIdentity,
+  useSaveClinicSettings,
+} from "@/lib/visit-queries";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/settings")({
@@ -35,37 +42,105 @@ export const Route = createFileRoute("/settings")({
  * is no authentication in the demo (security.md).
  */
 function SettingsPage() {
-  const query = useQuery(clinicOrganizationQuery);
+  const { query, letterhead, hours, alsoClosed, paymentQr, banner } = useClinicProfile();
+  const { name } = useClinicName();
+  const saveIdentity = useSaveClinicIdentity();
+  const data = query.data;
+  // The forms restart from the latest versions after a save or a reload.
+  const versions = data
+    ? [data.organization, data.doctor, data.location].map((r) => r?.meta?.versionId).join(".")
+    : "";
+  const loading = (
+    <div className="space-y-3" aria-busy="true">
+      <Skeleton className="h-7 w-40" />
+      <Skeleton className="h-12 w-full" />
+      <Skeleton className="h-12 w-full" />
+      <Skeleton className="h-12 w-full" />
+    </div>
+  );
   return (
-    <AppShell>
+    <AppShell title="Settings">
       <main className="mx-auto max-w-3xl px-4 py-8 sm:px-6 sm:py-10">
         <h1 className="font-display text-4xl tracking-tight text-foreground sm:text-5xl">
           Settings
         </h1>
         <p className="mt-2 text-base text-muted-foreground">
-          Swasthya Clinic · saved on the clinic's Organization record.
+          {name ? `${name} · ` : ""}saved on the clinic's own FHIR records.
         </p>
-        <section className="mt-8 rounded-xl border border-border bg-card p-5 shadow-card sm:p-7">
-          {query.error ? (
+        {query.error ? (
+          <section className="mt-8 rounded-xl border border-border bg-card p-5 shadow-card sm:p-7">
             <SectionError
               title="Couldn't load the settings"
               error={query.error}
               onRetry={() => void query.refetch()}
             />
-          ) : !query.data ? (
-            <div className="space-y-3" aria-busy="true">
-              <Skeleton className="h-7 w-40" />
-              <Skeleton className="h-12 w-full" />
-              <Skeleton className="h-12 w-full" />
-              <Skeleton className="h-12 w-full" />
-            </div>
-          ) : (
-            <PaymentsForm
-              key={query.data.meta?.versionId ?? "v"}
-              initial={readClinicSettings(query.data)}
-            />
-          )}
-        </section>
+          </section>
+        ) : (
+          <>
+            <section className="mt-8 rounded-xl border border-border bg-card p-5 shadow-card sm:p-7">
+              {!data ? (
+                loading
+              ) : (
+                <ClinicIdentityForm
+                  key={versions}
+                  initial={letterhead}
+                  initialHours={hours}
+                  initialAlsoClosed={alsoClosed}
+                  save={saveIdentity}
+                />
+              )}
+            </section>
+            <section className="mt-8 rounded-xl border border-border bg-card p-5 shadow-card sm:p-7">
+              {!data ? (
+                loading
+              ) : (
+                <ClinicImageField
+                  extUrl={LETTERHEAD_BANNER_URL}
+                  image={banner}
+                  title="Letterhead banner"
+                  previewClassName="h-auto max-h-32 w-full max-w-xl"
+                  description={
+                    <>
+                      Optional. A wide image (up to 1600 × 400) printed instead of the text
+                      letterhead above. The text letterhead is crisper in print and readable aloud;
+                      the footer with your links prints either way.
+                    </>
+                  }
+                />
+              )}
+            </section>
+            <section className="mt-8 rounded-xl border border-border bg-card p-5 shadow-card sm:p-7">
+              {!data ? (
+                loading
+              ) : (
+                <PaymentsForm
+                  key={data.organization.meta?.versionId ?? "v"}
+                  initial={readClinicSettings(data.organization)}
+                />
+              )}
+            </section>
+            <section className="mt-8 rounded-xl border border-border bg-card p-5 shadow-card sm:p-7">
+              {!data ? (
+                loading
+              ) : (
+                <ClinicImageField
+                  extUrl={PAYMENT_QR_URL}
+                  image={paymentQr}
+                  title="Payment QR"
+                  previewClassName="h-48 w-48"
+                  description={
+                    <>
+                      Shown at checkout and, large, to the patient — even when payments aren't
+                      recorded. Check the "last changed" time now and then: swapping a clinic's QR
+                      for someone else's is a known counter fraud. Never upload a real UPI QR to
+                      this demo.
+                    </>
+                  }
+                />
+              )}
+            </section>
+          </>
+        )}
       </main>
     </AppShell>
   );
@@ -181,7 +256,10 @@ function PaymentsForm({
         </Alert>
       )}
 
-      <div className="flex justify-end">
+      <div className="flex flex-wrap items-center justify-end gap-3">
+        {!dirty && !save.isPending && (
+          <p className="text-sm text-muted-foreground">No changes to save.</p>
+        )}
         <Button type="submit" className="h-11 px-5 text-base" disabled={!dirty || save.isPending}>
           {save.isPending && <Loader2 className="animate-spin" />}
           Save

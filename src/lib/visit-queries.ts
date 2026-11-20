@@ -15,12 +15,13 @@ import {
   useQueryClient,
   type QueryClient,
 } from "@tanstack/react-query";
+import { useMemo } from "react";
 import { toast } from "sonner";
 
 import type { FhirObservation, FhirResource } from "./clinical";
-import { clinicDate, clinicDayBounds } from "./clinic-time";
+import { clinicDate, clinicDayBounds, toClinicIso, type OpeningHours } from "./clinic-time";
+import { reencodeImage } from "./images";
 import {
-  buildClinicOrganizationUrl,
   buildClinicUrl,
   buildFollowUpsToBookUrl,
   buildInvoicesUrl,
@@ -42,10 +43,27 @@ import {
   type Payment,
 } from "./checkout";
 import {
+  LETTERHEAD_BANNER_URL,
+  PAYMENT_QR_URL,
+  readClinicImage,
+  buildClinicImageTransaction,
+  buildClinicSaveTransaction,
+  buildRemoveClinicImageTransaction,
+  type ClinicImageExtension,
   readClinicSettings,
+  readHours,
+  readLetterhead,
+  sameResource,
   withClinicSettings,
+  withDoctorDetails,
+  withHours,
+  withLetterhead,
+  type ClinicProfile,
   type ClinicSettings,
+  type FhirLocation,
   type FhirOrganization,
+  type FhirPractitioner,
+  type Letterhead,
 } from "./clinic-settings";
 import { toVisitRecord } from "./visit-record";
 import { buildFinishVisitTransaction, type FinishVisitValues } from "./finish-visit";
@@ -98,12 +116,18 @@ export function dayVisitsQuery(date: string, queryClient?: QueryClient, live = f
   });
 }
 
-/** The clinic's doctor, OPD and organization, found once per session by identifier. */
-export const clinicQuery = queryOptions({
-  queryKey: ["clinic"],
-  staleTime: Infinity,
-  gcTime: Infinity,
-  queryFn: async (): Promise<ClinicRefs> => {
+export const clinicProfileKey = ["clinic", "profile"] as const;
+
+/**
+ * The clinic's own resources in ONE request (spec 07 D): Dr. Anu's and the front desk's
+ * PractitionerRoles with their Practitioners, the OPD Location (opening hours) and the
+ * Organization (name, letterhead, settings). Read by the shell (the clinic's name), booking (hours),
+ * checkout and Settings; saving Settings updates this cache at once.
+ */
+export const clinicProfileQuery = queryOptions({
+  queryKey: clinicProfileKey,
+  staleTime: 10 * 60_000,
+  queryFn: async (): Promise<ClinicProfile & { frontDesk: FhirPractitioner | null }> => {
     const resources = (await searchBundleResources(
       buildClinicUrl(ID_SYSTEM, ["anu-darshini-doctor", "sheikh-rahman-frontdesk"]),
     )) as {
@@ -111,27 +135,48 @@ export const clinicQuery = queryOptions({
       id?: string;
       identifier?: { system?: string; value?: string }[];
     }[];
-    const find = (type: string) => resources.find((r) => r.resourceType === type);
     const practitioner = (value: string) =>
-      resources.find(
+      (resources.find(
         (r) =>
           r.resourceType === "Practitioner" &&
           r.identifier?.some((i) => i.system === ID_SYSTEM && i.value === value),
-      );
-    const doctor = practitioner("anu-darshini");
-    const frontDesk = practitioner("sheikh-rahman");
-    const location = find("Location");
-    const organization = find("Organization");
-    if (!doctor?.id || !frontDesk?.id || !location?.id || !organization?.id) {
+      ) as FhirPractitioner | undefined) ?? null;
+    const organization = resources.find((r) => r.resourceType === "Organization") as
+      FhirOrganization | undefined;
+    if (!organization?.id) {
       throw new Error(
         "The clinic's records aren't on the FHIR server yet. Ask the operator to run seed-clinic.",
       );
     }
     return {
+      organization,
+      doctor: practitioner("anu-darshini"),
+      frontDesk: practitioner("sheikh-rahman"),
+      location:
+        (resources.find((r) => r.resourceType === "Location") as FhirLocation | undefined) ?? null,
+    };
+  },
+});
+
+/** The clinic's doctor, OPD and organization as references, from the clinic profile. */
+export const clinicQuery = queryOptions({
+  queryKey: ["clinic"],
+  staleTime: Infinity,
+  gcTime: Infinity,
+  queryFn: async ({ client }): Promise<ClinicRefs> => {
+    const { organization, doctor, frontDesk, location } =
+      await client.fetchQuery(clinicProfileQuery);
+    if (!doctor?.id || !frontDesk?.id || !location?.id || !organization.id) {
+      throw new Error(
+        "The clinic's records aren't on the FHIR server yet. Ask the operator to run seed-clinic.",
+      );
+    }
+    const orgName = (organization["name"] as string | undefined) ?? "Clinic";
+    return {
       doctor: { reference: `Practitioner/${doctor.id}`, display: "Dr. Anu Darshini" },
       frontDesk: { reference: `Practitioner/${frontDesk.id}`, display: "Mr. Sheikh Rahman" },
-      location: { reference: `Location/${location.id}`, display: "Swasthya Clinic OPD" },
-      organization: { reference: `Organization/${organization.id}`, display: "Swasthya Clinic" },
+      location: { reference: `Location/${location.id}`, display: location.name ?? orgName },
+      organization: { reference: `Organization/${organization.id}`, display: orgName },
     };
   },
 });
@@ -701,27 +746,7 @@ export function visitRecordQuery(encounterId: string) {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Clinic settings (spec 05 E)
-
-export const clinicOrganizationKey = ["clinic", "organization"] as const;
-
-/** The clinic's Organization, whole (its extensions hold the settings). */
-export const clinicOrganizationQuery = queryOptions({
-  queryKey: clinicOrganizationKey,
-  // Settings rarely change; saving here updates the cache at once.
-  staleTime: 5 * 60_000,
-  queryFn: async (): Promise<FhirOrganization> => {
-    const [org] = (await searchBundleResources(buildClinicOrganizationUrl(ID_SYSTEM))).filter(
-      (r) => r.resourceType === "Organization",
-    ) as FhirOrganization[];
-    if (!org?.id) {
-      throw new Error(
-        "The clinic's records aren't on the FHIR server yet. Ask the operator to run seed-clinic.",
-      );
-    }
-    return org;
-  },
-});
+// Clinic settings (spec 05 E) and identity (spec 07 D), on the clinic profile
 
 /**
  * The clinic's settings; payments read as Off until the Organization says otherwise. `enabled`
@@ -731,8 +756,61 @@ export function useClinicSettings(enabled = true): {
   settings: ClinicSettings;
   isPending: boolean;
 } {
-  const query = useQuery({ ...clinicOrganizationQuery, enabled });
-  return { settings: readClinicSettings(query.data), isPending: query.isPending };
+  const query = useQuery({ ...clinicProfileQuery, enabled });
+  return { settings: readClinicSettings(query.data?.organization), isPending: query.isPending };
+}
+
+/**
+ * The clinic's name, letterhead and opening hours (null hours: the fallback sessions apply).
+ * Cached for the session; the shell loads it, so booking adds no request.
+ */
+export function useClinicProfile(enabled = true) {
+  const query = useQuery({ ...clinicProfileQuery, enabled });
+  const letterhead = useMemo(() => readLetterhead(query.data), [query.data]);
+  const hours = useMemo(() => readHours(query.data?.location), [query.data]);
+  const paymentQr = useMemo(
+    () => readClinicImage(query.data?.organization, PAYMENT_QR_URL),
+    [query.data],
+  );
+  const banner = useMemo(
+    () => readClinicImage(query.data?.organization, LETTERHEAD_BANNER_URL),
+    [query.data],
+  );
+  return {
+    profile: query.data ?? null,
+    letterhead,
+    hours,
+    paymentQr,
+    banner,
+    alsoClosed: query.data?.location?.availabilityExceptions ?? "",
+    isPending: query.isPending,
+    query,
+  };
+}
+
+/** The clinic's name for headings and titles; null until loaded. */
+export function useClinicName(): { name: string | null; shortName: string | null } {
+  const { letterhead } = useClinicProfile();
+  return {
+    name: letterhead.name || null,
+    shortName: letterhead.shortName || letterhead.name || null,
+  };
+}
+
+/** Puts each saved resource from a transaction response back into the cached profile. */
+function patchProfile(queryClient: QueryClient, saved: { resourceType?: string; id?: string }[]) {
+  queryClient.setQueryData<ClinicProfile>(clinicProfileKey, (p) => {
+    if (!p) return p;
+    const next = { ...p };
+    for (const r of saved) {
+      if (r.resourceType === "Organization") next.organization = r as FhirOrganization;
+      else if (r.resourceType === "Location") next.location = r as FhirLocation;
+      else if (r.resourceType === "Practitioner" && r.id === p.doctor?.id) {
+        next.doctor = r as FhirPractitioner;
+      }
+    }
+    return next;
+  });
 }
 
 /**
@@ -743,18 +821,109 @@ export function useSaveClinicSettings() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (settings: ClinicSettings) => {
-      const loaded =
-        queryClient.getQueryData<FhirOrganization>(clinicOrganizationKey) ??
-        (await queryClient.fetchQuery(clinicOrganizationQuery));
-      return updateResource({ ...withClinicSettings(loaded, settings), id: loaded.id! });
+      const { organization } =
+        queryClient.getQueryData<ClinicProfile>(clinicProfileKey) ??
+        (await queryClient.fetchQuery(clinicProfileQuery));
+      return updateResource({
+        ...withClinicSettings(organization, settings),
+        id: organization.id!,
+      });
     },
     onSuccess: (saved) => {
-      queryClient.setQueryData(clinicOrganizationKey, saved);
+      patchProfile(queryClient, [saved]);
       toast.success("Settings saved");
     },
     onError: (error) => {
       if (isVersionConflict(error)) {
-        void queryClient.invalidateQueries({ queryKey: clinicOrganizationKey });
+        void queryClient.invalidateQueries({ queryKey: clinicProfileKey });
+      }
+    },
+  });
+}
+
+export interface ClinicIdentity {
+  letterhead: Letterhead;
+  hours: OpeningHours;
+  alsoClosed: string;
+}
+
+/**
+ * Saves the letterhead and opening hours: the changed resources among Organization, the doctor's
+ * Practitioner and the OPD Location, in ONE transaction with ifMatch on each (spec 07 D1). A
+ * version conflict fails the whole save; the profile is then reloaded.
+ */
+export function useSaveClinicIdentity() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ letterhead, hours, alsoClosed }: ClinicIdentity) => {
+      const p =
+        queryClient.getQueryData<ClinicProfile>(clinicProfileKey) ??
+        (await queryClient.fetchQuery(clinicProfileQuery));
+      const candidates = [
+        [p.organization, withLetterhead(p.organization, letterhead)],
+        ...(p.doctor ? [[p.doctor, withDoctorDetails(p.doctor, letterhead)]] : []),
+        ...(p.location ? [[p.location, withHours(p.location, hours, alsoClosed)]] : []),
+      ] as [VersionedRecord, VersionedRecord][];
+      const changed = candidates
+        .filter(([before, after]) => !sameResource(before, after))
+        .map(([, after]) => after);
+      if (changed.length === 0) return [];
+      const response = await postTransaction(buildClinicSaveTransaction(changed));
+      return (response.entry ?? []).flatMap((e) => (e.resource ? [e.resource] : []));
+    },
+    onSuccess: (saved) => {
+      patchProfile(queryClient, saved);
+      // The references' display names come from the profile.
+      void queryClient.invalidateQueries({ queryKey: clinicQuery.queryKey, exact: true });
+      toast.success(saved.length ? "Clinic details saved" : "Nothing changed");
+    },
+    onError: (error) => {
+      if (isVersionConflict(error)) {
+        void queryClient.invalidateQueries({ queryKey: clinicProfileKey });
+      }
+    },
+  });
+}
+
+type VersionedRecord = { resourceType: string; id?: string; meta?: { versionId?: string } };
+
+/**
+ * Upload, replace or remove a clinic image — the payment QR or the letterhead banner (spec 07 C,
+ * D). The file is re-encoded in the browser first (images.ts: never SVG, EXIF stripped, ≤ 300 KB),
+ * then ONE transaction: POST Binary + PUT Organization (ifMatch) + DELETE the replaced Binary.
+ */
+export function useSaveClinicImage(extUrl: ClinicImageExtension) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (action: { file: Blob; title: string } | { remove: true }) => {
+      const { organization } =
+        queryClient.getQueryData<ClinicProfile>(clinicProfileKey) ??
+        (await queryClient.fetchQuery(clinicProfileQuery));
+      let bundle;
+      if ("remove" in action) {
+        bundle = buildRemoveClinicImageTransaction(organization, extUrl);
+      } else {
+        const image = await reencodeImage(action.file, extUrl === PAYMENT_QR_URL ? "qr" : "banner");
+        bundle = buildClinicImageTransaction(
+          organization,
+          extUrl,
+          { contentType: image.contentType, base64: image.base64, title: action.title },
+          toClinicIso(new Date()),
+          crypto.randomUUID(),
+        );
+      }
+      const response = await postTransaction(bundle);
+      return (response.entry ?? []).flatMap((e) =>
+        e.resource?.resourceType === "Organization" ? [e.resource] : [],
+      );
+    },
+    onSuccess: (saved, action) => {
+      patchProfile(queryClient, saved);
+      toast.success("remove" in action ? "Image removed" : "Image saved");
+    },
+    onError: (error) => {
+      if (isVersionConflict(error)) {
+        void queryClient.invalidateQueries({ queryKey: clinicProfileKey });
       }
     },
   });

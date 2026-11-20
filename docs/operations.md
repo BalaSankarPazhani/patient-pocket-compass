@@ -39,7 +39,8 @@ tenant is shared with production: everything they write is live.
 
 | Script | Does | Idempotent |
 |---|---|---|
-| `node scripts/seed-clinic.mjs` | Creates Swasthya Clinic, OPD, Dr. Anu Darshini, Mr. Sheikh Rahman (+ roles) by conditional create | Yes (`exists` on re-run) |
+| `node scripts/seed-clinic.mjs --payment-qr` | As below, and uploads `scripts/assets/demo-upi-qr.png` (non-decodable DEMO placeholder) as the payment QR in one transaction, deleting the QR it replaces; `same` when the stored bytes match. Re-run after testing QR uploads | Yes |
+| `node scripts/seed-clinic.mjs` | Creates Swasthya Clinic, OPD, Dr. Anu Darshini, Mr. Sheikh Rahman (+ roles) by conditional create, then sets the demo letterhead (address, short name, tagline, website on `.example`; qualifications, Reg. No. DEMO-0001) and opening hours (Mon–Sat 9–1, 5–8, Sunday closed, "Closed on public holidays") with `If-Match` where they differ. Re-run to restore them after a Settings test | Yes (`exists` / `same` on re-run) |
 | `node scripts/seed-photos.mjs [--apply]` | Points `Patient.photo` at `/photos/<file>` per `public/photos/manifest.json`; dry run without `--apply` | Yes |
 | `node scripts/seed-demo-patients.mjs` | Creates / updates the ten clinic demo patients (`scripts/demo-patients.json`) with history, labs and past visits, tagged `demo-cast`. Two have `@example.com` emails (reserved domain); none has a mobile number (India has no fictional range) | Yes (second run: all `unchanged`) |
 | `node scripts/seed-demo-patients.mjs --clear` | Deletes only `demo-cast`-tagged resources (clear demo days that use the cast first) | — |

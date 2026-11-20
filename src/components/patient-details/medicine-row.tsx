@@ -1,5 +1,5 @@
 import { useId, useMemo, useState, type KeyboardEvent, type ReactNode } from "react";
-import { X } from "lucide-react";
+import { Check, X } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -194,12 +194,15 @@ export function MedicineRow({
   errors,
   onChange,
   onRemove,
+  onConfirm,
 }: {
   index: number;
   medicine: MedicineDraft;
   errors: Record<string, string>;
   onChange: (patch: Partial<MedicineDraft>) => void;
   onRemove: (() => void) | undefined;
+  /** A dictated draft row (spec 07 G): ✓ makes it an ordinary row. */
+  onConfirm?: () => void;
 }) {
   const id = useId();
   const n = index + 1;
@@ -207,13 +210,41 @@ export function MedicineRow({
   const setDosage = (patch: Partial<DosageDraft>) => onChange({ dosage: { ...d, ...patch } });
   const kind = siteKindOf(medicine.route);
   const preview = medicine.drug.trim() ? checkDosage(d, medicine.route).value : null;
-  const rowErrors = ["drug", "amount", "pattern", "site", "days"]
+  const rowErrors = ["dictated", "drug", "amount", "pattern", "site", "days"]
     .map((k) => errors[`${k}-${index}`])
     .filter(Boolean)
     .join(" ");
 
   return (
-    <div className="space-y-2.5 rounded-lg border border-border p-3">
+    <div
+      className={cn(
+        "space-y-2.5 rounded-lg border p-3",
+        medicine.dictated
+          ? "border-2 border-dashed border-signal bg-[#fdf3dc]/50"
+          : "border-border",
+      )}
+    >
+      {medicine.dictated && (
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="text-sm font-semibold text-foreground">
+            Dictated — check
+            <span className="block text-sm font-normal text-muted-foreground">
+              Heard: “{medicine.dictated.heard}”
+            </span>
+          </p>
+          {onConfirm && (
+            <Button
+              type="button"
+              variant="outline"
+              className="h-10 text-sm"
+              onClick={onConfirm}
+              aria-label={`Confirm dictated medicine ${n}`}
+            >
+              <Check /> Confirm
+            </Button>
+          )}
+        </div>
+      )}
       <div className="flex items-end gap-2">
         <div className="min-w-0 flex-1 space-y-1">
           <Label htmlFor={`${id}-drug`} className="text-sm">
@@ -387,6 +418,12 @@ export function MedicineRow({
         <p className="text-sm text-muted-foreground">
           <span className="sr-only">Will print as: </span>
           {dosageText(preview)}
+        </p>
+      )}
+      {medicine.dictated && medicine.dictated.unparsed.length > 0 && (
+        <p className="text-sm text-foreground">
+          Not understood:{" "}
+          <span className="font-medium">{medicine.dictated.unparsed.join(" ")}</span>
         </p>
       )}
       {rowErrors && <p className="text-sm text-destructive">{rowErrors}</p>}

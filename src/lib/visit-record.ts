@@ -60,6 +60,8 @@ export interface RecordMedicine {
   drug: string;
   dosage: string;
   days: number | null;
+  /** The patient's plain-language line (Stage 6 patientInstruction); "" on older records. */
+  instruction: string;
 }
 
 export interface VisitRecord {
@@ -147,7 +149,8 @@ export function toVisitRecord(results: AnyResource[][]): VisitRecord | null {
     .sort((a, b) => String(a["authoredOn"] ?? "").localeCompare(String(b["authoredOn"] ?? "")))
     .map((m) => {
       const med = m["medicationCodeableConcept"] as { text?: string } | undefined;
-      const dosage = m["dosageInstruction"] as { text?: string }[] | undefined;
+      const dosage = m["dosageInstruction"] as
+        { text?: string; patientInstruction?: string }[] | undefined;
       const supply = (
         m["dispenseRequest"] as { expectedSupplyDuration?: { value?: number } } | undefined
       )?.expectedSupplyDuration?.value;
@@ -156,6 +159,7 @@ export function toVisitRecord(results: AnyResource[][]): VisitRecord | null {
         drug: med?.text ?? "Medicine",
         dosage: dosage?.[0]?.text ?? "",
         days: typeof supply === "number" ? supply : null,
+        instruction: dosage?.[0]?.patientInstruction ?? "",
       };
     });
 

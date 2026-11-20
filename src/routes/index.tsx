@@ -10,10 +10,12 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { BookAppointmentDialog } from "@/components/visits/book-appointment-dialog";
 import { ClinicDayLine } from "@/components/visits/clinic-day-line";
+import { QueueLanes } from "@/components/visits/queue-lanes";
 import { QueueTiles } from "@/components/visits/queue-tiles";
 import { VisitList } from "@/components/visits/visit-list";
 import { useNow } from "@/hooks/use-now";
 import { useOpenVisit } from "@/hooks/use-open-visit";
+import { useQueueView, type QueueView } from "@/hooks/use-queue-view";
 import { useRole } from "@/hooks/use-role";
 import { clinicDate, formatDuration } from "@/lib/clinic-time";
 import { patientDisplayName, tokenWithInitials } from "@/lib/patient";
@@ -24,7 +26,15 @@ import {
   useClinicSettings,
   useVisitActions,
 } from "@/lib/visit-queries";
-import { nextToCall, queueStats, sortQueue, toVisits, waitingMinutes } from "@/lib/visits";
+import {
+  nextToCall,
+  queueStats,
+  sortQueue,
+  toVisits,
+  waitingMinutes,
+  type QueueStats,
+} from "@/lib/visits";
+import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -56,6 +66,9 @@ function QueuePage() {
   const queryClient = useQueryClient();
   const actions = useVisitActions();
   const openVisit = useOpenVisit();
+  const [view, setView] = useQueueView();
+  // The doctor keeps the list; the front desk sees lanes unless they chose the list.
+  const lanesView = role === "front-desk" && view === "lanes";
 
   const query = useQuery(dayVisitsQuery(today, queryClient, true));
   // "Collected today": only when the clinic records amounts, only for the front desk.
@@ -73,10 +86,30 @@ function QueuePage() {
   // Follow-ups the doctor asked for today that the desk hasn't booked yet.
   const followUpsToBook = visits.filter((v) => v.followUp?.status === "proposed").length;
   const closed = visits.filter((v) => v.stage === "no-show" || v.stage === "cancelled");
+  const extras = (
+    <>
+      {role === "front-desk" && followUpsToBook > 0 && (
+        <Link to="/appointments" className="underline-offset-4 hover:underline">
+          Follow-ups to book: <span className="font-medium text-foreground">{followUpsToBook}</span>
+        </Link>
+      )}
+      {showCollected && collected.data !== undefined && (
+        <span>
+          Collected today{" "}
+          <span className="font-medium text-foreground">{formatRupees(collected.data)}</span>
+        </span>
+      )}
+    </>
+  );
 
   return (
-    <AppShell>
-      <main className="mx-auto max-w-6xl space-y-8 px-4 py-8 sm:px-6 sm:py-10">
+    <AppShell title="Queue">
+      <main
+        className={cn(
+          "mx-auto space-y-8 px-4 py-8 sm:px-6 sm:py-10",
+          lanesView ? "max-w-screen-2xl" : "max-w-6xl",
+        )}
+      >
         <header className="flex flex-col gap-5 sm:flex-row sm:items-end sm:justify-between">
           <div>
             <h1 className="font-display text-4xl tracking-tight text-foreground sm:text-5xl">
@@ -85,9 +118,12 @@ function QueuePage() {
             <ClinicDayLine date={today} now={now} />
           </div>
           {role === "front-desk" && (
-            <Button size="lg" className="h-12 px-5 text-base" onClick={() => setBooking(true)}>
-              <Plus /> Book appointment
-            </Button>
+            <div className="flex flex-wrap items-center gap-3">
+              <ViewToggle view={view} onChange={setView} />
+              <Button size="lg" className="h-12 px-5 text-base" onClick={() => setBooking(true)}>
+                <Plus /> Book appointment
+              </Button>
+            </div>
           )}
           {role === "doctor" && next && (
             <Button
@@ -117,27 +153,11 @@ function QueuePage() {
           )}
         </header>
 
-        <QueueTiles
-          stats={stats}
-          extra={
-            <>
-              {role === "front-desk" && followUpsToBook > 0 && (
-                <Link to="/appointments" className="underline-offset-4 hover:underline">
-                  Follow-ups to book:{" "}
-                  <span className="font-medium text-foreground">{followUpsToBook}</span>
-                </Link>
-              )}
-              {showCollected && collected.data !== undefined && (
-                <span>
-                  Collected today{" "}
-                  <span className="font-medium text-foreground">
-                    {formatRupees(collected.data)}
-                  </span>
-                </span>
-              )}
-            </>
-          }
-        />
+        {lanesView ? (
+          <QueueSummary stats={stats} extra={extras} />
+        ) : (
+          <QueueTiles stats={stats} extra={extras} />
+        )}
 
         <section className="overflow-hidden rounded-xl border border-border bg-card shadow-card">
           <div className="flex items-center justify-between gap-3 border-b border-border px-4 py-3 sm:px-6">
@@ -179,7 +199,13 @@ function QueuePage() {
             </div>
           ) : (
             <>
-              <VisitList visits={open} variant="queue" role={role} now={now} actions={actions} />
+              {lanesView ? (
+                <div className="p-2 sm:p-3">
+                  <QueueLanes visits={open} role={role} now={now} actions={actions} />
+                </div>
+              ) : (
+                <VisitList visits={open} variant="queue" role={role} now={now} actions={actions} />
+              )}
               {closed.length > 0 && (
                 <div className="border-t border-border">
                   <button
@@ -212,5 +238,64 @@ function QueuePage() {
 
       <BookAppointmentDialog open={booking} onOpenChange={setBooking} date={today} />
     </AppShell>
+  );
+}
+
+/** "Lanes · List" for the front desk (spec 07 A1), remembered per device. */
+function ViewToggle({ view, onChange }: { view: QueueView; onChange: (v: QueueView) => void }) {
+  return (
+    <div role="group" aria-label="Queue view" className="inline-flex rounded-full bg-muted p-1">
+      {(
+        [
+          ["lanes", "Lanes"],
+          ["list", "List"],
+        ] as const
+      ).map(([value, label]) => (
+        <button
+          key={value}
+          type="button"
+          aria-pressed={view === value}
+          onClick={() => onChange(value)}
+          className={cn(
+            "min-h-10 rounded-full px-4 text-base font-medium transition-colors",
+            "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+            view === value
+              ? "bg-card text-foreground shadow-card"
+              : "text-muted-foreground hover:text-foreground",
+          )}
+        >
+          {label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/**
+ * The lanes' one slim summary line (spec 07 A3): the tiles' numbers, now that the lane headers
+ * carry the per-stage counts. The only live region: cards are not announced one by one.
+ */
+function QueueSummary({ stats, extra }: { stats: QueueStats | null; extra?: React.ReactNode }) {
+  return (
+    <p
+      aria-live="polite"
+      className="flex flex-wrap gap-x-6 gap-y-1 text-base text-muted-foreground"
+    >
+      <span>
+        Total waiting <span className="font-medium text-foreground">{stats?.waiting ?? "—"}</span>
+      </span>
+      <span>
+        Average wait{" "}
+        <span className="font-medium text-foreground">
+          {stats ? formatDuration(stats.averageWait) : "—"}
+        </span>
+      </span>
+      {stats && stats.sentOut > 0 && (
+        <span>
+          <span className="font-medium text-foreground">{stats.sentOut}</span> sent out
+        </span>
+      )}
+      {extra}
+    </p>
   );
 }

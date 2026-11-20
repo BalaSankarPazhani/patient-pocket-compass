@@ -10,10 +10,13 @@ import {
   formatClinicDay,
   formatClinicTime,
   formatDuration,
+  isOpenOn,
   minutesBetween,
   parseInstant,
   slotTimes,
   toClinicIso,
+  weekdayOf,
+  type OpeningHours,
 } from "./clinic-time";
 
 describe("clinic day", () => {
@@ -93,9 +96,65 @@ describe("booking slots", () => {
 
   it("offers only slots that have not started today, none in the past, all on a later day", () => {
     const now = new Date("2026-11-19T12:40:00+05:30");
-    expect(availableSlots("2026-11-19", now)[0]).toBe("12:45");
-    expect(availableSlots("2026-11-18", now)).toEqual([]);
-    expect(availableSlots("2026-11-20", now)).toHaveLength(28);
-    expect(availableSlots("2026-11-19", new Date("2026-11-19T23:50:00+05:30"))).toEqual([]);
+    expect(availableSlots("2026-11-19", null, now)[0]).toBe("12:45");
+    expect(availableSlots("2026-11-18", null, now)).toEqual([]);
+    expect(availableSlots("2026-11-20", null, now)).toHaveLength(28);
+    expect(availableSlots("2026-11-19", null, new Date("2026-11-19T23:50:00+05:30"))).toEqual([]);
+  });
+});
+
+describe("opening hours (spec 07 D2)", () => {
+  const both = [
+    { start: "09:00", end: "13:00" },
+    { start: "17:00", end: "20:00" },
+  ];
+  const hours: OpeningHours = {
+    mon: both,
+    tue: both,
+    // A custom Wednesday: one long morning.
+    wed: [{ start: "08:30", end: "14:00" }],
+    thu: both,
+    fri: both,
+    sat: [{ start: "09:00", end: "13:00" }],
+    sun: [],
+  };
+  const now = new Date("2026-11-19T08:00:00+05:30");
+
+  it("knows the weekday of a clinic date", () => {
+    expect(weekdayOf("2026-11-19")).toBe("thu");
+    expect(weekdayOf("2026-11-22")).toBe("sun");
+    expect(weekdayOf("2026-11-23")).toBe("mon");
+  });
+
+  it("offers no slots on a closed Sunday", () => {
+    expect(isOpenOn("2026-11-22", hours)).toBe(false);
+    expect(availableSlots("2026-11-22", hours, now)).toEqual([]);
+  });
+
+  it("offers Saturday morning only, when that is how it is configured", () => {
+    const sat = availableSlots("2026-11-21", hours, now);
+    expect(sat[0]).toBe("09:00");
+    expect(sat.at(-1)).toBe("12:45");
+    expect(sat).toHaveLength(16);
+  });
+
+  it("follows a custom Wednesday's session", () => {
+    const wed = availableSlots("2026-11-25", hours, now);
+    expect(wed[0]).toBe("08:30");
+    expect(wed.at(-1)).toBe("13:45");
+    expect(wed).not.toContain("17:00");
+  });
+
+  it("falls back to SESSIONS every day when the Location has no hours", () => {
+    expect(availableSlots("2026-11-22", null, now)).toHaveLength(28);
+    expect(availableSlots("2026-11-22", undefined, now)).toEqual(slotTimes());
+    expect(isOpenOn("2026-11-22", null)).toBe(true);
+  });
+
+  it("filters today's slots by the clinic's own sessions", () => {
+    expect(availableSlots("2026-11-21", hours, new Date("2026-11-21T12:20:00+05:30"))).toEqual([
+      "12:30",
+      "12:45",
+    ]);
   });
 });

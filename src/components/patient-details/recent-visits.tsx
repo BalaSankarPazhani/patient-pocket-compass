@@ -4,14 +4,15 @@ import { SectionError } from "@/components/patient-details/section-state";
 import { Skeleton } from "@/components/ui/skeleton";
 import { formatFhirDate, toRecentVisitRows } from "@/lib/clinical";
 import { recentEncountersQuery } from "@/lib/patient-queries";
+import { useClinicName } from "@/lib/visit-queries";
 import { cn } from "@/lib/utils";
-
-const CLINIC_NAME = "Swasthya Clinic";
 
 /** The last five Encounters at any facility, ours in bold: history from elsewhere at a glance. */
 export function RecentVisits({ patientId }: { patientId: string }) {
   const query = useQuery(recentEncountersQuery(patientId));
-  const rows = query.data ? toRecentVisitRows(query.data, CLINIC_NAME) : null;
+  // Ours: visits whose serviceProvider is this clinic (by its Organization name).
+  const { name } = useClinicName();
+  const rows = query.data ? toRecentVisitRows(query.data, name ?? "") : null;
   return (
     <section className="overflow-hidden rounded-xl border border-border bg-card shadow-card">
       <h2 className="border-b border-border px-5 py-4 font-display text-xl text-foreground">

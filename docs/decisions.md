@@ -158,3 +158,35 @@ onleave`, with `statusHistory` appended, and one complex extension `…/Structur
 **Consequence:** the queue reads it from the request it already makes; due recalls go to the top of Ready for
 doctor and Call next takes them first; average wait stays arrival → first call-in. The Finish visit draft is kept in
 memory per visit while the patient is out (lost on reload).
+
+## D-028 — Front-desk swimlanes are a view over the one queue request; buttons, not drag (2026-11-20)
+Mr. Sheikh thinks in stages (booked, needs vitals, with the doctor, to pay), not in the doctor's list. **Decision:**
+lanes for the front desk only (the doctor keeps the list), computed by `groupByLane` from the same day query — no new
+request, the same 15 s refresh. Every move stays a deliberate button that makes one FHIR write; no drag-and-drop
+(a drop is easy to make by accident and hard to make accessible). **Consequence:** performance is unchanged; a card
+shows only the desk's next step, rarer actions sit in a More menu.
+
+## D-029 — The patient-facing view gets a payload; it never fetches (2026-11-20)
+The patient at the desk should check what is typed and see what to pay and how to take the medicines, but a counter
+is semi-public. **Decision:** staff screens build a minimal display-only payload (`counter.ts`) and show it in a
+full-screen overlay, or send it over `BroadcastChannel` to a `/counter` window when one answers a ping within 300 ms.
+The view never calls FHIR, carries no ids, diagnosis, notes or vitals, and clears after 60 s. **Consequence:** zero
+requests for the counter, no patient data in URLs, and the same features with or without a second monitor.
+
+## D-030 — Letterhead in standard elements first; hours on `Location.hoursOfOperation` (2026-11-20)
+**Decision:** clinic name, short name, address and contacts on the Organization (`name`, `alias`, `address`,
+`telecom` with ranked URLs), the doctor's qualifications and registration on the Practitioner, opening hours on the
+OPD Location; only the tagline is an extension. One request loads all three (the clinic profile, also the source of
+the write references); Settings saves the changed ones in one transaction with `ifMatch` on each. Slots come from the
+hours, with the old fixed sessions as the fallback. **Consequence:** another FHIR client reads the clinic's identity
+and hours without knowing Phoenix; booking needs no extra request.
+
+## D-031 — Images are re-encoded in the browser and served raw through the proxy (2026-11-20)
+The payment QR, the letterhead banner and (Part 3) patient photos are user-supplied files on a shared, open tenant.
+**Decision:** one path for all of them: decode with `createImageBitmap`, re-encode on a canvas (QR PNG, others WebP,
+fixed maximum sizes, ≤ 300 KB), accept only PNG/JPEG/WebP by their bytes, never SVG; store as a FHIR `Binary` in the
+same transaction as the resource that points at it (`Attachment.url = "Binary/<id>"`); show with
+`<img src="/api/fhir/Binary/<id>">`, which the proxy passes through as bytes for those three types only, with
+`nosniff` and an immutable cache. Verified that HAPI returns raw bytes for a non-FHIR `Accept` and resolves a
+`urn:uuid` placeholder inside `Attachment.url`. **Consequence:** no EXIF or script survives, no new dependency, no
+data URLs in React Query, and each image is fetched once per browser.

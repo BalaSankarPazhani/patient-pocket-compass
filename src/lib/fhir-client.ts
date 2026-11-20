@@ -4,6 +4,15 @@ import { isFollowUp, type FhirAppointment, type FhirEncounter } from "./visits";
 
 /** Browser-side calls to the backend FHIR proxy. */
 const PROXY = "/api/fhir";
+
+/**
+ * Where an <img> loads a stored image from: "Binary/<id>" → "/api/fhir/Binary/<id>" (the proxy
+ * serves its raw bytes, spec 07 F3). Null for anything that isn't a plain Binary reference.
+ */
+export function binaryImageUrl(reference: string | null | undefined): string | null {
+  const m = /^Binary\/([A-Za-z0-9\-.]{1,64})$/.exec(reference ?? "");
+  return m ? `${PROXY}/Binary/${m[1]}` : null;
+}
 const PAGE_SIZE = 50;
 
 export class FhirRequestError extends Error {
@@ -171,6 +180,21 @@ export function createPatient(resource: FhirPatient): Promise<FhirPatient | null
     `${PROXY}/Patient`,
     { method: "POST", headers: writeHeaders, body: JSON.stringify(body) },
     true,
+  );
+}
+
+/**
+ * Saves a patient through a transaction (with their new photo's Binary, spec 07 E) and returns
+ * the saved Patient from the response.
+ */
+export async function savePatientTransaction(bundle: {
+  resourceType: "Bundle";
+}): Promise<FhirPatient | null> {
+  const response = await postTransaction(bundle);
+  return (
+    (response.entry ?? [])
+      .map((e) => e.resource)
+      .find((r): r is FhirPatient => r?.resourceType === "Patient") ?? null
   );
 }
 
@@ -458,12 +482,6 @@ export async function postTransaction(bundle: {
 
 // ---------------------------------------------------------------------------------------------
 // Checkout, follow-ups, settings and the prescription slip (spec 05)
-
-/** The clinic's Organization (whole: its extensions hold the settings), found by identifier. */
-export function buildClinicOrganizationUrl(identifierSystem: string): string {
-  const params = new URLSearchParams({ identifier: `${identifierSystem}|swasthya-clinic` });
-  return `${PROXY}/Organization?${params.toString()}`;
-}
 
 /** Follow-ups the doctor asked for and the desk hasn't booked yet, with their Patients. */
 export function buildFollowUpsToBookUrl(): string {

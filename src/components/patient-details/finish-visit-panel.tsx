@@ -11,7 +11,7 @@ import {
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertCircle, CalendarClock, Check, Loader2, Plus, X } from "lucide-react";
 
-import { DictationButton } from "@/components/patient-details/dictation";
+import { DictationButton, SpeechButton } from "@/components/patient-details/dictation";
 import {
   InvestigationsField,
   VisitRemindersSection,
@@ -48,6 +48,8 @@ import {
 } from "@/lib/finish-visit";
 import type { InvestigationEntry } from "@/lib/investigations";
 import { clinicDate, formatClinicDay } from "@/lib/clinic-time";
+import { dictateMedicines } from "@/lib/dictate-medicines";
+import { isDosageEmpty } from "@/lib/dosage";
 import { patientDisplayName, tokenWithInitials } from "@/lib/patient";
 import { conditionsQuery } from "@/lib/patient-queries";
 import { clinicQuery, useFinishVisit } from "@/lib/visit-queries";
@@ -192,6 +194,36 @@ function FinishVisitForm({
     );
   const appendPlan = (text: string) =>
     setDraft((d) => (d.plan.includes(text) ? d : { ...d, plan: appendToPlan(d.plan, text) }));
+  // Dictated medicines (spec 07 G): each phrase becomes draft rows, appended to the visit's draft
+  // (an untouched empty row is replaced), so they survive a Send out like everything typed.
+  const [medicinesHeard, setMedicinesHeard] = useState("");
+  const addDictatedMedicines = (text: string) => {
+    const rows = dictateMedicines(text);
+    if (rows.length === 0) return;
+    setDraft((d) => {
+      const kept = d.medicines.filter((m) => m.drug.trim() || !isDosageEmpty(m.dosage));
+      return {
+        ...d,
+        medicines: [
+          ...kept,
+          ...rows.map((r) => ({
+            ...r.medicine,
+            dictated: { heard: r.heard, unparsed: r.unparsed },
+          })),
+        ],
+      };
+    });
+  };
+  const unconfirmed = draft.medicines.filter((m) => m.dictated).length;
+  const confirmMedicine = (i: number) =>
+    setDraft((d) => ({
+      ...d,
+      medicines: d.medicines.map((m, j) => {
+        if (j !== i) return m;
+        const { dictated: _confirmed, ...row } = m;
+        return row;
+      }),
+    }));
   const setMedicine = (i: number, patch: Partial<MedicineDraft>) =>
     setDraft((d) => ({
       ...d,
@@ -364,9 +396,22 @@ function FinishVisitForm({
             Medicines today{" "}
             <span className="font-sans text-sm text-muted-foreground">optional</span>
           </legend>
-          <p className="text-sm text-muted-foreground">
-            e.g. Amlodipine 5 mg tablet · 1-0-0 · after food · 30 days
-          </p>
+          <div className="flex items-start justify-between gap-2">
+            <p className="text-sm text-muted-foreground">
+              e.g. Metformin 500 mg tablet · 1-0-1 · after food · 30 days
+            </p>
+            {/* Dictation level 2 (spec 07 G): rows appear as drafts to confirm. */}
+            <SpeechButton
+              label="medicines"
+              onInterim={setMedicinesHeard}
+              onFinal={addDictatedMedicines}
+            />
+          </div>
+          {medicinesHeard && (
+            <p className="text-sm italic text-muted-foreground" aria-live="polite">
+              {medicinesHeard}
+            </p>
+          )}
           {draft.medicines.map((m, i) => (
             <MedicineRow
               key={i}
@@ -374,12 +419,15 @@ function FinishVisitForm({
               medicine={m}
               errors={errors}
               onChange={(patch) => setMedicine(i, patch)}
+              {...(m.dictated ? { onConfirm: () => confirmMedicine(i) } : {})}
               onRemove={
-                draft.medicines.length > 1
+                draft.medicines.length > 1 || m.dictated
                   ? () =>
                       set(
                         "medicines",
-                        draft.medicines.filter((_, j) => j !== i),
+                        draft.medicines.length > 1
+                          ? draft.medicines.filter((_, j) => j !== i)
+                          : [emptyMedicine()],
                       )
                   : undefined
               }
@@ -418,10 +466,15 @@ function FinishVisitForm({
         <Button type="button" variant="outline" className="h-12 px-5 text-base" onClick={onCancel}>
           Not yet
         </Button>
+        {unconfirmed > 0 && (
+          <p className="text-sm text-muted-foreground sm:mr-auto sm:self-center">
+            Confirm or delete the dictated medicine{unconfirmed > 1 ? "s" : ""} to finish.
+          </p>
+        )}
         <Button
           type="button"
           className="h-12 px-5 text-base"
-          disabled={finish.isPending}
+          disabled={finish.isPending || unconfirmed > 0}
           onClick={() => void submit()}
         >
           {finish.isPending ? <Loader2 className="animate-spin" /> : <Check />}

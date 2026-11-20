@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { searchPatients } from "@/lib/fhir-client";
 import { sortPatientsByName, type FhirPatient } from "@/lib/patient";
+import { useClinicName } from "@/lib/visit-queries";
 
 export const Route = createFileRoute("/patients")({
   head: () => ({
@@ -35,6 +36,7 @@ function useDebouncedValue<T>(value: T, delay = 350): T {
 }
 
 function PatientsPage() {
+  const { name: clinicName } = useClinicName();
   const [search, setSearch] = useState("");
   const term = useDebouncedValue(search.trim());
   const [dialogOpen, setDialogOpen] = useState(false);
@@ -67,7 +69,7 @@ function PatientsPage() {
   };
 
   return (
-    <AppShell>
+    <AppShell title="Patients">
       <main className="mx-auto max-w-6xl px-4 py-8 sm:px-6 sm:py-10">
         <header className="flex flex-col gap-6 sm:flex-row sm:items-end sm:justify-between">
           <div>
@@ -75,7 +77,8 @@ function PatientsPage() {
               Patients
             </h1>
             <p className="mt-2 max-w-xl text-muted-foreground">
-              Swasthya Clinic's patient register — read from and saved to FHIR R4.
+              {clinicName ? `${clinicName}'s` : "The clinic's"} patient register — read from and
+              saved to FHIR R4.
             </p>
           </div>
           <Button size="lg" onClick={openCreate} className="px-5">

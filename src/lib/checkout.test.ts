@@ -62,6 +62,25 @@ describe("the follow-up request", () => {
     expect(days[1]!.times).not.toContain("13:00");
   });
 
+  it("skips the clinic's closed days, and widens a closed-days-only window to the next open day", () => {
+    const both = [
+      { start: "09:00", end: "13:00" },
+      { start: "17:00", end: "20:00" },
+    ];
+    const hours = { mon: both, tue: both, wed: both, thu: both, fri: both, sat: both, sun: [] };
+    const now = new Date("2026-12-01T09:00:00+05:30");
+    // 4–8 Dec: Sunday the 6th is closed.
+    expect(followUpSlots(followUpRequest(proposed)!, now, hours).map((d) => d.date)).toEqual([
+      "2026-12-04",
+      "2026-12-05",
+      "2026-12-07",
+      "2026-12-08",
+    ]);
+    // "Sunday" only → Monday the 7th.
+    const sundayOnly = { start: "2026-12-06", end: "2026-12-06" };
+    expect(followUpSlots(sundayOnly, now, hours).map((d) => d.date)).toEqual(["2026-12-07"]);
+  });
+
   it("books it: booked, start/end, participants accepted, the OPD added, no token", () => {
     const booked = bookFollowUp(proposed, "2026-12-06", "10:15", clinic);
     expect(booked).toMatchObject({
