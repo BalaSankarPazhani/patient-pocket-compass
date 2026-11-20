@@ -8,7 +8,7 @@ import { useTempUnit } from "@/hooks/use-temp-unit";
 import { formatClinicTime, formatDuration } from "@/lib/clinic-time";
 import { patientAgeText, patientDisplayName } from "@/lib/patient";
 import type { useVisitActions } from "@/lib/visit-queries";
-import { waitingMinutes, type Visit } from "@/lib/visits";
+import { isRecallDue, recallMinutes, waitingMinutes, type Visit } from "@/lib/visits";
 import { vitalsLine } from "@/lib/vitals-entry";
 import { cn } from "@/lib/utils";
 
@@ -135,7 +135,7 @@ export function VisitList({
                 "grid grid-cols-[3.5rem_minmax(0,1fr)] items-center gap-x-4 gap-y-2 border-b border-border px-4 py-3 last:border-b-0 sm:px-6 md:gap-y-0",
                 GRID[variant],
                 v.stage === "with-doctor" && "bg-primary/5",
-                v.stage === "ready" && "bg-signal/10",
+                (v.stage === "ready" || isRecallDue(v, now)) && "bg-signal/10",
               )}
             >
               <span
@@ -162,6 +162,16 @@ export function VisitList({
                 >
                   {v.reason || "—"}
                 </p>
+                {v.stage === "sent-out" && (
+                  <p className="mt-1 text-sm text-primary">
+                    Sent out{v.recallReason ? `: ${v.recallReason}` : ""} ·{" "}
+                    <span className={cn(isRecallDue(v, now) && "font-bold")}>
+                      {isRecallDue(v, now)
+                        ? "recall now"
+                        : `recall in ${recallMinutes(v, now)} min`}
+                    </span>
+                  </p>
+                )}
                 <VitalsLine visit={v} />
               </div>
 
@@ -191,7 +201,7 @@ export function VisitList({
               )}
 
               <span className="col-start-2 md:col-start-auto">
-                <StageChip stage={v.stage} />
+                <StageChip stage={v.stage} due={isRecallDue(v, now)} />
               </span>
 
               <div className="col-span-2 md:col-span-1">

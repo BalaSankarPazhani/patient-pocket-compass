@@ -220,7 +220,9 @@ const APPOINTMENT_TRANSITIONS: Partial<Record<AppointmentStatus, AppointmentStat
 const ENCOUNTER_TRANSITIONS: Partial<Record<EncounterStatus, EncounterStatus[]>> = {
   arrived: ["triaged", "in-progress", "cancelled"],
   triaged: ["in-progress", "cancelled"],
-  "in-progress": ["finished"],
+  "in-progress": ["finished", "onleave"],
+  // Sent out and recalled (spec 06 E): back with the doctor.
+  onleave: ["in-progress"],
 };
 
 export class IllegalTransitionError extends Error {
@@ -267,8 +269,13 @@ export function transitionEncounter(
   history.push({ status: to, period: { start: at } });
 
   const ending = to === "finished" || to === "cancelled";
+  // The recall extension belongs to the time out only.
+  const extension = (encounter["extension"] as { url?: string }[] | undefined)?.filter(
+    (x) => x.url !== RECALL_URL,
+  );
   return {
     ...encounter,
+    ...(encounter["extension"] ? { extension: extension?.length ? extension : undefined } : {}),
     status: to,
     statusHistory: history,
     period: { ...encounter.period, ...(ending ? { end: at } : {}) },
@@ -276,16 +283,113 @@ export function transitionEncounter(
 }
 
 // ---------------------------------------------------------------------------------------------
+// Send out and recall (spec 06 E)
+
+export const RECALL_URL = "https://phoenix-clinic.lovable.app/StructureDefinition/recall";
+
+export const SEND_OUT_REASONS = [
+  "Nebulisation",
+  "Observation after injection",
+  "Test",
+  "Dilation drops",
+  "Other",
+] as const;
+export type SendOutReason = (typeof SEND_OUT_REASONS)[number];
+export const RECALL_MINUTES = [10, 15, 20, 30, 45, 60] as const;
+export const SEND_OUT_NOTE_MAX = 100;
+
+export interface SendOut {
+  reason: SendOutReason;
+  /** Optional detail, e.g. "NS1 rapid test". */
+  note: string;
+  minutes: number;
+}
+
+/** "Nebulisation", "Test: NS1 rapid test", or the note alone for Other. */
+export function sendOutReasonText({ reason, note }: Pick<SendOut, "reason" | "note">): string {
+  const detail = note.trim();
+  if (reason === "Other") return detail || "Other";
+  return detail ? `${reason}: ${detail}` : reason;
+}
+
+/**
+ * The Encounter sent out: `onleave` (FHIR R4: patient temporarily absent), history appended, and
+ * the recall extension with recall-at (now + minutes) and recall-reason. Throws unless the patient
+ * is with the doctor.
+ */
+export function sendOutEncounter(encounter: FhirEncounter, out: SendOut, now: Date): FhirEncounter {
+  const next = transitionEncounter(encounter, "onleave", now);
+  const others = (next["extension"] as { url?: string }[] | undefined) ?? [];
+  return {
+    ...next,
+    extension: [
+      ...others,
+      {
+        url: RECALL_URL,
+        extension: [
+          {
+            url: "recall-at",
+            valueDateTime: toClinicIso(new Date(now.getTime() + out.minutes * 60_000)),
+          },
+          { url: "recall-reason", valueString: sendOutReasonText(out) },
+        ],
+      },
+    ],
+  };
+}
+
+/** When and why a sent-out patient is to be called back; null without the extension. */
+export function recallOf(encounter: FhirEncounter): { at: Date | null; reason: string } | null {
+  const ext = (
+    encounter["extension"] as
+      | {
+          url?: string;
+          extension?: { url?: string; valueDateTime?: string; valueString?: string }[];
+        }[]
+      | undefined
+  )?.find((x) => x.url === RECALL_URL);
+  if (!ext) return null;
+  const part = (url: string) => ext.extension?.find((x) => x.url === url);
+  return {
+    at: parseInstant(part("recall-at")?.valueDateTime),
+    reason: part("recall-reason")?.valueString ?? "",
+  };
+}
+
+/** True when a sent-out patient's recall time has come. */
+export function isRecallDue(visit: Visit, now: Date): boolean {
+  return (
+    visit.stage === "sent-out" &&
+    (visit.recallAt === null || visit.recallAt.getTime() <= now.getTime())
+  );
+}
+
+/** Whole minutes left until the recall (0 once due). */
+export function recallMinutes(visit: Visit, now: Date): number {
+  if (!visit.recallAt) return 0;
+  return Math.max(0, Math.ceil((visit.recallAt.getTime() - now.getTime()) / 60_000));
+}
+
+// ---------------------------------------------------------------------------------------------
 // Reading a day's visits
 
 export type Stage =
-  "with-doctor" | "ready" | "front-desk" | "checkout" | "booked" | "done" | "no-show" | "cancelled";
+  | "with-doctor"
+  | "sent-out"
+  | "ready"
+  | "front-desk"
+  | "checkout"
+  | "booked"
+  | "done"
+  | "no-show"
+  | "cancelled";
 
 export const STAGE_LABELS: Record<Stage, string> = {
   booked: "Booked",
   "front-desk": "Waiting for vitals",
   ready: "Ready for doctor",
   "with-doctor": "With doctor",
+  "sent-out": "Sent out",
   checkout: "Checkout",
   done: "Done",
   "no-show": "No-show",
@@ -321,6 +425,9 @@ export interface Visit {
   observations: FhirObservation[];
   /** The follow-up the doctor asked for on this visit (proposed, or booked at checkout). */
   followUp: FhirAppointment | null;
+  /** Sent out (spec 06 E): when to call back, and why; null otherwise. */
+  recallAt: Date | null;
+  recallReason: string | null;
 }
 
 function refId(ref: Reference | undefined, type: string): string | null {
@@ -341,6 +448,8 @@ function stageOf(appointment: FhirAppointment, encounter: FhirEncounter | null):
     switch (encounter.status) {
       case "in-progress":
         return "with-doctor";
+      case "onleave":
+        return "sent-out";
       case "triaged":
         return "ready";
       case "arrived":
@@ -416,6 +525,7 @@ export function toVisits(bundle: DayBundle): Visit[] {
       const encounter = encounters.get(a.id) ?? null;
       const patientId = refId(appointmentPatientRef(a), "Patient");
       const walkIn = a.appointmentType?.coding?.some((c) => c.code === "WALKIN") ?? false;
+      const recall = encounter?.status === "onleave" ? recallOf(encounter) : null;
       return {
         id: a.id,
         appointment: a,
@@ -436,6 +546,8 @@ export function toVisits(bundle: DayBundle): Visit[] {
         reason: a.reasonCode?.[0]?.text ?? "",
         observations: (encounter?.id && observations.get(encounter.id)) || [],
         followUp: (encounter?.id && followUps.get(encounter.id)) || null,
+        recallAt: recall?.at ?? null,
+        recallReason: recall ? recall.reason : null,
       };
     });
 }
@@ -444,6 +556,7 @@ const STAGE_ORDER: Stage[] = [
   "with-doctor",
   "ready",
   "front-desk",
+  "sent-out",
   "checkout",
   "booked",
   "done",
@@ -454,21 +567,21 @@ const STAGE_ORDER: Stage[] = [
 const time = (d: Date | null) => d?.getTime() ?? Number.POSITIVE_INFINITY;
 
 /**
- * Queue order: with doctor → ready for doctor → waiting for vitals (by arrival) → checkout (by
- * finish) → booked (by time) → done → no-show / cancelled. Ties fall back to the token.
+ * Queue order: with doctor → recalls due (by recall time) → ready for doctor → waiting for vitals
+ * (by arrival) → sent out, not yet due (by recall time) → checkout (by finish) → booked (by time)
+ * → done → no-show / cancelled. Ties fall back to the token.
  */
-export function sortQueue(visits: Visit[]): Visit[] {
+export function sortQueue(visits: Visit[], now: Date = new Date()): Visit[] {
+  const rank = (v: Visit) => (isRecallDue(v, now) ? 0.5 : STAGE_ORDER.indexOf(v.stage));
   const key = (v: Visit): number => {
     if (v.stage === "booked") return time(v.start);
     if (v.stage === "with-doctor") return time(v.calledInAt);
+    if (v.stage === "sent-out") return time(v.recallAt);
     if (v.stage === "done" || v.stage === "checkout") return time(v.finishedAt);
     return time(v.arrivedAt ?? v.start);
   };
   return [...visits].sort(
-    (a, b) =>
-      STAGE_ORDER.indexOf(a.stage) - STAGE_ORDER.indexOf(b.stage) ||
-      key(a) - key(b) ||
-      (a.token ?? 0) - (b.token ?? 0),
+    (a, b) => rank(a) - rank(b) || key(a) - key(b) || (a.token ?? 0) - (b.token ?? 0),
   );
 }
 
@@ -487,7 +600,9 @@ export interface QueueStats {
   /** Waiting for vitals. */
   frontDesk: number;
   withDoctor: number;
+  /** Waiting for vitals, ready for the doctor, or sent out (spec 06 E). */
   waiting: number;
+  sentOut: number;
   /** Mean minutes from arrival to called in, over visits that were called in. */
   averageWait: number | null;
   /** Minutes the longest-waiting patient (arrived or ready) has waited so far. */
@@ -509,7 +624,8 @@ export function queueStats(visits: Visit[], now: Date): QueueStats {
     checkout: count("checkout"),
     frontDesk: count("front-desk"),
     withDoctor: count("with-doctor"),
-    waiting: count("front-desk") + count("ready"),
+    waiting: count("front-desk") + count("ready") + count("sent-out"),
+    sentOut: count("sent-out"),
     averageWait: waits.length
       ? Math.round(waits.reduce((sum, w) => sum + w, 0) / waits.length)
       : null,
@@ -517,13 +633,20 @@ export function queueStats(visits: Visit[], now: Date): QueueStats {
   };
 }
 
-/** Who the doctor should call next: the longest-waiting ready patient, else the longest arrived. */
-export function nextToCall(visits: Visit[]): Visit | null {
+/**
+ * Who the doctor should call next: a sent-out patient whose recall is due (earliest first), else
+ * the longest-waiting ready patient, else the longest arrived.
+ */
+export function nextToCall(visits: Visit[], now: Date = new Date()): Visit | null {
+  const recall =
+    visits
+      .filter((v) => v.encounter && isRecallDue(v, now))
+      .sort((a, b) => time(a.recallAt) - time(b.recallAt))[0] ?? null;
   const byArrival = (stage: Stage) =>
     visits
       .filter((v) => v.stage === stage && v.encounter)
       .sort((a, b) => time(a.arrivedAt) - time(b.arrivedAt))[0] ?? null;
-  return byArrival("ready") ?? byArrival("front-desk");
+  return recall ?? byArrival("ready") ?? byArrival("front-desk");
 }
 
 /** Minutes waited so far for a patient still waiting; null otherwise. */
@@ -547,7 +670,7 @@ export function canCheckIn(visit: Visit, now: Date): boolean {
   return visit.stage === "booked" || visit.appointment.status === "arrived";
 }
 
-const OPEN_FIRST: Stage[] = ["with-doctor", "ready", "front-desk", "checkout", "done"];
+const OPEN_FIRST: Stage[] = ["with-doctor", "sent-out", "ready", "front-desk", "checkout", "done"];
 
 /**
  * The patient's checked-in visit today, for the patient page's visit header: `preferId` (the

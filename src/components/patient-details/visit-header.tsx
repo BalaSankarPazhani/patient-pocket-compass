@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { CheckCheck, DoorOpen, Loader2, TriangleAlert } from "lucide-react";
+import { CheckCheck, DoorOpen, Loader2, LogOut, TriangleAlert } from "lucide-react";
 
 import { sourceAnchor } from "@/components/patient-details/reveal";
 import { SectionError } from "@/components/patient-details/section-state";
@@ -26,7 +26,7 @@ import {
   smokingStatusQuery,
 } from "@/lib/patient-queries";
 import { useVisitActions } from "@/lib/visit-queries";
-import type { Visit } from "@/lib/visits";
+import { isRecallDue, type Visit } from "@/lib/visits";
 import { cn } from "@/lib/utils";
 
 const SEX = { male: "Male", female: "Female", other: "Other", unknown: "Unknown" } as const;
@@ -150,7 +150,9 @@ export function PatientHeader({ patientId, visit, now }: HeaderProps) {
 
   const name = patientDisplayName(patient);
   const callable =
-    role === "doctor" && visit && (visit.stage === "ready" || visit.stage === "front-desk");
+    role === "doctor" &&
+    visit &&
+    (visit.stage === "ready" || visit.stage === "front-desk" || visit.stage === "sent-out");
   const pending = visit ? actions.pendingIds.has(visit.id) : false;
   const wait = visit ? waitText(visit, now) : null;
   const age = patientAgeText(patient);
@@ -193,7 +195,7 @@ export function PatientHeader({ patientId, visit, now }: HeaderProps) {
               <span className="mr-1.5 font-sans text-base text-muted-foreground">Token</span>
               {visit.token ?? "—"}
             </span>
-            <StageChip stage={visit.stage} />
+            <StageChip stage={visit.stage} due={isRecallDue(visit, now)} />
           </div>
         )}
       </div>
@@ -210,6 +212,15 @@ export function PatientHeader({ patientId, visit, now }: HeaderProps) {
                 <> · finished {formatClinicTime(visit.finishedAt)}</>
               )}
             </p>
+            {visit.stage === "sent-out" && (
+              <p className="mt-1 text-base font-medium text-primary">
+                Sent out
+                {visit.recallReason
+                  ? ` for ${visit.recallReason.charAt(0).toLowerCase()}${visit.recallReason.slice(1)}`
+                  : ""}
+                {visit.recallAt && <> · recall {formatClinicTime(visit.recallAt)}</>}
+              </p>
+            )}
           </div>
           {callable && (
             <Button
@@ -257,16 +268,21 @@ export function PatientHeader({ patientId, visit, now }: HeaderProps) {
   );
 }
 
-/** The doctor's sticky bottom bar while the patient is with them: opens the Finish visit panel. */
+/**
+ * The doctor's sticky bottom bar while the patient is with them: Send out (and recall, spec 06 E)
+ * and the Finish visit panel.
+ */
 export function FinishVisitBar({
   visit,
   name,
   now,
+  onSendOut,
   onFinish,
 }: {
   visit: Visit;
   name: string;
   now: Date;
+  onSendOut: () => void;
   onFinish: () => void;
 }) {
   return (
@@ -289,6 +305,14 @@ export function FinishVisitBar({
             </span>
           )}
         </span>
+        <Button
+          variant="outline"
+          className="h-12 shrink-0 bg-card px-4 text-base"
+          onClick={onSendOut}
+          aria-label={`Send out ${name}`}
+        >
+          <LogOut /> <span className="hidden sm:inline">Send out</span>
+        </Button>
         <Button className="h-12 shrink-0 px-5 text-base" onClick={onFinish}>
           <CheckCheck /> Finish visit
         </Button>

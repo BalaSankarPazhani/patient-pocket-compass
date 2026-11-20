@@ -69,21 +69,33 @@ interface Props {
  * transaction; on failure the panel stays open with everything typed. Closing it ("Not yet")
  * keeps what was typed for as long as the patient page is open.
  */
+/**
+ * Drafts by visit, for this browser tab: what was typed survives sending the patient out and
+ * coming back to the page (spec 06 E). In memory only; dropped once the visit is finished.
+ */
+const drafts = new Map<string, FinishVisitDraft>();
+
 export function FinishVisitPanel({ visit, now, open, onOpenChange, onFinished }: Props) {
   const isMobile = useIsMobile();
   const name = visit.patient ? patientDisplayName(visit.patient) : "Patient";
   // Held here, not in the form: the sheet unmounts its content when closed.
-  const [draft, setDraft] = useState<FinishVisitDraft>(() => ({
-    complaint: visit.reason,
-    findings: "",
-    plan: "",
-    diagnoses: [],
-    stillActive: [],
-    investigations: [],
-    medicines: [emptyMedicine()],
-    followUp: "none",
-    followUpFor: "",
-  }));
+  const [draft, setDraft] = useState<FinishVisitDraft>(
+    () =>
+      drafts.get(visit.id) ?? {
+        complaint: visit.reason,
+        findings: "",
+        plan: "",
+        diagnoses: [],
+        stillActive: [],
+        investigations: [],
+        medicines: [emptyMedicine()],
+        followUp: "none",
+        followUpFor: "",
+      },
+  );
+  useEffect(() => {
+    drafts.set(visit.id, draft);
+  }, [visit.id, draft]);
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent
@@ -107,7 +119,10 @@ export function FinishVisitPanel({ visit, now, open, onOpenChange, onFinished }:
           draft={draft}
           setDraft={setDraft}
           onCancel={() => onOpenChange(false)}
-          onDone={onFinished}
+          onDone={() => {
+            drafts.delete(visit.id);
+            onFinished();
+          }}
         />
       </SheetContent>
     </Sheet>

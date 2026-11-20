@@ -41,6 +41,9 @@ export function QueueTiles({
             {t.key === "done" && stats && stats.checkout > 0 && (
               <dd className="mt-1.5 text-sm text-muted-foreground">{stats.checkout} at checkout</dd>
             )}
+            {t.key === "waiting" && stats && stats.sentOut > 0 && (
+              <dd className="mt-1.5 text-sm text-muted-foreground">{stats.sentOut} sent out</dd>
+            )}
           </div>
         ))}
       </dl>

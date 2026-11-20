@@ -65,10 +65,12 @@ import {
   buildAppointment,
   buildCheckInEncounter,
   nextToken,
+  sendOutEncounter,
   tokenValue,
   transitionAppointment,
   transitionEncounter,
   type ClinicRefs,
+  type SendOut,
   type FhirAppointment,
   type FhirEncounter,
   type Reference,
@@ -200,16 +202,19 @@ const visitDate = (visit: Visit) => clinicDate(visit.start ?? new Date());
 // Status changes
 
 /**
- * Status changes from a queue row. Finishing a visit is not one of them: it always goes through
+ * Status changes from a queue row (and the doctor's bar: Send out, spec 06 E; Call in brings a
+ * sent-out patient back and drops the recall). Finishing a visit is not one of them: it always goes through
  * the patient page's Finish visit panel (notes, diagnoses, follow-up), and checkout through the
  * checkout panel.
  */
-export type VisitAction = "check-in" | "send-to-doctor" | "call-in" | "no-show" | "cancel";
+export type VisitAction =
+  "check-in" | "send-to-doctor" | "call-in" | "send-out" | "no-show" | "cancel";
 
 const ACTION_DONE: Record<VisitAction, string> = {
   "check-in": "Checked in",
   "send-to-doctor": "Sent to the doctor",
   "call-in": "Called in",
+  "send-out": "Sent out",
   "no-show": "Marked no-show",
   cancel: "Appointment cancelled",
 };
@@ -238,9 +243,14 @@ function plan(
   now: Date,
   clinic: ClinicRefs | null,
   token?: string,
+  sendOut?: SendOut,
 ): Planned {
   const { appointment, encounter } = visit;
   switch (action) {
+    case "send-out":
+      if (!encounter) throw new Error("Check the patient in first.");
+      if (!sendOut) throw new Error("Choose why and when to recall.");
+      return { encounter: sendOutEncounter(encounter, sendOut, now) };
     case "check-in": {
       if (!clinic) throw new Error("The clinic's records aren't loaded.");
       return {
@@ -280,7 +290,15 @@ export function useVisitActions() {
 
   const mutation = useMutation({
     mutationKey: VISIT_MUTATION,
-    mutationFn: async ({ action, visit }: { action: VisitAction; visit: Visit }) => {
+    mutationFn: async ({
+      action,
+      visit,
+      sendOut,
+    }: {
+      action: VisitAction;
+      visit: Visit;
+      sendOut?: SendOut | undefined;
+    }) => {
       const now = new Date();
       // Only check-in writes clinic references; the lookup is cached for the session.
       const clinic = action === "check-in" ? await queryClient.fetchQuery(clinicQuery) : null;
@@ -293,7 +311,7 @@ export function useVisitActions() {
         const day = await getDayVisits(start, end);
         token = tokenValue(date, nextToken(date, day.appointments));
       }
-      const next = plan(action, visit, now, clinic, token);
+      const next = plan(action, visit, now, clinic, token, sendOut);
       const saved: { appointment?: FhirAppointment; encounter?: FhirEncounter } = {};
       const saveAppointment = async () => {
         if (next.appointment) saved.appointment = await updateResource(next.appointment);
@@ -315,7 +333,7 @@ export function useVisitActions() {
       }
       return { saved, date };
     },
-    onMutate: async ({ action, visit }) => {
+    onMutate: async ({ action, visit, sendOut }) => {
       const date = visitDate(visit);
       const key = dayVisitsKey(date);
       await queryClient.cancelQueries({ queryKey: key });
@@ -334,7 +352,7 @@ export function useVisitActions() {
           action === "check-in" && visit.token === null
             ? tokenValue(date, nextToken(date, previousDay))
             : undefined;
-        const next = plan(action, visit, new Date(), placeholderClinic, token);
+        const next = plan(action, visit, new Date(), placeholderClinic, token, sendOut);
         if (next.encounter && !next.encounter.id) {
           optimisticEncounterId = `${OPTIMISTIC_PREFIX}${visit.id}`;
           next.encounter = { ...next.encounter, id: optimisticEncounterId };
@@ -376,8 +394,10 @@ export function useVisitActions() {
   }).filter((id): id is string => Boolean(id));
 
   return {
-    run: (action: VisitAction, visit: Visit) => mutation.mutate({ action, visit }),
-    runAsync: (action: VisitAction, visit: Visit) => mutation.mutateAsync({ action, visit }),
+    run: (action: VisitAction, visit: Visit, sendOut?: SendOut) =>
+      mutation.mutate({ action, visit, sendOut }),
+    runAsync: (action: VisitAction, visit: Visit, sendOut?: SendOut) =>
+      mutation.mutateAsync({ action, visit, sendOut }),
     pendingIds: new Set(pendingIds),
   };
 }

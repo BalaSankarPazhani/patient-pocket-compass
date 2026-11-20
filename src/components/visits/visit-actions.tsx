@@ -201,7 +201,9 @@ export function VisitActions({
     );
   }
 
-  const callable = (visit.stage === "ready" || visit.stage === "front-desk") && visit.encounter;
+  const callable =
+    (visit.stage === "ready" || visit.stage === "front-desk" || visit.stage === "sent-out") &&
+    visit.encounter;
   return (
     <div className="flex items-center justify-end gap-1">
       {callable && (
