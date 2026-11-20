@@ -26,7 +26,7 @@ deletes them although they are dated later; a follow-up that has already been ch
 
 ## Codio report
 
-Commits: `stage7b(1)` c1615ef · `stage7b(2)` 8d57515 · `stage7b(3)` 8781ebe · `stage7b(docs)` (this report).
+Commits: `stage7b(1)` c1615ef · `stage7b(2)` 8d57515 · `stage7b(3)` 8781ebe · `stage7b(docs)` 2678775 · `stage7b(3b)` (list + split label) · `stage7b(docs)` (this update).
 
 ### 1. `--clear` deleted another day's Encounters
 
@@ -108,28 +108,40 @@ clears.
 "continue" count as stated; "every 6 hours" and "after food" do not, so the days are still appended.
 `counter.test.ts`: the fallback line doesn't repeat the days.
 
-### 3. Lanes: arrived with no Encounter
+### 3. Lanes and list: arrived with no Encounter
 
 **What changed.** `visitRecordMissing(visit)` (`visits.ts`) is true for an Appointment that is `arrived` or
-`checked-in` with no Encounter. On a lane card such a visit stays in Waiting for vitals with a red border. Instead
-of Check in it shows an outlined destructive button, "⚠ Visit record missing — check in again" (aria-label "Visit
-record missing for <name>. Check in again"). It runs the same re-check-in as before, which creates just the
-Encounter.
+`checked-in` with no Encounter. Such a visit never gets the ordinary Check in. `MissingRecordAction`
+(`visit-actions.tsx`) shows a small red "⚠ Visit record missing" line above a normal **Check in again** button, in
+both places:
+
+- **Lanes:** the visit stays in Waiting for vitals, and its card has a red border.
+- **List:** the row has a light destructive tint.
+
+The button's aria-label is "Check in <name> again", and `aria-describedby` points at the red line. It runs the same
+re-check-in as before, which creates just the Encounter.
+
+Round 2 (Bala, 20 Nov): first version was one outlined button "Visit record missing — check in again", which
+wrapped to 4 lines in a 165 px lane; split into line + button, and applied to the list.
 
 **Verified.**
 - `visits.test.ts`: only arrived or checked-in visits without an Encounter are flagged, and they stay in the
   front-desk lane.
-- `visit-actions.test.tsx` (new): the card has no "Check in …" button but has the attention button, which runs
-  `check-in`; a booked visit still gets the ordinary Check in.
-- Headless Chromium against the dev server and the real day (20 Nov, 1280 px, front desk, lanes). Token 7's
-  Encounter and vitals were removed **in the browser** with CDP `Fetch` interception on the day request; the tenant
-  was not touched. Meenakshi Ammal's card sits in "Waiting for vitals 3" with border `rgb(180, 35, 24)`, no Check in,
-  and the attention button. The only "Check in" buttons on the page are the three booked visits. Screenshot:
-  `07b-screens/lanes-visit-record-missing-1280.png`.
+- `visit-actions.test.tsx`, run for both the card and the row layout: there is no "Check in <name>" button, the red
+  line is present, "Check in <name> again" is described by that line and runs `check-in`, and a booked visit still
+  gets the ordinary Check in.
+- Headless Chromium against the dev server and the real 20 Nov day (browser clock shifted to 23:30 IST because the
+  check ran after midnight), 1280 px, front desk. Token 7's Encounter and vitals were removed **in the browser**
+  with CDP `Fetch` interception; the tenant was not touched.
+  - Lanes: the red line takes 1 line, and the button is 40 px tall on a single line. The card has the red border
+    and no plain Check in.
+  - List: the button is 44 px tall, and the row is tinted with no plain Check in.
+  - Page width is 1265 in both views, so there is no horizontal scroll.
+  - Screenshots: `07b-screens/lanes-visit-record-missing-1280.png` and `07b-screens/list-visit-record-missing-1280.png`.
 
 ### Checks
 
-- `bun run test`: 388 passed (was 371 on 0.10.0).
+- `bun run test`: 390 passed (was 371 on 0.10.0).
 - `tsc --noEmit`: clean.
 - `bun run build`: OK.
 - Lint: 32 errors / 6 warnings, the same as the baseline measured at the start. Every file I added or changed is
@@ -139,12 +151,8 @@ Encounter.
 **Tenant at the end.** 20 Nov is as it was at session start (13 appointments); 25 Nov and 27 Nov have 0. No ZZTest
 records were created.
 
-### Not done / for Bala
+### Docs updated
 
-- **List view.** The list's row still offers "Check in" for an arrived visit with no Encounter. The brief named
-  the lanes only. Applying the same flag to the row is a few lines if you want it.
-- **The label wraps** to four lines in a 165 px lane at 1280 px (see the screenshot). It is still legible; a
-  shorter label would need different wording from the brief's.
 - **Docs.** `docs/operations.md` (script table and demo-day runbook: dry-run first), `README.md` (operator
   scripts) and `docs/requirements.md` (CL-27) were updated. `fhir-api.md` lists no script queries, so it is
   unchanged.
