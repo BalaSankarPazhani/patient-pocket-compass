@@ -5,7 +5,7 @@ Versions are per stage (0.x while in the challenge). Dates are IST.
 
 ## [Unreleased]
 
-Stage 7 — front desk and patient-facing, Parts 1–3 (spec 07 A, B, D, H; F, C, D banner; E).
+Stage 7 — front desk and patient-facing, Parts 1–4 (spec 07 A, B, D, H; F, C, D banner; E; G).
 
 ### Added
 - **Swimlanes for the front desk** (07 A): Booked · Waiting for vitals · Ready for doctor · With doctor · Sent out ·
@@ -38,6 +38,12 @@ Stage 7 — front desk and patient-facing, Parts 1–3 (spec 07 A, B, D, H; F, C
   Capture / Retake, or a file (phones open the camera); a required box "The patient agreed to a photo, for
   identification at this clinic only." The photo is cropped square (WebP 480 px) and saved with the patient in one
   transaction; the camera stops as soon as the dialog closes. No camera → nothing breaks.
+- **Dictating medicines** (07 G, level 2): a mic on Finish visit's Medicines. "Amlodipine 5 mg, one zero zero, after
+  food, thirty days. Next. Paracetamol 650 SOS for three days." becomes two rows from the catalogue, with anything not
+  said taken from the catalogue's default. Patterns in words or digits, once/twice/thrice/four times a day, at night,
+  every N hours, SOS, weekly, once; food; eye/ear/nose site; days, weeks, a month, continue; half and one and a half.
+  Rows arrive as drafts ("Dictated — check", dashed turmeric) showing what was heard and any words not understood;
+  each must be confirmed (✓) or deleted before Finish visit is enabled. Nothing dictated is saved unconfirmed.
 - **One safe image path** (07 F): every image is decoded in the browser and re-encoded on a canvas (QR → PNG ≤ 600 px,
   banner → WebP ≤ 1600 × 400), which strips EXIF; only PNG, JPEG and WebP (checked by their bytes), ≤ 5 MB in, ≤ 300 KB
   out; never SVG. Stored as FHIR `Binary` and served raw through the proxy.

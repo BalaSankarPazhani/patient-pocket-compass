@@ -470,4 +470,44 @@ afterwards.
 
 ### Part 4 (G)
 
-_To be filled in._
+Commits `stage7(G)`, `stage7(docs)`, this report.
+
+**What changed** — `dictate-medicines.ts`: `splitMedicines` (next / next medicine / sentence ends), Indian-English
+number words (incl. "half", "one and a half", "six fifty" → 650, "twenty one"), phrase finder for how often (first
+said wins), food, site, durations and amount + unit (a count of tablets/capsules/drops etc. > 10 is read as a
+strength, so "500 capsule" isn't 500 capsules), then the best catalogue match among the remaining words (the generic
+name must match; strength and form words raise the score; edit distance ≤ 2 on long names forgives "amlodepine");
+no match → free text from the words before the first understood phrase; leftover words reported. `MedicineDraft`
+gained `dictated?: {heard, unparsed}`; `checkFinishVisit` refuses rows that still carry it. `dictation.tsx`: the level-1
+mic became a generic `SpeechButton` (same `en-IN` service, tooltip "Dictation uses your browser's speech service",
+hidden without speech recognition); `DictationButton` wraps it unchanged in behaviour. `MedicineRow`: draft styling,
+Heard: “…”, Not understood, ✓ Confirm; the row's ✕ also works on a single dictated row. Finish visit: mic beside the
+helper line, interim words shown, rows appended to the per-visit draft (an untouched empty row is replaced), "Finish
+visit" disabled with "Confirm or delete the dictated medicines to finish."
+
+**Verification**
+
+| Criterion | Result |
+|---|---|
+| G4 ≥ 20 phrases | ✅ 31 tests: the spec's three examples; 1-0-1 in words / digits / "dash"; once a day, daily, twice, thrice, three times, four times (→ every 6 h), at night, bedtime, every 8 hours, SOS, when needed, as needed (inhaler), once; before/after food, empty stomach; left eye, both ears; N days, two weeks, a week, a month, long term, continue; half and one and a half; "six fifty"; no duration → catalogue default; unknown name → free text; words not understood; an unsupported interval reported; near-miss name; no site on an oral medicine; two medicines in one utterance |
+| G3 drafts must be confirmed | ✅ unit test (`checkFinishVisit` refuses) and end to end: two rows "Dictated — check", Finish disabled with the reason; editing row 2's days kept both as drafts; after ✓ on both, Finish enabled |
+| G1 mic, same rules | ✅ shown on Medicines with the level-1 tooltip; Web Speech can't run headless, so a stub `webkitSpeechRecognition` (injected with `addScriptToEvaluateOnNewDocument`) delivered one final result — the real button → parser → draft path ran |
+| G3 drafts survive Send out | by construction: they live in the same per-visit `drafts` map as everything typed (Stage 6); not separately clicked through |
+| End to end (spec's CDP run) | ✅ ZZTest patient with a fake-camera photo → walk-in → send to doctor → call in → two dictated medicines confirmed → Finish = one `POST /api/fhir` → desk checkout shows the demo QR ("last changed 20 Nov, 9:19 pm") → Show medicines: "Take 1 tablet in the morning, after food, for 30 days" / "Take 1 tablet when needed, after food, for 2 days" (2 = my edit in the draft) |
+| Network | ✅ queue: one request per 15 s refresh (Part 1 measurement, unchanged since — no queue code touched after A); counter: 0 FHIR requests |
+| tests / tsc / build / lint | ✅ 371 tests (286 at the start of Stage 7), tsc clean, build OK, lint 32 errors / 6 warnings = baseline |
+| Tenant clean | ✅ ZZTest patient removed by an exact-id list found from its Patient id (2 MedicationRequests, the note, Encounter, Appointment, Patient, photo Binary); both test photo Binaries 410; demo day `--clear`ed (78 deleted); `seed-clinic --payment-qr` → letterhead / hours / QR as seeded; 0 appointments on 25 Nov, 0 ZZTest patients; no banner |
+
+**Notes**
+
+1. Screenshots: `07-screens/finish-dictated-drafts-1280` was taken on demo visit token 6 (dictated, then "Not yet",
+   nothing saved; the demo day was cleared afterwards).
+2. Free-text rows from dictation have no amount (the catalogue has no default for them), so the row asks for one before
+   Finish — the doctor fills it while checking.
+
+**Proposed scar-tissue entry**
+
+- **[phoenix] Web Speech can't run headless — stub the constructor, not the parser.** Injecting a fake
+  `webkitSpeechRecognition` (start → one `onresult` with `isFinal`, then `onend`) via
+  `Page.addScriptToEvaluateOnNewDocument` exercises the real mic button, parser and UI. Same trick works for any
+  browser-only API the CI box lacks.

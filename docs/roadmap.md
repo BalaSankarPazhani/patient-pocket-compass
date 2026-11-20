@@ -16,7 +16,7 @@ Plan to the Medblocks FHIR challenge: demo-ready **Nov 25 (T-7)**, video **Dec 1
 | 4 | Doctor's view: today vs last visit, labs panel (HbA1c, eGFR trends), compact problems/meds, finish-visit note, correct vitals | 0.7.0 | ✅ |
 | 5 | Front-desk loop: no duplicates, checkout, follow-up, A5 Rx slip, payment setting (off by default), dictation | 0.8.0 | ✅ |
 | 6 | Prescribing: medicine catalogue, structured dosage, reminder actions, investigations, send out and recall | 0.9.0 | ✅ |
-| **7** | **Front desk and patient-facing: swimlanes, Show to patient / counter screen, letterhead and hours (Part 1); payment QR and images (2); patient photo (3); dictating medicines (4)** | 0.10.0 | 📝 Parts 1–3 in review |
+| **7** | **Front desk and patient-facing: swimlanes, Show to patient / counter screen, letterhead and hours (Part 1); payment QR and images (2); patient photo (3); dictating medicines (4)** | 0.10.0 | 📝 Parts 1–4 in review |
 | 8 | Login and roles enforced by the proxy; the doctor's digital signature | — | ⏳ planned |
 | 9 | Dashboards | — | ⏳ planned |
 | 10 | Waiting-room TV; MedGemma "check during this visit" (optional, off by default) — if time | — | ⏳ if time |

@@ -34,6 +34,10 @@ and what is knowingly not — so nobody mistakes the prototype for a production 
   only through ABHA consent (ABDM HIE-CM): the patient approves each request in their consent manager, for a stated
   purpose and time window, and Phoenix as HIU would fetch nothing outside it (architecture.md §7). Until then the
   "No consent model" gap below stands.
+- **Dictated medicines are drafts.** Level-2 dictation turns speech into medicine rows, but every row arrives marked
+  "Dictated — check" with what was heard and the words not understood; Finish visit stays disabled, and the finish
+  check refuses, until each is confirmed or deleted. Editing a field does not confirm it. Nothing dictated is saved
+  unconfirmed.
 - **Clinical suggestions stay suggestions.** Reminder actions add investigations and advice only, never a diagnosis
   or a medicine; the medicine catalogue's default doses are adult demo values the doctor confirms, not prescribing
   guidance.
@@ -74,7 +78,7 @@ and what is knowingly not — so nobody mistakes the prototype for a production 
 | No consent model | — | Synthetic data | `Consent` resources, purpose-of-use |
 | Clinical free text: visit notes, free-text diagnoses and medicines are stored as typed | Real patient details could be typed into a shared, unauthenticated tenant | Synthetic data only — never type real patients' details, in testing or in the demo | Authenticated, audited writes; a real tenant per clinic |
 | Patient photos: the cast's are public files; photos taken in Phoenix are `Binary`s behind the same **open** proxy | Anyone who can reach the app can fetch them (by id) | Cast photos are AI-generated faces of non-existent people; photos taken in the app are of test patients only (`ZZTest`), never real people, and are stored only with the consent box ticked | Authenticated proxy (Stage 8); photos only for logged-in staff |
-| **Dictation audio** goes to the browser vendor's speech service (Chrome/Edge: Google/Microsoft) when the doctor taps the mic | Spoken clinical details leave the clinic, outside Phoenix's control | Demo data only — never dictate real patients; the button says so in its tooltip and is hidden where the browser has no speech recognition | On-device or self-hosted speech recognition under a data-processing agreement |
+| **Dictation audio** (notes, and since 07 G the medicines) goes to the browser vendor's speech service (Chrome/Edge: Google/Microsoft) when the doctor taps the mic | Spoken clinical details leave the clinic, outside Phoenix's control | Demo data only — never dictate real patients; the button says so in its tooltip and is hidden where the browser has no speech recognition | On-device or self-hosted speech recognition under a data-processing agreement |
 | **Settings without authentication**: anyone with the URL can open `/settings` and change payment recording, the letterhead and hours, or **swap the payment QR** | A stranger could turn on payment recording, change the default fee, or replace the QR so payments go elsewhere |  Same as "No authentication"; changes use `If-Match`, Off is the default, and the QR shows when it last changed | Settings restricted to an admin role |
 | Duplicate check reveals that a name, mobile or email is registered (with age, sex, masked mobile, last visit) | Enumeration of patients by anyone using the form | Synthetic data; no authentication anyway | Behind login; rate-limited |
 
