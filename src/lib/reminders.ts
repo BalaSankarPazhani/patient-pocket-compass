@@ -17,6 +17,7 @@ import {
   type TileReading,
   type VitalTile,
 } from "./clinical";
+import { findInvestigation } from "./investigations";
 import { ageInYears } from "./patient";
 import { celsiusToFahrenheit, type TempUnit } from "./vitals-entry";
 
@@ -27,6 +28,8 @@ export interface ReminderSource {
   kind: "condition" | "medication" | "lab" | "vital" | "smoking";
   id: string;
   label: string;
+  /** The FHIR record, e.g. "Condition/123" or "Observation/abc", when known. */
+  reference?: string;
 }
 
 export interface Reminder {
@@ -110,10 +113,14 @@ function findNsaid(meds: MedicationRow[]): { med: MedicationRow; drug: string } 
   return null;
 }
 
-/** "twice daily" from an Indian 1-0-1 style dosage; null when it isn't written that way. */
+/**
+ * "twice daily" from an Indian 1-0-1 style dosage, at the start ("1-0-1 after food") or as a
+ * part of a structured dosage's text ("1 tablet · 1-0-½ · after food"); null otherwise.
+ */
 export function frequencyText(dosage: string | null): string | null {
+  const slot = "(\\d*½|\\d+(?:[./]\\d)?)";
   const m = dosage
-    ? /^\s*(\d+(?:\/\d)?)\s*-\s*(\d+(?:\/\d)?)\s*-\s*(\d+(?:\/\d)?)\b/.exec(dosage)
+    ? new RegExp(`(?:^|·)\\s*${slot}\\s*-\\s*${slot}\\s*-\\s*${slot}(?![\\d.])`).exec(dosage)
     : null;
   if (!m) return null;
   const times = [m[1], m[2], m[3]].filter((x) => x !== "0").length;
@@ -149,16 +156,19 @@ const labSource = (v: LabValue & { row: LabRow }): ReminderSource => ({
   kind: "lab",
   id: v.row.key,
   label: v.row.name,
+  reference: `Observation/${v.id}`,
 });
 const problemSource = (c: ConditionRow): ReminderSource => ({
   kind: "condition",
   id: c.id,
   label: c.name,
+  reference: `Condition/${c.id}`,
 });
-const vitalSource = (key: TileKey, label: string): ReminderSource => ({
+const vitalSource = (key: TileKey, label: string, reading?: TileReading): ReminderSource => ({
   kind: "vital",
   id: key,
   label,
+  ...(reading?.id ? { reference: `Observation/${reading.id}` } : {}),
 });
 
 // ---------------------------------------------------------------------------------------------
@@ -246,7 +256,7 @@ const bpAboveTarget: Rule = ({ problems, tiles }) => {
     id: "R4",
     title: "BP above target",
     why: `Today ${bpText(bp.today)}${bp.last ? `; last ${bpText(bp.last)}` : ""}`,
-    sources: [vitalSource("bloodPressure", "Blood pressure"), problemSource(condition)],
+    sources: [vitalSource("bloodPressure", "Blood pressure", bp.today), problemSource(condition)],
   };
 };
 
@@ -259,7 +269,7 @@ const lowSpo2: Rule = ({ tiles }) => {
     id: "R5",
     title: "Low oxygen saturation",
     why: `Today ${spo2.today.values[0]} %${last}`,
-    sources: [vitalSource("oxygenSaturation", "SpO₂")],
+    sources: [vitalSource("oxygenSaturation", "SpO₂", spo2.today)],
   };
 };
 
@@ -274,8 +284,13 @@ const feverOnNsaid: Rule = ({ tiles, medications, tempUnit }) => {
     title: "Fever while on an NSAID",
     why: `${tempText(temp.today.values[0]!, tempUnit)} today; ${nsaid.drug} on the list — consider dengue season`,
     sources: [
-      vitalSource("temperature", "Temperature"),
-      { kind: "medication", id: nsaid.med.id, label: nsaid.med.name },
+      vitalSource("temperature", "Temperature", temp.today),
+      {
+        kind: "medication",
+        id: nsaid.med.id,
+        label: nsaid.med.name,
+        reference: `MedicationRequest/${nsaid.med.id}`,
+      },
     ],
   };
 };
@@ -302,7 +317,12 @@ const hypoRisk: Rule = ({ birthDate, today, medications, labs }) => {
     title: "Hypoglycaemia risk",
     why: `${age} y on ${drug}${freq ? ` ${freq}` : ""}; ${evidence.join("; ")}`,
     sources: [
-      { kind: "medication", id: med.id, label: med.name },
+      {
+        kind: "medication",
+        id: med.id,
+        label: med.name,
+        reference: `MedicationRequest/${med.id}`,
+      },
       ...[lowA1c, lowFasting].filter((v) => v !== null).map(labSource),
     ],
   };
@@ -315,7 +335,14 @@ const smoker: Rule = ({ smoking }) => {
     id: "R8",
     title: "Smoker",
     why: `${smoking.text} — offer cessation advice`,
-    sources: [{ kind: "smoking", id: smoking.id, label: "Smoking status" }],
+    sources: [
+      {
+        kind: "smoking",
+        id: smoking.id,
+        label: "Smoking status",
+        reference: `Observation/${smoking.id}`,
+      },
+    ],
   };
 };
 
@@ -361,4 +388,65 @@ export function checkDuringVisit(input: ReminderInput): Reminder[] {
 /** One rule on its own, for tests. */
 export function runRule(id: ReminderId, input: ReminderInput): Reminder | null {
   return RULES[id](input);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Actions in Finish visit (spec 06 D). The rules suggest what to check or advise; no action ever
+// adds a diagnosis or a medicine.
+
+export type ReminderAction =
+  /** Adds an investigation (by its key in investigations.ts) to the visit. */
+  | { kind: "investigation"; key: string; label: string; button: string }
+  /** Appends text to Plan / advice: the reminder itself ("Note to plan") or a plain sentence. */
+  | { kind: "plan"; text: string; button: string };
+
+const investigation = (key: string, label?: string): ReminderAction => {
+  const name = label ?? findInvestigation(key)?.label ?? key;
+  return { kind: "investigation", key, label: name, button: `+ Investigation: ${name}` };
+};
+const noteToPlan = (r: Reminder): ReminderAction => ({
+  kind: "plan",
+  text: `${r.title}: ${r.why}`,
+  button: "+ Note to plan",
+});
+const advice = (button: string, text: string): ReminderAction => ({
+  kind: "plan",
+  text,
+  button: `+ Advice: ${button}`,
+});
+
+/** The buttons a reminder offers in Finish visit. */
+export function reminderActions(r: Reminder): ReminderAction[] {
+  switch (r.id) {
+    case "R1":
+    case "R2":
+      return [investigation("hba1c")];
+    case "R3":
+      return [investigation("creatinine", "Creatinine"), investigation("egfr")];
+    case "R4":
+    case "R5":
+      return [noteToPlan(r)];
+    case "R6":
+      return [
+        investigation("ns1"),
+        investigation("cbc", "CBC with platelets"),
+        advice(
+          "avoid NSAIDs, paracetamol only",
+          "Avoid painkillers like ibuprofen and diclofenac; take only paracetamol for fever or pain.",
+        ),
+      ];
+    case "R7":
+      return [investigation("fbs", "Fasting blood glucose"), noteToPlan(r)];
+    case "R8":
+      return [advice("smoking cessation", "Stop smoking. Ask the clinic for help to quit.")];
+    case "R9":
+      return [investigation("foot-exam"), investigation("fundus")];
+  }
+}
+
+/** The reminder's evidence a ServiceRequest may cite as reasonReference: Conditions and Observations. */
+export function reminderReasons(r: Reminder): string[] {
+  return r.sources.flatMap((s) =>
+    s.reference && /^(Condition|Observation)\//.test(s.reference) ? [s.reference] : [],
+  );
 }

@@ -1,0 +1,1501 @@
+{
+ "_about": "Demo catalogue of common Indian OPD medicines by generic name, with typical adult default doses, written by Claudio for the Phoenix demo. NOT a formulary and not prescribing guidance: the doctor always confirms or edits the dose. Paediatric dosing is out of scope.",
+ "_fields": {
+  "pattern": "morning-afternoon-night doses, e.g. 1-0-1 (½ allowed as 0.5 in data, shown as ½)",
+  "everyHours": "interval dosing, e.g. 6 = every 6 hours",
+  "asNeeded": "SOS",
+  "schedule": "weekly | once | bedtime",
+  "food": "before | after | empty (empty stomach); absent = no food instruction",
+  "continue": "long-term, no end date",
+  "siteRequired": "drops/sprays: ask left/right/both"
+ },
+ "medicines": [
+  {
+   "id": "m001",
+   "name": "Paracetamol 500 mg tablet",
+   "form": "tablet",
+   "category": "Pain / fever",
+   "route": "oral",
+   "default": {
+    "amount": 1,
+    "unit": "tablet",
+    "pattern": "1-1-1",
+    "food": "after",
+    "days": 3
+   }
+  },
+  {
+   "id": "m002",
+   "name": "Paracetamol 650 mg tablet",
+   "form": "tablet",
+   "category": "Pain / fever",
+   "route": "oral",
+   "default": {
+    "amount": 1,
+    "unit": "tablet",
+    "pattern": "1-0-1",
+    "food": "after",
+    "days": 3
+   }
+  },
+  {
+   "id": "m003",
+   "name": "Paracetamol 250 mg/5 mL syrup",
+   "form": "syrup",
+   "category": "Pain / fever",
+   "route": "oral",
+   "default": {
+    "amount": 5,
+    "unit": "mL",
+    "everyHours": 6,
+    "food": "after",
+    "days": 3
+   }
+  },
+  {
+   "id": "m004",
+   "name": "Ibuprofen 400 mg tablet",
+   "form": "tablet",
+   "category": "Pain / fever",
+   "route": "oral",
+   "default": {
+    "amount": 1,
+    "unit": "tablet",
+    "pattern": "1-0-1",
+    "food": "after",
+    "days": 3
+   }
+  },
+  {
+   "id": "m005",
+   "name": "Diclofenac 50 mg tablet",
+   "form": "tablet",
+   "category": "Pain",
+   "route": "oral",
+   "default": {
+    "amount": 1,
+    "unit": "tablet",
+    "pattern": "1-0-1",
+    "food": "after",
+    "days": 5
+   }
+  },
+  {
+   "id": "m006",
+   "name": "Aceclofenac 100 mg tablet",
+   "form": "tablet",
+   "category": "Pain",
+   "route": "oral",
+   "default": {
+    "amount": 1,
+    "unit": "tablet",
+    "pattern": "1-0-1",
+    "food": "after",
+    "days": 5
+   }
+  },
+  {
+   "id": "m007",
+   "name": "Aceclofenac 100 mg + paracetamol 325 mg tablet",
+   "form": "tablet",
+   "category": "Pain",
+   "route": "oral",
+   "default": {
+    "amount": 1,
+    "unit": "tablet",
+    "pattern": "1-0-1",
+    "food": "after",
+    "days": 5
+   }
+  },
+  {
+   "id": "m008",
+   "name": "Tramadol 50 mg capsule",
+   "form": "capsule",
+   "category": "Pain",
+   "route": "oral",
+   "default": {
+    "amount": 1,
+    "unit": "capsule",
+    "asNeeded": true,
+    "food": "after",
+    "days": 3
+   }
+  },
+  {
+   "id": "m009",
+   "name": "Diclofenac 1% gel",
+   "form": "gel",
+   "category": "Pain",
+   "route": "topical",
+   "default": {
+    "amount": 1,
+    "unit": "application",
+    "pattern": "1-0-1",
+    "days": 7
+   }
+  },
+  {
+   "id": "m010",
+   "name": "Amoxicillin 500 mg capsule",
+   "form": "capsule",
+   "category": "Antibiotic",
+   "route": "oral",
+   "default": {
+    "amount": 1,
+    "unit": "capsule",
+    "pattern": "1-1-1",
+    "food": "after",
+    "days": 5
+   }
+  },
+  {
+   "id": "m011",
+   "name": "Amoxicillin 500 mg + clavulanic acid 125 mg tablet",
+   "form": "tablet",
+   "category": "Antibiotic",
+   "route": "oral",
+   "default": {
+    "amount": 1,
+    "unit": "tablet",
+    "pattern": "1-0-1",
+    "food": "after",
+    "days": 5
+   }
+  },
+  {
+   "id": "m012",
+   "name": "Azithromycin 500 mg tablet",
+   "form": "tablet",
+   "category": "Antibiotic",
+   "route": "oral",
+   "default": {
+    "amount": 1,
+    "unit": "tablet",
+    "pattern": "1-0-0",
+    "food": "before",
+    "days": 3
+   }
+  },
+  {
+   "id": "m013",
+   "name": "Cefixime 200 mg tablet",
+   "form": "tablet",
+   "category": "Antibiotic",
+   "route": "oral",
+   "default": {
+    "amount": 1,
+    "unit": "tablet",
+    "pattern": "1-0-1",
+    "food": "after",
+    "days": 5
+   }
+  },
+  {
+   "id": "m014",
+   "name": "Cefuroxime 500 mg tablet",
+   "form": "tablet",
+   "category": "Antibiotic",
+   "route": "oral",
+   "default": {
+    "amount": 1,
+    "unit": "tablet",
+    "pattern": "1-0-1",
+    "food": "after",
+    "days": 5
+   }
+  },
+  {
+   "id": "m015",
+   "name": "Doxycycline 100 mg capsule",
+   "form": "capsule",
+   "category": "Antibiotic",
+   "route": "oral",
+   "default": {
+    "amount": 1,
+    "unit": "capsule",
+    "pattern": "1-0-1",
+    "food": "after",
+    "days": 7
+   }
+  },
+  {
+   "id": "m016",
+   "name": "Ciprofloxacin 500 mg tablet",
+   "form": "tablet",
+   "category": "Antibiotic",
+   "route": "oral",
+   "default": {
+    "amount": 1,
+    "unit": "tablet",
+    "pattern": "1-0-1",
+    "food": "after",
+    "days": 5
+   }
+  },
+  {
+   "id": "m017",
+   "name": "Levofloxacin 500 mg tablet",
+   "form": "tablet",
+   "category": "Antibiotic",
+   "route": "oral",
+   "default": {
+    "amount": 1,
+    "unit": "tablet",
+    "pattern": "1-0-0",
+    "food": "after",
+    "days": 5
+   }
+  },
+  {
+   "id": "m018",
+   "name": "Nitrofurantoin 100 mg capsule",
+   "form": "capsule",
+   "category": "Antibiotic",
+   "route": "oral",
+   "default": {
+    "amount": 1,
+    "unit": "capsule",
+    "pattern": "1-0-1",
+    "food": "after",
+    "days": 5
+   }
+  },
+  {
+   "id": "m019",
+   "name": "Metronidazole 400 mg tablet",
+   "form": "tablet",
+   "category": "Antibiotic",
+   "route": "oral",
+   "default": {
+    "amount": 1,
+    "unit": "tablet",
+    "pattern": "1-1-1",
+    "food": "after",
+    "days": 5
+   }
+  },
+  {
+   "id": "m020",
+   "name": "Cotrimoxazole 800/160 mg tablet",
+   "form": "tablet",
+   "category": "Antibiotic",
+   "route": "oral",
+   "default": {
+    "amount": 1,
+    "unit": "tablet",
+    "pattern": "1-0-1",
+    "food": "after",
+    "days": 5
+   }
+  },
+  {
+   "id": "m021",
+   "name": "Cetirizine 10 mg tablet",
+   "form": "tablet",
+   "category": "Allergy",
+   "route": "oral",
+   "default": {
+    "amount": 1,
+    "unit": "tablet",
+    "pattern": "0-0-1",
+    "days": 5
+   }
+  },
+  {
+   "id": "m022",
+   "name": "Levocetirizine 5 mg tablet",
+   "form": "tablet",
+   "category": "Allergy",
+   "route": "oral",
+   "default": {
+    "amount": 1,
+    "unit": "tablet",
+    "pattern": "0-0-1",
+    "days": 5
+   }
+  },
+  {
+   "id": "m023",
+   "name": "Fexofenadine 120 mg tablet",
+   "form": "tablet",
+   "category": "Allergy",
+   "route": "oral",
+   "default": {
+    "amount": 1,
+    "unit": "tablet",
+    "pattern": "1-0-0",
+    "days": 5
+   }
+  },
+  {
+   "id": "m024",
+   "name": "Montelukast 10 mg tablet",
+   "form": "tablet",
+   "category": "Allergy / asthma",
+   "route": "oral",
+   "default": {
+    "amount": 1,
+    "unit": "tablet",
+    "pattern": "0-0-1",
+    "days": 14
+   }
+  },
+  {
+   "id": "m025",
+   "name": "Montelukast 10 mg + levocetirizine 5 mg tablet",
+   "form": "tablet",
+   "category": "Allergy",
+   "route": "oral",
+   "default": {
+    "amount": 1,
+    "unit": "tablet",
+    "pattern": "0-0-1",
+    "days": 7
+   }
+  },
+  {
+   "id": "m026",
+   "name": "Chlorpheniramine 4 mg tablet",
+   "form": "tablet",
+   "category": "Allergy",
+   "route": "oral",
+   "default": {
+    "amount": 1,
+    "unit": "tablet",
+    "asNeeded": true,
+    "days": 3
+   }
+  },
+  {
+   "id": "m027",
+   "name": "Salbutamol 100 mcg inhaler",
+   "form": "inhaler",
+   "category": "Asthma / COPD",
+   "route": "inhalation",
+   "default": {
+    "amount": 2,
+    "unit": "puff",
+    "asNeeded": true,
+    "continue": true
+   }
+  },
+  {
+   "id": "m028",
+   "name": "Budesonide 200 mcg inhaler",
+   "form": "inhaler",
+   "category": "Asthma",
+   "route": "inhalation",
+   "default": {
+    "amount": 1,
+    "unit": "puff",
+    "pattern": "1-0-1",
+    "continue": true
+   }
+  },
+  {
+   "id": "m029",
+   "name": "Formoterol 6 mcg + budesonide 200 mcg inhaler",
+   "form": "inhaler",
+   "category": "Asthma / COPD",
+   "route": "inhalation",
+   "default": {
+    "amount": 1,
+    "unit": "puff",
+    "pattern": "1-0-1",
+    "continue": true
+   }
+  },
+  {
+   "id": "m030",
+   "name": "Tiotropium 18 mcg rotacap",
+   "form": "inhaler",
+   "category": "COPD",
+   "route": "inhalation",
+   "default": {
+    "amount": 1,
+    "unit": "capsule",
+    "pattern": "1-0-0",
+    "continue": true
+   }
+  },
+  {
+   "id": "m031",
+   "name": "Salbutamol 2.5 mg/2.5 mL respule (nebulisation)",
+   "form": "respule",
+   "category": "Asthma / COPD",
+   "route": "inhalation",
+   "default": {
+    "amount": 1,
+    "unit": "respule",
+    "asNeeded": true,
+    "continue": true
+   }
+  },
+  {
+   "id": "m032",
+   "name": "Budesonide 0.5 mg respule (nebulisation)",
+   "form": "respule",
+   "category": "Asthma",
+   "route": "inhalation",
+   "default": {
+    "amount": 1,
+    "unit": "respule",
+    "pattern": "1-0-1",
+    "days": 5
+   }
+  },
+  {
+   "id": "m033",
+   "name": "Ambroxol 30 mg/5 mL syrup",
+   "form": "syrup",
+   "category": "Cough",
+   "route": "oral",
+   "default": {
+    "amount": 5,
+    "unit": "mL",
+    "pattern": "1-1-1",
+    "food": "after",
+    "days": 5
+   }
+  },
+  {
+   "id": "m034",
+   "name": "Dextromethorphan 10 mg/5 mL syrup",
+   "form": "syrup",
+   "category": "Cough",
+   "route": "oral",
+   "default": {
+    "amount": 5,
+    "unit": "mL",
+    "pattern": "0-0-1",
+    "days": 5
+   }
+  },
+  {
+   "id": "m035",
+   "name": "Prednisolone 10 mg tablet",
+   "form": "tablet",
+   "category": "Steroid",
+   "route": "oral",
+   "default": {
+    "amount": 1,
+    "unit": "tablet",
+    "pattern": "1-0-0",
+    "food": "after",
+    "days": 5
+   }
+  },
+  {
+   "id": "m036",
+   "name": "Pantoprazole 40 mg tablet",
+   "form": "tablet",
+   "category": "Acidity",
+   "route": "oral",
+   "default": {
+    "amount": 1,
+    "unit": "tablet",
+    "pattern": "1-0-0",
+    "food": "before",
+    "days": 14
+   }
+  },
+  {
+   "id": "m037",
+   "name": "Omeprazole 20 mg capsule",
+   "form": "capsule",
+   "category": "Acidity",
+   "route": "oral",
+   "default": {
+    "amount": 1,
+    "unit": "capsule",
+    "pattern": "1-0-0",
+    "food": "before",
+    "days": 14
+   }
+  },
+  {
+   "id": "m038",
+   "name": "Famotidine 20 mg tablet",
+   "form": "tablet",
+   "category": "Acidity",
+   "route": "oral",
+   "default": {
+    "amount": 1,
+    "unit": "tablet",
+    "pattern": "1-0-1",
+    "food": "before",
+    "days": 7
+   }
+  },
+  {
+   "id": "m039",
+   "name": "Domperidone 10 mg tablet",
+   "form": "tablet",
+   "category": "Nausea",
+   "route": "oral",
+   "default": {
+    "amount": 1,
+    "unit": "tablet",
+    "pattern": "1-1-1",
+    "food": "before",
+    "days": 3
+   }
+  },
+  {
+   "id": "m040",
+   "name": "Ondansetron 4 mg tablet",
+   "form": "tablet",
+   "category": "Nausea / vomiting",
+   "route": "oral",
+   "default": {
+    "amount": 1,
+    "unit": "tablet",
+    "asNeeded": true,
+    "days": 3
+   }
+  },
+  {
+   "id": "m041",
+   "name": "Pantoprazole 40 mg + domperidone 30 mg capsule",
+   "form": "capsule",
+   "category": "Acidity",
+   "route": "oral",
+   "default": {
+    "amount": 1,
+    "unit": "capsule",
+    "pattern": "1-0-0",
+    "food": "before",
+    "days": 7
+   }
+  },
+  {
+   "id": "m042",
+   "name": "Oral rehydration salts (WHO) sachet",
+   "form": "sachet",
+   "category": "Dehydration",
+   "route": "oral",
+   "default": {
+    "amount": 1,
+    "unit": "sachet",
+    "asNeeded": true,
+    "days": 3
+   }
+  },
+  {
+   "id": "m043",
+   "name": "Zinc 20 mg tablet",
+   "form": "tablet",
+   "category": "Diarrhoea (child)",
+   "route": "oral",
+   "default": {
+    "amount": 1,
+    "unit": "tablet",
+    "pattern": "1-0-0",
+    "food": "after",
+    "days": 14
+   }
+  },
+  {
+   "id": "m044",
+   "name": "Racecadotril 100 mg capsule",
+   "form": "capsule",
+   "category": "Diarrhoea",
+   "route": "oral",
+   "default": {
+    "amount": 1,
+    "unit": "capsule",
+    "pattern": "1-1-1",
+    "days": 3
+   }
+  },
+  {
+   "id": "m045",
+   "name": "Lactulose 10 g/15 mL syrup",
+   "form": "syrup",
+   "category": "Constipation",
+   "route": "oral",
+   "default": {
+    "amount": 15,
+    "unit": "mL",
+    "pattern": "0-0-1",
+    "days": 7
+   }
+  },
+  {
+   "id": "m046",
+   "name": "Bisacodyl 5 mg tablet",
+   "form": "tablet",
+   "category": "Constipation",
+   "route": "oral",
+   "default": {
+    "amount": 1,
+    "unit": "tablet",
+    "pattern": "0-0-1",
+    "days": 3
+   }
+  },
+  {
+   "id": "m047",
+   "name": "Dicyclomine 20 mg tablet",
+   "form": "tablet",
+   "category": "Abdominal cramps",
+   "route": "oral",
+   "default": {
+    "amount": 1,
+    "unit": "tablet",
+    "asNeeded": true,
+    "days": 3
+   }
+  },
+  {
+   "id": "m048",
+   "name": "Albendazole 400 mg tablet",
+   "form": "tablet",
+   "category": "Deworming",
+   "route": "oral",
+   "default": {
+    "amount": 1,
+    "unit": "tablet",
+    "pattern": "0-0-1",
+    "food": "after",
+    "days": 1
+   }
+  },
+  {
+   "id": "m049",
+   "name": "Metformin 500 mg tablet",
+   "form": "tablet",
+   "category": "Diabetes",
+   "route": "oral",
+   "default": {
+    "amount": 1,
+    "unit": "tablet",
+    "pattern": "1-0-1",
+    "food": "after",
+    "days": 30
+   }
+  },
+  {
+   "id": "m050",
+   "name": "Metformin 1000 mg SR tablet",
+   "form": "tablet",
+   "category": "Diabetes",
+   "route": "oral",
+   "default": {
+    "amount": 1,
+    "unit": "tablet",
+    "pattern": "1-0-1",
+    "food": "after",
+    "days": 30
+   }
+  },
+  {
+   "id": "m051",
+   "name": "Glimepiride 1 mg tablet",
+   "form": "tablet",
+   "category": "Diabetes",
+   "route": "oral",
+   "default": {
+    "amount": 1,
+    "unit": "tablet",
+    "pattern": "1-0-0",
+    "food": "before",
+    "days": 30
+   }
+  },
+  {
+   "id": "m052",
+   "name": "Glimepiride 2 mg tablet",
+   "form": "tablet",
+   "category": "Diabetes",
+   "route": "oral",
+   "default": {
+    "amount": 1,
+    "unit": "tablet",
+    "pattern": "1-0-0",
+    "food": "before",
+    "days": 30
+   }
+  },
+  {
+   "id": "m053",
+   "name": "Gliclazide 80 mg tablet",
+   "form": "tablet",
+   "category": "Diabetes",
+   "route": "oral",
+   "default": {
+    "amount": 1,
+    "unit": "tablet",
+    "pattern": "1-0-0",
+    "food": "before",
+    "days": 30
+   }
+  },
+  {
+   "id": "m054",
+   "name": "Sitagliptin 100 mg tablet",
+   "form": "tablet",
+   "category": "Diabetes",
+   "route": "oral",
+   "default": {
+    "amount": 1,
+    "unit": "tablet",
+    "pattern": "1-0-0",
+    "days": 30
+   }
+  },
+  {
+   "id": "m055",
+   "name": "Vildagliptin 50 mg tablet",
+   "form": "tablet",
+   "category": "Diabetes",
+   "route": "oral",
+   "default": {
+    "amount": 1,
+    "unit": "tablet",
+    "pattern": "1-0-1",
+    "days": 30
+   }
+  },
+  {
+   "id": "m056",
+   "name": "Linagliptin 5 mg tablet",
+   "form": "tablet",
+   "category": "Diabetes",
+   "route": "oral",
+   "default": {
+    "amount": 1,
+    "unit": "tablet",
+    "pattern": "1-0-0",
+    "days": 30
+   }
+  },
+  {
+   "id": "m057",
+   "name": "Dapagliflozin 10 mg tablet",
+   "form": "tablet",
+   "category": "Diabetes",
+   "route": "oral",
+   "default": {
+    "amount": 1,
+    "unit": "tablet",
+    "pattern": "1-0-0",
+    "days": 30
+   }
+  },
+  {
+   "id": "m058",
+   "name": "Insulin glargine 100 U/mL pen",
+   "form": "injection",
+   "category": "Diabetes",
+   "route": "subcutaneous",
+   "default": {
+    "amount": 10,
+    "unit": "unit",
+    "schedule": "bedtime",
+    "days": 30
+   }
+  },
+  {
+   "id": "m059",
+   "name": "Amlodipine 5 mg tablet",
+   "form": "tablet",
+   "category": "Blood pressure",
+   "route": "oral",
+   "default": {
+    "amount": 1,
+    "unit": "tablet",
+    "pattern": "1-0-0",
+    "days": 30
+   }
+  },
+  {
+   "id": "m060",
+   "name": "Telmisartan 40 mg tablet",
+   "form": "tablet",
+   "category": "Blood pressure",
+   "route": "oral",
+   "default": {
+    "amount": 1,
+    "unit": "tablet",
+    "pattern": "1-0-0",
+    "days": 30
+   }
+  },
+  {
+   "id": "m061",
+   "name": "Losartan 50 mg tablet",
+   "form": "tablet",
+   "category": "Blood pressure",
+   "route": "oral",
+   "default": {
+    "amount": 1,
+    "unit": "tablet",
+    "pattern": "1-0-0",
+    "days": 30
+   }
+  },
+  {
+   "id": "m062",
+   "name": "Telmisartan 40 mg + hydrochlorothiazide 12.5 mg tablet",
+   "form": "tablet",
+   "category": "Blood pressure",
+   "route": "oral",
+   "default": {
+    "amount": 1,
+    "unit": "tablet",
+    "pattern": "1-0-0",
+    "days": 30
+   }
+  },
+  {
+   "id": "m063",
+   "name": "Ramipril 5 mg tablet",
+   "form": "tablet",
+   "category": "Blood pressure",
+   "route": "oral",
+   "default": {
+    "amount": 1,
+    "unit": "tablet",
+    "pattern": "1-0-0",
+    "days": 30
+   }
+  },
+  {
+   "id": "m064",
+   "name": "Metoprolol succinate 25 mg tablet",
+   "form": "tablet",
+   "category": "Blood pressure / heart",
+   "route": "oral",
+   "default": {
+    "amount": 1,
+    "unit": "tablet",
+    "pattern": "1-0-0",
+    "days": 30
+   }
+  },
+  {
+   "id": "m065",
+   "name": "Atenolol 50 mg tablet",
+   "form": "tablet",
+   "category": "Blood pressure",
+   "route": "oral",
+   "default": {
+    "amount": 1,
+    "unit": "tablet",
+    "pattern": "1-0-0",
+    "days": 30
+   }
+  },
+  {
+   "id": "m066",
+   "name": "Hydrochlorothiazide 12.5 mg tablet",
+   "form": "tablet",
+   "category": "Blood pressure",
+   "route": "oral",
+   "default": {
+    "amount": 1,
+    "unit": "tablet",
+    "pattern": "1-0-0",
+    "days": 30
+   }
+  },
+  {
+   "id": "m067",
+   "name": "Furosemide 40 mg tablet",
+   "form": "tablet",
+   "category": "Fluid / heart",
+   "route": "oral",
+   "default": {
+    "amount": 1,
+    "unit": "tablet",
+    "pattern": "1-0-0",
+    "days": 7
+   }
+  },
+  {
+   "id": "m068",
+   "name": "Atorvastatin 10 mg tablet",
+   "form": "tablet",
+   "category": "Cholesterol",
+   "route": "oral",
+   "default": {
+    "amount": 1,
+    "unit": "tablet",
+    "pattern": "0-0-1",
+    "days": 30
+   }
+  },
+  {
+   "id": "m069",
+   "name": "Atorvastatin 40 mg tablet",
+   "form": "tablet",
+   "category": "Cholesterol",
+   "route": "oral",
+   "default": {
+    "amount": 1,
+    "unit": "tablet",
+    "pattern": "0-0-1",
+    "days": 30
+   }
+  },
+  {
+   "id": "m070",
+   "name": "Rosuvastatin 10 mg tablet",
+   "form": "tablet",
+   "category": "Cholesterol",
+   "route": "oral",
+   "default": {
+    "amount": 1,
+    "unit": "tablet",
+    "pattern": "0-0-1",
+    "days": 30
+   }
+  },
+  {
+   "id": "m071",
+   "name": "Aspirin 75 mg tablet",
+   "form": "tablet",
+   "category": "Heart",
+   "route": "oral",
+   "default": {
+    "amount": 1,
+    "unit": "tablet",
+    "pattern": "0-1-0",
+    "food": "after",
+    "days": 30
+   }
+  },
+  {
+   "id": "m072",
+   "name": "Clopidogrel 75 mg tablet",
+   "form": "tablet",
+   "category": "Heart",
+   "route": "oral",
+   "default": {
+    "amount": 1,
+    "unit": "tablet",
+    "pattern": "0-1-0",
+    "food": "after",
+    "days": 30
+   }
+  },
+  {
+   "id": "m073",
+   "name": "Isosorbide dinitrate 5 mg sublingual tablet",
+   "form": "tablet",
+   "category": "Heart",
+   "route": "sublingual",
+   "default": {
+    "amount": 1,
+    "unit": "tablet",
+    "asNeeded": true,
+    "continue": true
+   }
+  },
+  {
+   "id": "m074",
+   "name": "Levothyroxine 25 mcg tablet",
+   "form": "tablet",
+   "category": "Thyroid",
+   "route": "oral",
+   "default": {
+    "amount": 1,
+    "unit": "tablet",
+    "pattern": "1-0-0",
+    "food": "empty",
+    "days": 30
+   }
+  },
+  {
+   "id": "m075",
+   "name": "Levothyroxine 50 mcg tablet",
+   "form": "tablet",
+   "category": "Thyroid",
+   "route": "oral",
+   "default": {
+    "amount": 1,
+    "unit": "tablet",
+    "pattern": "1-0-0",
+    "food": "empty",
+    "days": 30
+   }
+  },
+  {
+   "id": "m076",
+   "name": "Levothyroxine 75 mcg tablet",
+   "form": "tablet",
+   "category": "Thyroid",
+   "route": "oral",
+   "default": {
+    "amount": 1,
+    "unit": "tablet",
+    "pattern": "1-0-0",
+    "food": "empty",
+    "days": 30
+   }
+  },
+  {
+   "id": "m077",
+   "name": "Levothyroxine 100 mcg tablet",
+   "form": "tablet",
+   "category": "Thyroid",
+   "route": "oral",
+   "default": {
+    "amount": 1,
+    "unit": "tablet",
+    "pattern": "1-0-0",
+    "food": "empty",
+    "days": 30
+   }
+  },
+  {
+   "id": "m078",
+   "name": "Carbimazole 5 mg tablet",
+   "form": "tablet",
+   "category": "Thyroid",
+   "route": "oral",
+   "default": {
+    "amount": 1,
+    "unit": "tablet",
+    "pattern": "1-0-1",
+    "days": 30
+   }
+  },
+  {
+   "id": "m079",
+   "name": "Cholecalciferol 60,000 IU sachet",
+   "form": "sachet",
+   "category": "Vitamin D",
+   "route": "oral",
+   "default": {
+    "amount": 1,
+    "unit": "sachet",
+    "schedule": "weekly",
+    "food": "after",
+    "days": 56
+   }
+  },
+  {
+   "id": "m080",
+   "name": "Calcium carbonate 500 mg + vitamin D3 250 IU tablet",
+   "form": "tablet",
+   "category": "Bone",
+   "route": "oral",
+   "default": {
+    "amount": 1,
+    "unit": "tablet",
+    "pattern": "0-1-0",
+    "food": "after",
+    "days": 30
+   }
+  },
+  {
+   "id": "m081",
+   "name": "Ferrous ascorbate 100 mg + folic acid 1.5 mg tablet",
+   "form": "tablet",
+   "category": "Anaemia",
+   "route": "oral",
+   "default": {
+    "amount": 1,
+    "unit": "tablet",
+    "pattern": "1-0-0",
+    "food": "after",
+    "days": 30
+   }
+  },
+  {
+   "id": "m082",
+   "name": "Folic acid 5 mg tablet",
+   "form": "tablet",
+   "category": "Supplement",
+   "route": "oral",
+   "default": {
+    "amount": 1,
+    "unit": "tablet",
+    "pattern": "1-0-0",
+    "days": 30
+   }
+  },
+  {
+   "id": "m083",
+   "name": "Vitamin B-complex with B12 capsule",
+   "form": "capsule",
+   "category": "Supplement",
+   "route": "oral",
+   "default": {
+    "amount": 1,
+    "unit": "capsule",
+    "pattern": "1-0-0",
+    "food": "after",
+    "days": 30
+   }
+  },
+  {
+   "id": "m084",
+   "name": "Methylcobalamin 1500 mcg tablet",
+   "form": "tablet",
+   "category": "Neuropathy / B12",
+   "route": "oral",
+   "default": {
+    "amount": 1,
+    "unit": "tablet",
+    "pattern": "1-0-0",
+    "food": "after",
+    "days": 30
+   }
+  },
+  {
+   "id": "m085",
+   "name": "Pregabalin 75 mg capsule",
+   "form": "capsule",
+   "category": "Neuropathic pain",
+   "route": "oral",
+   "default": {
+    "amount": 1,
+    "unit": "capsule",
+    "pattern": "0-0-1",
+    "days": 14
+   }
+  },
+  {
+   "id": "m086",
+   "name": "Moxifloxacin 0.5% eye drops",
+   "form": "eye drops",
+   "category": "Eye infection",
+   "route": "ophthalmic",
+   "default": {
+    "amount": 1,
+    "unit": "drop",
+    "everyHours": 6,
+    "days": 5,
+    "siteRequired": true
+   }
+  },
+  {
+   "id": "m087",
+   "name": "Carboxymethylcellulose 0.5% eye drops",
+   "form": "eye drops",
+   "category": "Dry eye",
+   "route": "ophthalmic",
+   "default": {
+    "amount": 1,
+    "unit": "drop",
+    "everyHours": 6,
+    "days": 30,
+    "siteRequired": true
+   }
+  },
+  {
+   "id": "m088",
+   "name": "Tobramycin 0.3% eye drops",
+   "form": "eye drops",
+   "category": "Eye infection",
+   "route": "ophthalmic",
+   "default": {
+    "amount": 1,
+    "unit": "drop",
+    "everyHours": 6,
+    "days": 5,
+    "siteRequired": true
+   }
+  },
+  {
+   "id": "m089",
+   "name": "Timolol 0.5% eye drops",
+   "form": "eye drops",
+   "category": "Glaucoma",
+   "route": "ophthalmic",
+   "default": {
+    "amount": 1,
+    "unit": "drop",
+    "pattern": "1-0-1",
+    "continue": true,
+    "siteRequired": true
+   }
+  },
+  {
+   "id": "m090",
+   "name": "Ciprofloxacin 0.3% ear drops",
+   "form": "ear drops",
+   "category": "Ear infection",
+   "route": "otic",
+   "default": {
+    "amount": 3,
+    "unit": "drop",
+    "pattern": "1-1-1",
+    "days": 5,
+    "siteRequired": true
+   }
+  },
+  {
+   "id": "m091",
+   "name": "Wax-softening ear drops (sodium bicarbonate)",
+   "form": "ear drops",
+   "category": "Ear wax",
+   "route": "otic",
+   "default": {
+    "amount": 3,
+    "unit": "drop",
+    "pattern": "1-1-1",
+    "days": 3,
+    "siteRequired": true
+   }
+  },
+  {
+   "id": "m092",
+   "name": "Oxymetazoline 0.05% nasal drops",
+   "form": "nasal drops",
+   "category": "Blocked nose",
+   "route": "nasal",
+   "default": {
+    "amount": 2,
+    "unit": "drop",
+    "pattern": "1-0-1",
+    "days": 3,
+    "siteRequired": true
+   }
+  },
+  {
+   "id": "m093",
+   "name": "Saline 0.65% nasal drops",
+   "form": "nasal drops",
+   "category": "Blocked nose",
+   "route": "nasal",
+   "default": {
+    "amount": 2,
+    "unit": "drop",
+    "everyHours": 6,
+    "days": 5,
+    "siteRequired": true
+   }
+  },
+  {
+   "id": "m094",
+   "name": "Fluticasone 50 mcg nasal spray",
+   "form": "nasal spray",
+   "category": "Allergic rhinitis",
+   "route": "nasal",
+   "default": {
+    "amount": 2,
+    "unit": "spray",
+    "pattern": "1-0-0",
+    "days": 14,
+    "siteRequired": true
+   }
+  },
+  {
+   "id": "m095",
+   "name": "Mupirocin 2% ointment",
+   "form": "ointment",
+   "category": "Skin infection",
+   "route": "topical",
+   "default": {
+    "amount": 1,
+    "unit": "application",
+    "pattern": "1-1-1",
+    "days": 5
+   }
+  },
+  {
+   "id": "m096",
+   "name": "Fusidic acid 2% cream",
+   "form": "cream",
+   "category": "Skin infection",
+   "route": "topical",
+   "default": {
+    "amount": 1,
+    "unit": "application",
+    "pattern": "1-1-1",
+    "days": 5
+   }
+  },
+  {
+   "id": "m097",
+   "name": "Clotrimazole 1% cream",
+   "form": "cream",
+   "category": "Fungal skin",
+   "route": "topical",
+   "default": {
+    "amount": 1,
+    "unit": "application",
+    "pattern": "1-0-1",
+    "days": 14
+   }
+  },
+  {
+   "id": "m098",
+   "name": "Terbinafine 1% cream",
+   "form": "cream",
+   "category": "Fungal skin",
+   "route": "topical",
+   "default": {
+    "amount": 1,
+    "unit": "application",
+    "pattern": "1-0-1",
+    "days": 14
+   }
+  },
+  {
+   "id": "m099",
+   "name": "Permethrin 5% cream",
+   "form": "cream",
+   "category": "Scabies",
+   "route": "topical",
+   "default": {
+    "amount": 1,
+    "unit": "application",
+    "pattern": "0-0-1",
+    "days": 1
+   }
+  },
+  {
+   "id": "m100",
+   "name": "Calamine lotion",
+   "form": "lotion",
+   "category": "Itch / rash",
+   "route": "topical",
+   "default": {
+    "amount": 1,
+    "unit": "application",
+    "pattern": "1-1-1",
+    "days": 5
+   }
+  },
+  {
+   "id": "m101",
+   "name": "Hydrocortisone 1% cream",
+   "form": "cream",
+   "category": "Itch / rash",
+   "route": "topical",
+   "default": {
+    "amount": 1,
+    "unit": "application",
+    "pattern": "1-0-1",
+    "days": 5
+   }
+  },
+  {
+   "id": "m102",
+   "name": "Silver sulfadiazine 1% cream",
+   "form": "cream",
+   "category": "Burns",
+   "route": "topical",
+   "default": {
+    "amount": 1,
+    "unit": "application",
+    "pattern": "1-0-1",
+    "days": 7
+   }
+  },
+  {
+   "id": "m103",
+   "name": "Fluconazole 150 mg tablet",
+   "form": "tablet",
+   "category": "Fungal",
+   "route": "oral",
+   "default": {
+    "amount": 1,
+    "unit": "tablet",
+    "pattern": "1-0-0",
+    "days": 1
+   }
+  },
+  {
+   "id": "m104",
+   "name": "Clotrimazole 100 mg vaginal tablet",
+   "form": "vaginal tablet",
+   "category": "Fungal",
+   "route": "vaginal",
+   "default": {
+    "amount": 1,
+    "unit": "tablet",
+    "pattern": "0-0-1",
+    "days": 6
+   }
+  },
+  {
+   "id": "m105",
+   "name": "Tamsulosin 0.4 mg capsule",
+   "form": "capsule",
+   "category": "Prostate",
+   "route": "oral",
+   "default": {
+    "amount": 1,
+    "unit": "capsule",
+    "pattern": "0-0-1",
+    "food": "after",
+    "days": 30
+   }
+  },
+  {
+   "id": "m106",
+   "name": "Alprazolam 0.25 mg tablet",
+   "form": "tablet",
+   "category": "Anxiety / sleep",
+   "route": "oral",
+   "default": {
+    "amount": 1,
+    "unit": "tablet",
+    "pattern": "0-0-1",
+    "days": 5
+   }
+  },
+  {
+   "id": "m107",
+   "name": "Sertraline 50 mg tablet",
+   "form": "tablet",
+   "category": "Depression / anxiety",
+   "route": "oral",
+   "default": {
+    "amount": 1,
+    "unit": "tablet",
+    "pattern": "1-0-0",
+    "food": "after",
+    "days": 30
+   }
+  },
+  {
+   "id": "m108",
+   "name": "Betahistine 16 mg tablet",
+   "form": "tablet",
+   "category": "Vertigo",
+   "route": "oral",
+   "default": {
+    "amount": 1,
+    "unit": "tablet",
+    "pattern": "1-0-1",
+    "food": "after",
+    "days": 7
+   }
+  },
+  {
+   "id": "m109",
+   "name": "Cinnarizine 25 mg tablet",
+   "form": "tablet",
+   "category": "Vertigo",
+   "route": "oral",
+   "default": {
+    "amount": 1,
+    "unit": "tablet",
+    "pattern": "1-0-1",
+    "food": "after",
+    "days": 5
+   }
+  },
+  {
+   "id": "m110",
+   "name": "Tetanus toxoid 0.5 mL injection",
+   "form": "injection",
+   "category": "Vaccine",
+   "route": "intramuscular",
+   "default": {
+    "amount": 0.5,
+    "unit": "mL",
+    "schedule": "once",
+    "days": 1
+   }
+  }
+ ]
+}

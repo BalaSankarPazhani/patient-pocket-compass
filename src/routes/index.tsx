@@ -16,7 +16,7 @@ import { useNow } from "@/hooks/use-now";
 import { useOpenVisit } from "@/hooks/use-open-visit";
 import { useRole } from "@/hooks/use-role";
 import { clinicDate, formatDuration } from "@/lib/clinic-time";
-import { patientDisplayName } from "@/lib/patient";
+import { patientDisplayName, tokenWithInitials } from "@/lib/patient";
 import { formatRupees } from "@/lib/checkout";
 import {
   collectedTodayQuery,
@@ -62,9 +62,12 @@ function QueuePage() {
   const { settings } = useClinicSettings(role === "front-desk");
   const showCollected = role === "front-desk" && settings.paymentMode === "amounts";
   const collected = useQuery({ ...collectedTodayQuery(today), enabled: showCollected });
-  const visits = useMemo(() => (query.data ? sortQueue(toVisits(query.data)) : []), [query.data]);
+  const visits = useMemo(
+    () => (query.data ? sortQueue(toVisits(query.data), now) : []),
+    [query.data, now],
+  );
   const stats = query.data ? queueStats(visits, now) : null;
-  const next = role === "doctor" ? nextToCall(visits) : null;
+  const next = role === "doctor" ? nextToCall(visits, now) : null;
 
   const open = visits.filter((v) => v.stage !== "no-show" && v.stage !== "cancelled");
   // Follow-ups the doctor asked for today that the desk hasn't booked yet.
@@ -100,7 +103,8 @@ function QueuePage() {
               <span>
                 <span className="block text-lg font-semibold leading-tight">Call next</span>
                 <span className="block text-sm font-normal opacity-90">
-                  Token {next.token ?? "—"} ·{" "}
+                  {next.stage === "sent-out" ? "Recall · " : ""}Token{" "}
+                  {tokenWithInitials(next.token, next.patient)} ·{" "}
                   {next.patient ? patientDisplayName(next.patient) : "patient"}
                   {(() => {
                     const w = waitingMinutes(next, now);

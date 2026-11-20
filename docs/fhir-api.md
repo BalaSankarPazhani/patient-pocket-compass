@@ -22,6 +22,7 @@ challenge server.
 | `payment-recording` | the clinic `Organization` | `valueCode`: `off` (default; also when absent) · `paid-flag` · `amounts` |
 | `default-fee` | the clinic `Organization` | `valueMoney` `{value, currency: INR}`; prefilled at checkout in amounts mode |
 | `invoice-encounter` | `Invoice` | `valueReference` → the visit's Encounter (R4 Invoice has no encounter element) |
+| `recall` | `Encounter` while `onleave` (sent out) | complex: `recall-at` (`valueDateTime`, clinic offset) and `recall-reason` (`valueString`, e.g. "Nebulisation", "Test: NS1 rapid test"). Removed when the patient is called back in |
 
 ### Patient contact details
 
@@ -49,7 +50,7 @@ same person.
 | Today's note | `GET DocumentReference?encounter={encounterId}&type=34108-1` | Only for a finished visit today; after Finish visit the saved note is put in the cache, so no request |
 | Duplicate check (new patient) | `GET Patient?given=<first 4 letters>&_count=20&_elements=name,gender,birthDate,photo,telecom`, `GET Patient?phone=+91…`, `GET Patient?email=…` | In parallel, 300 ms after typing stops: the given-name prefix once 3 letters are typed (HAPI's `given` is a case-insensitive prefix match); phone/email only once complete and valid. Each search is cached for 30 s per term. Filtered (sex; birth year ±1, ±2 when either side is an estimate) and ranked in `patient-match.ts` |
 | Last visit of the matches | `GET Encounter?patient=<id>,<id>…&_sort=-date&_count=50&_elements=subject,period` | One request for the (up to five) matches; the first Encounter per patient is the latest |
-| Visit record (checkout panel, prescription slip) | `POST /` — one `batch` Bundle of six GETs: `Encounter?_id={id}&_include=Encounter:patient&_include=Encounter:appointment`, `DocumentReference?encounter={id}&type=34108-1`, `Condition?encounter={id}`, `MedicationRequest?encounter={id}`, `Observation?encounter={id}&category=vital-signs`, `Appointment?supporting-info=Encounter/{id}` | One request for a one-shot view (the slip opens in its own tab, cold) |
+| Visit record (checkout panel, prescription slip) | `POST /` — one `batch` Bundle of seven GETs: `Encounter?_id={id}&_include=Encounter:patient&_include=Encounter:appointment`, `DocumentReference?encounter={id}&type=34108-1`, `Condition?encounter={id}`, `MedicationRequest?encounter={id}`, `Observation?encounter={id}&category=vital-signs`, `Appointment?supporting-info=Encounter/{id}`, `ServiceRequest?encounter={id}` | One request for a one-shot view (the slip opens in its own tab, cold). The slip prints the investigations between Diagnosis and ℞ |
 | Follow-ups to book (Appointments page) | `GET Appointment?status=proposed&appointment-type=FOLLOWUP&_include=Appointment:patient&_elements=…&_count=100` | The "To book" list |
 | Clinic settings | `GET Organization?identifier=https://phoenix-clinic.lovable.app/id|swasthya-clinic` | Whole resource (its extensions are the settings); cached 5 min; front desk only on the queue |
 | Collected today | `GET Invoice?date=ge<dayStart>&date=lt<nextDayStart>&status=balanced&_elements=status,totalGross&_count=200` | Only in "Record amounts" mode, front desk only; a checkout adds its amount locally (no refetch) |
@@ -57,7 +58,9 @@ same person.
 The patient page starts with eight GETs in parallel (Patient, vitals, conditions, medications, labs, allergies,
 smoking status, recent visits) plus today's queue query (shared with the queue, usually cached) to find the visit.
 Hovering a patient in the list prefetches the eight. A FHIR `batch` of the same eight GETs was measured and not
-adopted (decisions.md D-021). The "Check during this visit" reminders make no request of their own.
+adopted (decisions.md D-021). The "Check during this visit" reminders make no request of their own, and neither
+do the same reminders at the top of Finish visit (shared hook over the same query keys). The medicine catalogue
+(`src/data/medicines.json`) and the investigation list are local: searching them makes no request.
 
 ## 3. Writes
 
@@ -70,7 +73,8 @@ adopted (decisions.md D-021). The "Check during this visit" reminders make no re
 | Check in | `PUT Appointment` + `POST Encounter` | Appointment `arrived`; Encounter `arrived`. A follow-up booked without a token gets the day's next token (`identifier`) in the same PUT |
 | Record vitals | `POST /` (server base) — one `transaction` Bundle | See "Vitals transaction" below; the Encounter goes `arrived` → `triaged` |
 | Send without vitals | `PUT Encounter` | `arrived` → `triaged` (urgent cases; asks for confirmation) |
-| Call in | `PUT Encounter` | → `in-progress` |
+| Call in | `PUT Encounter` | → `in-progress` (also from `onleave`: the `recall` extension is removed) |
+| Send out (doctor's bar, spec 06 E) | `PUT Encounter` + `If-Match` | `in-progress` → **`onleave`** (FHIR R4: patient temporarily absent), `statusHistory` appended, `recall` extension added |
 | Finish visit (patient page; the queue row's button opens it) | `POST /` — one `transaction` Bundle | See "Finish-visit transaction" below. The Appointment stays `arrived` (Checkout) |
 | Complete checkout | `POST /` — one `transaction` Bundle | See "Checkout transaction" below |
 | Book a follow-up ("To book" list) | `PUT Appointment/{id}` + `If-Match` | `proposed` → `booked`, `start`/`end` (15 min), participants `accepted`, the OPD added; no token |
@@ -105,14 +109,39 @@ A stale `ifMatch` makes HAPI answer **409** for the whole Bundle and nothing is 
 |---|---|---|
 | The note (when any text) | `POST DocumentReference` | `status: current`; `type` LOINC **34108-1** Outpatient Note; `subject`; `context.encounter`; `author` Dr. Anu; `date` now; `content[0].attachment` `text/plain`, base64 UTF-8 of Complaint / Findings / Plan / advice, plus "Reviewed, still active: …" for problems the doctor confirmed |
 | One per diagnosis today | `POST Condition` | `category` **encounter-diagnosis**; `clinicalStatus` active; `verificationStatus` confirmed, or **provisional** when marked suspected; SNOMED `code` from the local list (or text only when typed free); `encounter`; `recorder` Dr. Anu; `onsetDateTime` today; `recordedDate` now |
-| One per medicine | `POST MedicationRequest` | `status` active, `intent` order, `medicationCodeableConcept.text`, `encounter`, `authoredOn`, `requester` Dr. Anu, `dosageInstruction[0].text` (1-0-1 style), `dispenseRequest.expectedSupplyDuration` `{value, unit: days, code: d}` when days are given |
+| One per investigation | `POST ServiceRequest` | `status` active, `intent` order; `category` SNOMED 108252007 Laboratory procedure / 363679005 Imaging / 71388002 Procedure (none for free text); `code` LOINC (labs) or SNOMED (imaging, procedures) + `text`, or text only (free text, "Malaria antigen / smear"); `subject`, `encounter`, `requester` Dr. Anu, `authoredOn` now; `reasonReference` → the Conditions / Observations behind the reminder it was added from |
+| One per medicine | `POST MedicationRequest` | `status` active, `intent` order, `medicationCodeableConcept.text` (generic name from the catalogue, or as typed), `encounter`, `authoredOn`, `requester` Dr. Anu, structured `dosageInstruction[0]` (see "Dosage" below). No `dispenseRequest`: the duration is in the dosage |
 | The follow-up (when set) | `POST Appointment` | `status: proposed`; `appointmentType` v2-0276 **FOLLOWUP**; `requestedPeriod` [today + period − 2 d, today + period + 2 d] as clinic dates (3 days: ± 1 d; 1 month = 30 d, 3 months = 90 d); `reasonCode[0].text` the "for" text or "Follow-up"; `description` "Follow-up in about 2 weeks"; participants Patient and Dr. Anu `needs-action`; `supportingInformation` → the Encounter; no `start`, no token |
 | The visit | `PUT Encounter/{id}` + `ifMatch` | `in-progress` → `finished`, `period.end`, `statusHistory` appended |
 
-All or nothing: a stale `ifMatch` answers **409** and nothing is saved (verified on the tenant); the panel stays
-open with everything typed. Already-active problems are never re-created. Diagnoses from the list carry SNOMED
+The note's text also lists the investigations ("Investigations:" section), so Today's note shows them without
+another request. All or nothing: a stale `ifMatch` answers **409** and nothing is saved (verified on the tenant);
+the panel stays open with everything typed (and keeps it, in memory, while the patient is sent out). Already-active problems are never re-created. Diagnoses from the list carry SNOMED
 CT's preferred term as `coding.display` (e.g. "Dengue") and the doctor's label as `code.text`; all 33 codes were
 checked with `CodeSystem/$lookup` on tx.fhir.org (2026-11-19).
+
+#### Investigation codes (checked with `CodeSystem/$lookup` on tx.fhir.org, 2026-11-20)
+
+CBC 58410-2 · platelet count 777-3 · RBS 2345-7 · FBS 1558-6 · PPBS 1521-4 · HbA1c 4548-4 · lipid profile 24331-1 ·
+creatinine 2160-0 · eGFR 98979-8 · blood urea 3091-6 · LFT 24325-3 · TSH 3016-3 · urine routine 24356-8 · dengue
+NS1 75377-2 · dengue IgM 25338-5 (all LOINC); ECG 29303009 · chest X-ray 399208008 · diabetic foot examination
+401191002 · fundus examination 53524009 "Ophthalmoscopy" (SNOMED CT). Malaria antigen / smear: text only.
+
+#### Dosage (`MedicationRequest.dosageInstruction[0]`, spec 06 B)
+
+| Field | Content |
+|---|---|
+| `text` | The sentence shown everywhere: "1 tablet · 1-0-1 · after food · 5 days", "1 drop · left eye · every 6 hours · 5 days", "2 puffs · when needed (SOS) · continue" |
+| `patientInstruction` | Plain words: "Take 1 tablet in the morning and 1 at night, after food, for 5 days" |
+| `timing.repeat` | **Pattern** (morning-afternoon-night): `when` per non-zero slot — after food `PCM`/`PCD`/`PCV`, before food or empty stomach `ACM`/`ACD`/`ACV`, no food instruction `MORN`/`AFT`/`EVE` — `frequency` = number of non-zero slots, `period` 1 `d`. **Every N hours**: `frequency` 1, `period` N, `periodUnit` h. **Bedtime**: `when` HS, 1 per day. **Once a week**: 1 per 1 `wk`. **Once**: `count` 1. Days → `boundsDuration {value, unit: d, system: UCUM, code: d}`; Continue → none |
+| `asNeededBoolean` | `true` for SOS (no timing unless days are given) |
+| `additionalInstruction` | `[{text}]` for food the timing can't carry ("On an empty stomach"; "After food" with every N hours, etc.) |
+| `doseAndRate[0].doseQuantity` | amount × the pattern's number, `unit` as shown; UCUM `code` for mL (`mL`), drop (`[drp]`), unit (`[iU]`); text only for tablets, puffs etc. Omitted when the pattern's numbers differ (1-0-½): the text carries it |
+| `route` | SNOMED CT: oral 26643006, topical 6064005, inhalation 447694001 (Respiratory tract route), ophthalmic 54485002, nasal 46713006, otic 10547007, subcutaneous 34206005, sublingual 37839007, vaginal 16857009, intramuscular 78421000 (catalogue medicines only) |
+| `site` | SNOMED CT, required for eye / ear / nose forms: left eye 1290031003, right eye 1290032005 ("… eye proper"; the older 8966001 / 18944008 are inactive), both eyes 40638003, left ear 89644007, right ear 25577004, both ears 34338003, nose 45206002 |
+
+Food chips are offered only for oral (and free-text) medicines. MedicationRequests saved before spec 06 have
+`dosageInstruction[0].text` only (and `dispenseRequest` days); they display as before.
 
 ### Checkout transaction
 
@@ -146,6 +175,7 @@ Nothing changed → no request.
 | Waiting for vitals | `arrived` | `arrived` |
 | Ready for doctor | `triaged` | `arrived` |
 | With doctor | `in-progress` | `arrived` |
+| Sent out (chip: dashed maroon; **Recall now** in turmeric once due) | `onleave` + `recall` extension | `arrived` |
 | Checkout | `finished` | `arrived` |
 | Done | `finished` | `fulfilled` |
 | No-show / Cancelled | `cancelled` if any | `noshow` / `cancelled` |
@@ -160,13 +190,18 @@ stateDiagram-v2
   waiting_for_vitals --> ready: Record vitals (or Send without vitals)
   waiting_for_vitals --> with_doctor: Call in
   ready --> with_doctor: Call in
+  with_doctor --> sent_out: Send out (Encounter onleave + recall)
+  sent_out --> with_doctor: Call in (recall removed)
   with_doctor --> checkout: Finish visit (Encounter finished)
   checkout --> done: Complete checkout (Appointment fulfilled)
   booked --> noshow: No-show
   booked --> cancelled: Cancel
 ```
 Tiles: **Done** (fulfilled, with "N at checkout" beneath) · **Waiting for vitals** · **With doctor** · **Total
-waiting** (waiting for vitals + ready).
+waiting** (waiting for vitals + ready + sent out, with "N sent out" beneath). Average wait stays arrival → *first*
+`in-progress`. Queue order: with doctor → recalls due → ready → waiting for vitals → sent out (by recall time) →
+checkout → booked → done. The doctor's **Call next** takes a due recall first. Staff screens show the token as
+"14 · FB" (initials of up to three words of the display name).
 
 Names display as `name[0].text` when present, else given + family. Initials are never stored in `prefix` (that is
 for titles); the form reads them back from the part of `name.text` before the given and family names.

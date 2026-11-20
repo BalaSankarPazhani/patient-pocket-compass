@@ -4,13 +4,22 @@
  * file. No network here (see visit-queries.ts).
  */
 import { addDays, clinicDate, toClinicIso } from "./clinic-time";
+import {
+  buildDosageInstruction,
+  checkDosage,
+  emptyDosage,
+  isDosageEmpty,
+  type Dosage,
+  type DosageDraft,
+} from "./dosage";
 import { OUTPATIENT_NOTE_LOINC } from "./fhir-client";
+import { INVESTIGATION_MAX, buildServiceRequest, type InvestigationEntry } from "./investigations";
+import type { MedicineRoute } from "./medicines";
 import { transitionEncounter, type FhirEncounter, type Reference } from "./visits";
 
 const SNOMED = "http://snomed.info/sct";
 const APPOINTMENT_TYPE_SYSTEM = "http://terminology.hl7.org/CodeSystem/v2-0276";
 const LOINC = "http://loinc.org";
-const UCUM = "http://unitsofmeasure.org";
 
 // ---------------------------------------------------------------------------------------------
 // Diagnoses
@@ -193,10 +202,11 @@ export interface DiagnosisEntry {
 
 export interface MedicineDraft {
   drug: string;
-  /** 1-0-1 style, free text. */
-  dosage: string;
-  /** Whole days, optional. */
-  days: string;
+  /** The catalogue medicine picked (spec 06 A); null for free text. */
+  catalogueId: string | null;
+  /** From the catalogue; null for free text (no site, food shown). */
+  route: MedicineRoute | null;
+  dosage: DosageDraft;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -251,22 +261,31 @@ export interface FinishVisitDraft {
   diagnoses: DiagnosisEntry[];
   /** Names of already-active problems the doctor confirmed are still active. */
   stillActive: string[];
+  /** Tests ordered today (spec 06 D), from the list, a reminder or free text. */
+  investigations: InvestigationEntry[];
   medicines: MedicineDraft[];
   followUp: FollowUpKey;
   followUpFor: string;
 }
 
-export const emptyMedicine = (): MedicineDraft => ({ drug: "", dosage: "", days: "" });
+/** Plan / advice with `text` appended on a new line (a reminder's note or advice, spec 06 D). */
+export const appendToPlan = (plan: string, text: string) =>
+  plan.trim() ? `${plan.replace(/\s+$/, "")}\n${text}` : text;
+
+export const emptyMedicine = (): MedicineDraft => ({
+  drug: "",
+  catalogueId: null,
+  route: null,
+  dosage: emptyDosage(),
+});
 
 export const NOTE_MAX = 4000;
 export const DIAGNOSIS_MAX = 200;
 const DRUG_MAX = 200;
-const DOSAGE_MAX = 200;
 
 export interface Medicine {
   drug: string;
-  dosage: string;
-  days: number | null;
+  dosage: Dosage;
 }
 
 export interface FinishVisitValues {
@@ -275,6 +294,7 @@ export interface FinishVisitValues {
   plan: string;
   diagnoses: DiagnosisEntry[];
   stillActive: string[];
+  investigations: InvestigationEntry[];
   medicines: Medicine[];
   /** Null when the doctor chose None. */
   followUp?: FollowUp | null;
@@ -283,15 +303,16 @@ export interface FinishVisitValues {
 export interface FinishVisitCheck {
   values: FinishVisitValues | null;
   /**
-   * Keys: "complaint" | "findings" | "plan" | "followUpFor" | `diagnosis-${i}` | `drug-${i}` |
-   * `dosage-${i}` | `days-${i}`.
+   * Keys: "complaint" | "findings" | "plan" | "followUpFor" | `diagnosis-${i}` |
+   * `investigation-${i}` | `drug-${i}` |
+   * `amount-${i}` | `pattern-${i}` | `site-${i}` | `days-${i}`.
    */
   errors: Record<string, string>;
 }
 
 /**
  * Checks the panel. Everything is optional; a medicine row that is entirely empty is ignored,
- * otherwise it needs the drug and the dosage, and days (if given) must be a whole 1–365.
+ * otherwise it needs the drug and a complete dosage (see dosage.ts checkDosage).
  */
 export function checkFinishVisit(draft: FinishVisitDraft): FinishVisitCheck {
   const errors: Record<string, string> = {};
@@ -312,27 +333,26 @@ export function checkFinishVisit(draft: FinishVisitDraft): FinishVisitCheck {
     }
     diagnoses.push({ ...d, label });
   });
+  const investigations: InvestigationEntry[] = [];
+  draft.investigations.forEach((x, i) => {
+    const label = x.label.trim();
+    if (!label) return;
+    if (label.length > INVESTIGATION_MAX) {
+      errors[`investigation-${i}`] = `Keep an investigation under ${INVESTIGATION_MAX} characters.`;
+    }
+    investigations.push({ ...x, label });
+  });
   const medicines: Medicine[] = [];
   draft.medicines.forEach((m, i) => {
     const drug = m.drug.trim();
-    const dosage = m.dosage.trim();
-    const days = m.days.trim();
-    if (!drug && !dosage && !days) return;
+    if (!drug && isDosageEmpty(m.dosage)) return;
     if (!drug) errors[`drug-${i}`] = "Enter the medicine.";
-    else if (drug.length > DRUG_MAX)
+    else if (drug.length > DRUG_MAX) {
       errors[`drug-${i}`] = `Keep this under ${DRUG_MAX} characters.`;
-    if (!dosage) errors[`dosage-${i}`] = "Enter the dosage, e.g. 1-0-1.";
-    else if (dosage.length > DOSAGE_MAX) {
-      errors[`dosage-${i}`] = `Keep this under ${DOSAGE_MAX} characters.`;
     }
-    let n: number | null = null;
-    if (days) {
-      n = /^\d+$/.test(days) ? Number(days) : NaN;
-      if (!Number.isInteger(n) || n < 1 || n > 365) {
-        errors[`days-${i}`] = "Days must be a whole number from 1 to 365.";
-      }
-    }
-    medicines.push({ drug, dosage, days: n });
+    const dosage = checkDosage(m.dosage, m.route);
+    for (const [key, message] of Object.entries(dosage.errors)) errors[`${key}-${i}`] = message;
+    if (drug && dosage.value) medicines.push({ drug, dosage: dosage.value });
   });
   const option = FOLLOW_UP_OPTIONS.find((o) => o.key === draft.followUp) ?? null;
   const followUpFor = draft.followUpFor.trim();
@@ -346,6 +366,7 @@ export function checkFinishVisit(draft: FinishVisitDraft): FinishVisitCheck {
           ...notes,
           diagnoses,
           stillActive: draft.stillActive,
+          investigations,
           medicines,
           followUp: option ? { option, reason: followUpFor } : null,
         },
@@ -353,7 +374,10 @@ export function checkFinishVisit(draft: FinishVisitDraft): FinishVisitCheck {
   };
 }
 
-/** The visit note as plain text: the three notes plus the problems reviewed as still active. */
+/**
+ * The visit note as plain text: the three notes, the investigations ordered (so Today's note
+ * shows them without another request) and the problems reviewed as still active.
+ */
 export function visitNoteText(values: FinishVisitValues): string {
   const lines: string[] = [];
   const section = (title: string, text: string) => {
@@ -361,6 +385,7 @@ export function visitNoteText(values: FinishVisitValues): string {
   };
   section("Complaint", values.complaint);
   section("Findings", values.findings);
+  section("Investigations", values.investigations.map((x) => x.label).join("; "));
   section("Plan / advice", values.plan);
   if (values.stillActive.length) {
     lines.push(`Reviewed, still active: ${values.stillActive.join("; ")}`);
@@ -453,8 +478,8 @@ export function buildFollowUpAppointment(input: {
 
 /**
  * One atomic FHIR transaction for "Finish visit": the outpatient note (DocumentReference, LOINC
- * 34108-1) when anything was written, a Condition per diagnosis made today, a MedicationRequest
- * per medicine, the follow-up request (a proposed Appointment) when one was set, and the
+ * 34108-1) when anything was written, a Condition per diagnosis made today, a ServiceRequest per
+ * investigation, a MedicationRequest per medicine, the follow-up request (a proposed Appointment) when one was set, and the
  * Encounter (finished) with its version as ifMatch. The visit's Appointment stays `arrived`: it
  * becomes `fulfilled` at checkout (spec 05 C). If anything fails, or the Encounter changed
  * meanwhile, the server saves nothing.
@@ -536,6 +561,10 @@ export function buildFinishVisitTransaction(input: FinishVisitInput): FinishVisi
     });
   }
 
+  for (const entry of values.investigations) {
+    post(buildServiceRequest({ entry, patient, encounterId: encounter.id, doctor, at }));
+  }
+
   for (const m of values.medicines) {
     post({
       resourceType: "MedicationRequest",
@@ -546,14 +575,7 @@ export function buildFinishVisitTransaction(input: FinishVisitInput): FinishVisi
       encounter: encounterRef,
       authoredOn: at,
       requester: doctor,
-      dosageInstruction: [{ text: m.dosage }],
-      ...(m.days !== null
-        ? {
-            dispenseRequest: {
-              expectedSupplyDuration: { value: m.days, unit: "days", system: UCUM, code: "d" },
-            },
-          }
-        : {}),
+      dosageInstruction: [buildDosageInstruction(m.dosage)],
     });
   }
 
