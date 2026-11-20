@@ -180,3 +180,13 @@ OPD Location; only the tagline is an extension. One request loads all three (the
 the write references); Settings saves the changed ones in one transaction with `ifMatch` on each. Slots come from the
 hours, with the old fixed sessions as the fallback. **Consequence:** another FHIR client reads the clinic's identity
 and hours without knowing Phoenix; booking needs no extra request.
+
+## D-031 — Images are re-encoded in the browser and served raw through the proxy (2026-11-20)
+The payment QR, the letterhead banner and (Part 3) patient photos are user-supplied files on a shared, open tenant.
+**Decision:** one path for all of them: decode with `createImageBitmap`, re-encode on a canvas (QR PNG, others WebP,
+fixed maximum sizes, ≤ 300 KB), accept only PNG/JPEG/WebP by their bytes, never SVG; store as a FHIR `Binary` in the
+same transaction as the resource that points at it (`Attachment.url = "Binary/<id>"`); show with
+`<img src="/api/fhir/Binary/<id>">`, which the proxy passes through as bytes for those three types only, with
+`nosniff` and an immutable cache. Verified that HAPI returns raw bytes for a non-FHIR `Accept` and resolves a
+`urn:uuid` placeholder inside `Attachment.url`. **Consequence:** no EXIF or script survives, no new dependency, no
+data URLs in React Query, and each image is fetched once per browser.

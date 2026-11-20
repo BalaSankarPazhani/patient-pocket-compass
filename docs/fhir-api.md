@@ -23,6 +23,8 @@ challenge server.
 | `payment-recording` | the clinic `Organization` | `valueCode`: `off` (default; also when absent) · `paid-flag` · `amounts` |
 | `default-fee` | the clinic `Organization` | `valueMoney` `{value, currency: INR}`; prefilled at checkout in amounts mode |
 | `invoice-encounter` | `Invoice` | `valueReference` → the visit's Encounter (R4 Invoice has no encounter element) |
+| `payment-qr` | the clinic `Organization` | `valueAttachment` `{contentType: image/png, url: "Binary/<id>", title, creation}`; `creation` is shown as "QR last changed" |
+| `letterhead-banner` | the clinic `Organization` | `valueAttachment` `{contentType: image/webp, url: "Binary/<id>", title, creation}`; printed instead of the text letterhead |
 | `tagline` | the clinic `Organization` | `valueString`, ≤ 60 characters, printed under the clinic's name (FHIR has no element for it) |
 | `recall` | `Encounter` while `onleave` (sent out) | complex: `recall-at` (`valueDateTime`, clinic offset) and `recall-reason` (`valueString`, e.g. "Nebulisation", "Test: NS1 rapid test"). Removed when the patient is called back in |
 
@@ -65,6 +67,7 @@ same person.
 | Last visit of the matches | `GET Encounter?patient=<id>,<id>…&_sort=-date&_count=50&_elements=subject,period` | One request for the (up to five) matches; the first Encounter per patient is the latest |
 | Visit record (checkout panel, prescription slip) | `POST /` — one `batch` Bundle of seven GETs: `Encounter?_id={id}&_include=Encounter:patient&_include=Encounter:appointment`, `DocumentReference?encounter={id}&type=34108-1`, `Condition?encounter={id}`, `MedicationRequest?encounter={id}`, `Observation?encounter={id}&category=vital-signs`, `Appointment?supporting-info=Encounter/{id}`, `ServiceRequest?encounter={id}` | One request for a one-shot view (the slip opens in its own tab, cold). The slip prints the investigations between Diagnosis and ℞ |
 | Follow-ups to book (Appointments page) | `GET Appointment?status=proposed&appointment-type=FOLLOWUP&_include=Appointment:patient&_elements=…&_count=100` | The "To book" list |
+| A stored image (payment QR, banner) | `GET Binary/{id}` with the browser's image `Accept` (an `<img src="/api/fhir/Binary/{id}">`) | HAPI returns the raw bytes when `Accept` is not a FHIR type (verified on the tenant). The proxy passes them through untouched, **only** for `image/png`, `image/jpeg`, `image/webp` (else 415), with `nosniff` and `Cache-Control: private, max-age=31536000, immutable` — a Binary is never edited, replacing makes a new id |
 | Collected today | `GET Invoice?date=ge<dayStart>&date=lt<nextDayStart>&status=balanced&_elements=status,totalGross&_count=200` | Only in "Record amounts" mode, front desk only; a checkout adds its amount locally (no refetch) |
 
 The patient page starts with eight GETs in parallel (Patient, vitals, conditions, medications, labs, allergies,
@@ -95,6 +98,8 @@ The front-desk **swimlanes** are a view over the queue request (`groupByLane` in
 | Complete checkout | `POST /` — one `transaction` Bundle | See "Checkout transaction" below |
 | Book a follow-up ("To book" list) | `PUT Appointment/{id}` + `If-Match` | `proposed` → `booked`, `start`/`end` (15 min), participants `accepted`, the OPD added; no token |
 | Save settings (payments) | `PUT Organization/{id}` + `If-Match` (the version the page loaded) | `payment-recording`, `default-fee` extensions; other extensions kept |
+| Upload / replace a clinic image (payment QR, banner) | `POST /` — one `transaction`: `POST Binary` (`fullUrl` `urn:uuid:…`, base64 `data` re-encoded in the browser) + `PUT Organization/{id}` with `ifMatch` (the extension's `valueAttachment.url` is the placeholder; HAPI resolves it to `Binary/<id>` — verified) + `DELETE Binary/<old>` when replacing | Other extensions kept |
+| Remove a clinic image | `POST /` — one `transaction`: `PUT Organization/{id}` without the extension (`ifMatch`) + `DELETE Binary/<id>` | |
 | Save clinic details (letterhead, hours) | `POST /` — one `transaction` of `PUT`s with `ifMatch`, only for the resources that changed (Organization, Dr. Anu's Practitioner, the OPD Location; compared ignoring key order and `meta`) | See "Clinic identity" above; a stale version fails the whole save (409 → "Changed elsewhere, reload") |
 | Edit vitals (front desk, Ready for doctor) | `POST /` — one `transaction` Bundle | See "Vitals correction" below |
 | No-show / Cancel | `PUT Appointment` (+ `PUT Encounter` if one exists) | `noshow` / `cancelled`; Encounter `cancelled` |

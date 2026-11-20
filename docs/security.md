@@ -46,6 +46,15 @@ and what is knowingly not — so nobody mistakes the prototype for a production 
   credentials in the URL); they print as plain text, and the platform label comes from an exact host match (a
   look-alike host such as `instagram.com.evil.example` gets no label). The demo letterhead has no phone, email or
   social handles (any real-looking handle could belong to someone).
+- **Images: one safe path.** Every uploaded image is decoded by the browser and re-encoded on a canvas before upload
+  (`images.ts`): EXIF and anything hidden in the file are dropped (no GPS from a phone photo); only PNG, JPEG and
+  WebP are accepted, checked by their first bytes as well as the declared type; **never SVG** (it can carry script);
+  ≤ 5 MB in, ≤ 300 KB out. The proxy serves a Binary raw only as PNG, JPEG or WebP (else 415) with
+  `X-Content-Type-Options: nosniff`, so a stored file can never be served as HTML or script.
+- **Payment QR swap.** The classic counter fraud is replacing a clinic's QR with someone else's. Settings and the
+  checkout panel show "QR last changed <date, time>" (the attachment's `creation`); replacing deletes the old one.
+  Anyone can still change it until Stage 8 makes Settings doctor-only (see "Settings without authentication").
+  The demo QR is a non-decodable placeholder; never upload a real UPI QR to the shared tenant.
 - **Data minimisation.** Payment recording is **off by default** (the clinic chooses "paid" only or amounts); the
   day's total is shown to the front desk only, never on the doctor's view. In "possible existing patients" lists
   the mobile is **masked** except its last four digits; the full number shows only on the patient's own page and
@@ -63,7 +72,7 @@ and what is knowingly not — so nobody mistakes the prototype for a production 
 | Clinical free text: visit notes, free-text diagnoses and medicines are stored as typed | Real patient details could be typed into a shared, unauthenticated tenant | Synthetic data only — never type real patients' details, in testing or in the demo | Authenticated, audited writes; a real tenant per clinic |
 | Patient photos are public files | Anyone can fetch them | AI-generated faces of non-existent people | Store as `Binary`/`DocumentReference` behind auth |
 | **Dictation audio** goes to the browser vendor's speech service (Chrome/Edge: Google/Microsoft) when the doctor taps the mic | Spoken clinical details leave the clinic, outside Phoenix's control | Demo data only — never dictate real patients; the button says so in its tooltip and is hidden where the browser has no speech recognition | On-device or self-hosted speech recognition under a data-processing agreement |
-| **Settings without authentication**: anyone with the URL can open `/settings` and change payment recording or the letterhead and hours | A stranger could turn on payment recording or change the default fee | Same as "No authentication"; changes use `If-Match`, and Off is the default | Settings restricted to an admin role |
+| **Settings without authentication**: anyone with the URL can open `/settings` and change payment recording, the letterhead and hours, or **swap the payment QR** | A stranger could turn on payment recording, change the default fee, or replace the QR so payments go elsewhere |  Same as "No authentication"; changes use `If-Match`, Off is the default, and the QR shows when it last changed | Settings restricted to an admin role |
 | Duplicate check reveals that a name, mobile or email is registered (with age, sex, masked mobile, last visit) | Enumeration of patients by anyone using the form | Synthetic data; no authentication anyway | Behind login; rate-limited |
 
 ## 4. If something goes wrong

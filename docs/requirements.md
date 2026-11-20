@@ -70,7 +70,7 @@ accessible · visual design and UX · business use case. Submission includes a d
 | CL-28 | Patient-facing view ("Show to patient"): details as typed, what to pay, how to take the medicines — never the diagnosis; full-screen on one laptop, or a second-monitor counter screen fed over BroadcastChannel with no FHIR requests | Done (unreleased) | 07 |
 | CL-29 | Clinic letterhead entered once (standard FHIR elements first) and printed on the slip, with a blank signature line | Done (unreleased) | 07 |
 | CL-30 | Opening hours (per weekday, up to two sessions, "also closed"); booking and follow-ups offer slots only within them | Done (unreleased) | 07 |
-| CL-31 | Clinic payment QR at checkout, with "last changed" for fraud visibility | Planned (Stage 7 Part 2) | 07 |
+| CL-31 | Clinic payment QR at checkout and on the patient view, with "last changed" for fraud visibility; optional letterhead banner; images re-encoded in the browser (no SVG, EXIF stripped) and stored as `Binary` | Done (unreleased) | 07 |
 | CL-32 | Patient photo at registration, with recorded consent | Planned (Stage 7 Part 3) | 07 |
 | CL-33 | Dictating medicines into draft rows the doctor confirms (level 2) | Planned (Stage 7 Part 4) | 07 |
 

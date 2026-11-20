@@ -5,7 +5,7 @@ Versions are per stage (0.x while in the challenge). Dates are IST.
 
 ## [Unreleased]
 
-Stage 7 — front desk and patient-facing, Part 1 (spec 07 A, B, D, H).
+Stage 7 — front desk and patient-facing, Parts 1–2 (spec 07 A, B, D, H; F, C, D banner).
 
 ### Added
 - **Swimlanes for the front desk** (07 A): Booked · Waiting for vitals · Ready for doctor · With doctor · Sent out ·
@@ -29,6 +29,14 @@ Stage 7 — front desk and patient-facing, Part 1 (spec 07 A, B, D, H).
 - **Opening hours** in Settings (07 D2): per weekday closed or up to two sessions (15-minute steps) and an "Also
   closed" line. Booking and the follow-up picker offer slots only within them; a follow-up window that falls only on
   closed days widens to the next open day.
+- **Payment QR** (07 C): Settings → Payment QR, upload / replace / remove. Shown at checkout (small, with "QR last
+  changed 20 Nov, 4:10 pm") and large in the patient view's checkout mode, whatever the payment setting. The demo
+  QR is a non-decodable placeholder stamped DEMO ("not a real payee").
+- **Letterhead banner** (07 D): an optional wide image printed instead of the text letterhead (≤ 30 mm tall); the
+  links footer and signature line stay.
+- **One safe image path** (07 F): every image is decoded in the browser and re-encoded on a canvas (QR → PNG ≤ 600 px,
+  banner → WebP ≤ 1600 × 400), which strips EXIF; only PNG, JPEG and WebP (checked by their bytes), ≤ 5 MB in, ≤ 300 KB
+  out; never SVG. Stored as FHIR `Binary` and served raw through the proxy.
 - **The slip's letterhead** (07 D3): clinic name, tagline, doctor with qualifications, Reg. No., address, hours in one
   line; a links footer (website · email · social, as text); a blank "Doctor's signature" line.
 
@@ -43,7 +51,12 @@ Stage 7 — front desk and patient-facing, Part 1 (spec 07 A, B, D, H).
 - The medicines helper example now matches the catalogue's own default (Metformin 500 mg tablet · 1-0-1 · after food
   · 30 days).
 - The slip leaves out Diagnosis and ℞ when there is nothing in them.
-- `seed-clinic.mjs` also sets the demo letterhead and opening hours (idempotent; re-running restores them).
+- `seed-clinic.mjs` also sets the demo letterhead and opening hours (idempotent; re-running restores them);
+  `--payment-qr` uploads the demo QR.
+
+### Security
+- The proxy serves `GET Binary/<id>` as raw bytes only for PNG, JPEG and WebP (anything else: 415), with
+  `X-Content-Type-Options: nosniff` and a private, immutable cache.
 
 ## [0.9.0] — 2026-11-20 — Prescribing
 
