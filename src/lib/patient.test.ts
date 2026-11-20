@@ -12,7 +12,10 @@ import {
   patientEmail,
   patientMobile,
   patientPhotoSrc,
+  buildPatientPhotoTransaction,
   buildPatientResource,
+  isOwnPhoto,
+  photoConsentTitle,
   createPatientFormSchema,
   isSubsetted,
   patientDisplayName,
@@ -495,5 +498,70 @@ describe("token initials (spec 06 F)", () => {
     expect(tokenWithInitials(14, named("Fathima Beevi"))).toBe("14 · FB");
     expect(tokenWithInitials(14, null)).toBe("14");
     expect(tokenWithInitials(null, named("Fathima Beevi"))).toBe("—");
+  });
+});
+
+describe("patient photo with consent (spec 07 E)", () => {
+  const photo = { contentType: "image/webp", base64: "UklGR" };
+  const base = {
+    photo,
+    now: "2026-11-25T11:40:00+05:30",
+    binaryPlaceholder: "b1",
+    patientPlaceholder: "p1",
+  };
+  const fresh = { resourceType: "Patient" as const, name: [{ text: "Lakshmi ZZTest" }] };
+
+  it("loads a Phoenix photo through the proxy", () => {
+    expect(patientPhotoSrc({ resourceType: "Patient", photo: [{ url: "Binary/abc-1" }] })).toBe(
+      "/api/fhir/Binary/abc-1",
+    );
+    expect(patientPhotoSrc({ resourceType: "Patient", photo: [{ url: "Binary/../x" }] })).toBe(
+      null,
+    );
+  });
+
+  it("creates the patient and the photo in one transaction, with the consent recorded", () => {
+    const tx = buildPatientPhotoTransaction({ ...base, resource: fresh });
+    expect(tx.type).toBe("transaction");
+    expect(tx.entry.map((e) => `${e.request.method} ${e.request.url}`)).toEqual([
+      "POST Binary",
+      "POST Patient",
+    ]);
+    expect(tx.entry[0]).toMatchObject({
+      fullUrl: "urn:uuid:b1",
+      resource: { resourceType: "Binary", contentType: "image/webp", data: "UklGR" },
+    });
+    expect(tx.entry[1]!.resource!["photo"]).toEqual([
+      {
+        contentType: "image/webp",
+        url: "urn:uuid:b1",
+        title: "Photo taken with consent, 25 Nov 2026",
+        creation: "2026-11-25T11:40:00+05:30",
+      },
+    ]);
+    expect(photoConsentTitle("2026-11-20")).toBe("Photo taken with consent, 20 Nov 2026");
+  });
+
+  it("replacing a Phoenix photo deletes the old Binary; a published /photos/ file is never touched", () => {
+    const own = {
+      ...fresh,
+      id: "p9",
+      meta: { versionId: "3" },
+      photo: [{ url: "Binary/old" }],
+    };
+    const tx = buildPatientPhotoTransaction({ ...base, resource: own, edited: own });
+    expect(tx.entry.map((e) => e.request)).toEqual([
+      { method: "POST", url: "Binary" },
+      { method: "PUT", url: "Patient/p9", ifMatch: 'W/"3"' },
+      { method: "DELETE", url: "Binary/old" },
+    ]);
+    const published = {
+      ...own,
+      photo: [{ url: "https://phoenix-clinic.lovable.app/photos/swc-0101.webp" }],
+    };
+    const tx2 = buildPatientPhotoTransaction({ ...base, resource: published, edited: published });
+    expect(tx2.entry.map((e) => e.request.method)).toEqual(["POST", "PUT"]);
+    expect(isOwnPhoto("Binary/x")).toBe(true);
+    expect(isOwnPhoto("https://phoenix-clinic.lovable.app/photos/a.webp")).toBe(false);
   });
 });

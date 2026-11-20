@@ -184,6 +184,21 @@ export function createPatient(resource: FhirPatient): Promise<FhirPatient | null
 }
 
 /**
+ * Saves a patient through a transaction (with their new photo's Binary, spec 07 E) and returns
+ * the saved Patient from the response.
+ */
+export async function savePatientTransaction(bundle: {
+  resourceType: "Bundle";
+}): Promise<FhirPatient | null> {
+  const response = await postTransaction(bundle);
+  return (
+    (response.entry ?? [])
+      .map((e) => e.resource)
+      .find((r): r is FhirPatient => r?.resourceType === "Patient") ?? null
+  );
+}
+
+/**
  * True when a save failed because the server holds a newer version than the one edited.
  * HAPI answers a stale If-Match with 409 Conflict; the FHIR spec suggests 412.
  */

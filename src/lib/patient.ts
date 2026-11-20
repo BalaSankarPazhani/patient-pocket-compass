@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+import { binaryImageUrl } from "./fhir-client";
+
 export const GENDERS = ["male", "female", "other", "unknown"] as const;
 export type Gender = (typeof GENDERS)[number];
 
@@ -35,7 +37,7 @@ export interface FhirPatient {
   /** Extensions on the birthDate primitive, e.g. the "estimated" flag. */
   _birthDate?: { extension?: FhirExtension[]; [key: string]: unknown };
   telecom?: FhirContactPoint[];
-  photo?: { url?: string; contentType?: string }[];
+  photo?: { url?: string; contentType?: string; title?: string; creation?: string }[];
   [key: string]: unknown;
 }
 
@@ -478,13 +480,16 @@ export function sortPatientsByName<T extends FhirPatient>(patients: T[]): T[] {
 export const CLINIC_PHOTO_ORIGIN = "https://phoenix-clinic.lovable.app";
 
 /**
- * The URL to load a patient's photo from, or null when there is none. Photos stored as the
+ * The URL to load a patient's photo from, or null when there is none. A photo taken in Phoenix
+ * ("Binary/<id>") loads through the proxy (/api/fhir/Binary/<id>). Photos stored as the
  * clinic's absolute URL load from this app's own /photos/ path, so they work in local dev and
  * preview deploys too. Any other http(s) URL is used as-is.
  */
 export function patientPhotoSrc(patient: FhirPatient): string | null {
   const url = patient.photo?.find((p) => p.url)?.url;
   if (!url) return null;
+  // A photo taken in Phoenix (spec 07 E): a Binary, served raw through the proxy.
+  if (url.startsWith("Binary/")) return binaryImageUrl(url);
   let parsed: URL;
   try {
     parsed = new URL(url);
@@ -578,4 +583,90 @@ export function patientAgeText(patient: FhirPatient, today: string = todayIso())
   const age = ageInYears(patient.birthDate, today);
   if (age === null) return null;
   return isBirthDateEstimated(patient) ? `~${age}` : String(age);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Patient photo with consent (spec 07 E)
+
+const SHORT_MONTHS = MONTHS;
+
+/** "Photo taken with consent, 20 Nov 2026" — recorded as the photo's Attachment.title. */
+export function photoConsentTitle(date: string): string {
+  const [y, m, d] = date.split("-").map(Number) as [number, number, number];
+  return `Photo taken with consent, ${d} ${SHORT_MONTHS[m - 1]} ${y}`;
+}
+
+/** True for a photo Phoenix stored itself (a Binary), which it may delete when replacing it. */
+export const isOwnPhoto = (url: string | undefined) =>
+  /^Binary\/[A-Za-z0-9\-.]{1,64}$/.test(url ?? "");
+
+export interface NewPhoto {
+  contentType: string;
+  base64: string;
+}
+
+type PatientTxEntry = {
+  fullUrl?: string;
+  resource?: Record<string, unknown>;
+  request: { method: "POST" | "PUT" | "DELETE"; url: string; ifMatch?: string };
+};
+
+/**
+ * The patient and their new photo in ONE transaction: POST the Binary (urn:uuid placeholder) and
+ * POST or PUT (with ifMatch) the Patient whose photo[0] points at it, titled with the consent and
+ * dated. A photo it replaces is deleted in the same transaction only when Phoenix stored it (a
+ * Binary) — never the clinic's published /photos/ files or anyone else's URL.
+ */
+export function buildPatientPhotoTransaction(input: {
+  resource: FhirPatient;
+  /** The server copy being edited (its version is the ifMatch); undefined for a new patient. */
+  edited?: FhirPatient;
+  photo: NewPhoto;
+  /** FHIR dateTime of the consent / capture. */
+  now: string;
+  binaryPlaceholder: string;
+  patientPlaceholder: string;
+}) {
+  const binaryUrl = `urn:uuid:${input.binaryPlaceholder}`;
+  const old = input.edited?.photo?.[0]?.url;
+  const attachment = {
+    contentType: input.photo.contentType,
+    url: binaryUrl,
+    title: photoConsentTitle(input.now.slice(0, 10)),
+    creation: input.now,
+  };
+  const patient: FhirPatient = {
+    ...input.resource,
+    photo: [attachment, ...(input.resource.photo ?? []).slice(1)],
+  };
+  const id = input.edited?.id;
+  const version = input.edited ? patientVersionId(input.edited) : undefined;
+  const entry: PatientTxEntry[] = [
+    {
+      fullUrl: binaryUrl,
+      resource: {
+        resourceType: "Binary",
+        contentType: input.photo.contentType,
+        data: input.photo.base64,
+      },
+      request: { method: "POST", url: "Binary" },
+    },
+    id
+      ? {
+          fullUrl: `Patient/${id}`,
+          resource: { ...patient, id } as Record<string, unknown>,
+          request: {
+            method: "PUT",
+            url: `Patient/${id}`,
+            ...(version ? { ifMatch: `W/"${version}"` } : {}),
+          },
+        }
+      : {
+          fullUrl: `urn:uuid:${input.patientPlaceholder}`,
+          resource: (({ id: _id, ...rest }) => rest)(patient) as Record<string, unknown>,
+          request: { method: "POST", url: "Patient" },
+        },
+    ...(id && old && isOwnPhoto(old) ? [{ request: { method: "DELETE" as const, url: old } }] : []),
+  ];
+  return { resourceType: "Bundle" as const, type: "transaction" as const, entry };
 }
