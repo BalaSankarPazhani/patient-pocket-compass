@@ -5,6 +5,8 @@ Versions are per stage (0.x while in the challenge). Dates are IST.
 
 ## [Unreleased]
 
+## [0.9.0] — 2026-11-20 — Prescribing
+
 ### Added
 - **Medicine search** in Finish visit (spec 06 A): type two letters ("amlo", "650", "moxi") to pick from 110 common
   OPD medicines by generic name, with their category; picking fills the dose. Anything else typed is kept as written.
