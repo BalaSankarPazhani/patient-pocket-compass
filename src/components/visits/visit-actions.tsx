@@ -10,6 +10,7 @@ import {
   UserX,
   CheckCheck,
   Receipt,
+  TriangleAlert,
 } from "lucide-react";
 
 import {
@@ -35,7 +36,8 @@ import { useOpenVisit } from "@/hooks/use-open-visit";
 import type { Role } from "@/hooks/use-role";
 import { patientDisplayName } from "@/lib/patient";
 import type { useVisitActions } from "@/lib/visit-queries";
-import { canCheckIn, canMarkNoShow, type Visit } from "@/lib/visits";
+import { canCheckIn, canMarkNoShow, visitRecordMissing, type Visit } from "@/lib/visits";
+import { cn } from "@/lib/utils";
 
 type Actions = ReturnType<typeof useVisitActions>;
 
@@ -279,6 +281,8 @@ function DeskCardActions({
   const checkIn = canCheckIn(visit, now);
   const noShow = canMarkNoShow(visit, now);
   const booked = visit.stage === "booked";
+  // Arrived with no Encounter is bad data: flag it instead of offering an ordinary Check in.
+  const missing = visitRecordMissing(visit);
   const atDesk = visit.stage === "front-desk" && Boolean(visit.encounter);
   const canEditVitals =
     visit.stage === "ready" && Boolean(visit.encounter) && visit.observations.length > 0;
@@ -287,15 +291,31 @@ function DeskCardActions({
 
   return (
     <div className="flex items-center">
-      {checkIn && (
+      {missing ? (
         <Button
-          className={primary}
-          disabled={pending}
+          variant="outline"
+          className={cn(
+            primary,
+            "h-auto min-h-10 whitespace-normal border-destructive py-1.5 text-left leading-snug",
+            "text-destructive hover:bg-destructive/10 hover:text-destructive",
+          )}
+          disabled={pending || !checkIn}
           onClick={() => actions.run("check-in", visit)}
-          aria-label={`Check in ${who}`}
+          aria-label={`Visit record missing for ${who}. Check in again`}
         >
-          {spinner ?? <LogIn />} Check in
+          {spinner ?? <TriangleAlert />} Visit record missing — check in again
         </Button>
+      ) : (
+        checkIn && (
+          <Button
+            className={primary}
+            disabled={pending}
+            onClick={() => actions.run("check-in", visit)}
+            aria-label={`Check in ${who}`}
+          >
+            {spinner ?? <LogIn />} Check in
+          </Button>
+        )
       )}
       {atDesk && (
         <Button

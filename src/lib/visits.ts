@@ -670,6 +670,19 @@ export function canCheckIn(visit: Visit, now: Date): boolean {
   return visit.stage === "booked" || visit.appointment.status === "arrived";
 }
 
+/**
+ * True for an Appointment marked arrived (or checked-in) that has no Encounter: the visit record
+ * is missing — its create failed, or it was deleted (stage 7b: a demo-day clear took another
+ * day's Encounters). The desk sees it flagged rather than as an ordinary "Check in"; checking in
+ * again creates just the Encounter.
+ */
+export function visitRecordMissing(visit: Visit): boolean {
+  return (
+    !visit.encounter &&
+    (visit.appointment.status === "arrived" || visit.appointment.status === "checked-in")
+  );
+}
+
 const OPEN_FIRST: Stage[] = ["with-doctor", "sent-out", "ready", "front-desk", "checkout", "done"];
 
 /**
