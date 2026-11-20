@@ -16,7 +16,7 @@ import { useNow } from "@/hooks/use-now";
 import { useOpenVisit } from "@/hooks/use-open-visit";
 import { useRole } from "@/hooks/use-role";
 import { clinicDate, formatDuration } from "@/lib/clinic-time";
-import { patientDisplayName } from "@/lib/patient";
+import { patientDisplayName, tokenWithInitials } from "@/lib/patient";
 import { formatRupees } from "@/lib/checkout";
 import {
   collectedTodayQuery,
@@ -103,7 +103,8 @@ function QueuePage() {
               <span>
                 <span className="block text-lg font-semibold leading-tight">Call next</span>
                 <span className="block text-sm font-normal opacity-90">
-                  {next.stage === "sent-out" ? "Recall · " : ""}Token {next.token ?? "—"} ·{" "}
+                  {next.stage === "sent-out" ? "Recall · " : ""}Token{" "}
+                  {tokenWithInitials(next.token, next.patient)} ·{" "}
                   {next.patient ? patientDisplayName(next.patient) : "patient"}
                   {(() => {
                     const w = waitingMinutes(next, now);

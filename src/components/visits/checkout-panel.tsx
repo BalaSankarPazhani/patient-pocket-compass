@@ -33,7 +33,7 @@ import {
 import type { PaymentMode } from "@/lib/clinic-settings";
 import { clinicInstant, formatClinicTime } from "@/lib/clinic-time";
 import { isVersionConflict } from "@/lib/fhir-client";
-import { patientDisplayName } from "@/lib/patient";
+import { patientDisplayName, tokenWithInitials } from "@/lib/patient";
 import { clinicQuery, useCheckout, useClinicSettings, visitRecordQuery } from "@/lib/visit-queries";
 import { medicineLine } from "@/lib/visit-record";
 import type { FhirAppointment, Visit } from "@/lib/visits";
@@ -67,7 +67,7 @@ export function CheckoutPanel({ visit, open, onOpenChange, now }: Props) {
           <p className="eyebrow">Checkout</p>
           <SheetTitle className="font-display text-2xl">{name}</SheetTitle>
           <SheetDescription className="text-base">
-            Token {visit.token ?? "—"}
+            Token {tokenWithInitials(visit.token, visit.patient)}
             {visit.reason ? ` · ${visit.reason}` : ""}
           </SheetDescription>
         </SheetHeader>

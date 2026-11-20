@@ -26,7 +26,7 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { useTempUnit } from "@/hooks/use-temp-unit";
 import { isVersionConflict } from "@/lib/fhir-client";
-import { patientDisplayName } from "@/lib/patient";
+import { patientDisplayName, tokenWithInitials } from "@/lib/patient";
 import { latestHeightQuery } from "@/lib/patient-queries";
 import { clinicQuery, useCorrectVitals, useRecordVitals } from "@/lib/visit-queries";
 import type { Visit } from "@/lib/visits";
@@ -58,7 +58,7 @@ interface Props {
 export function RecordVitalsDialog({ visit, open, onOpenChange, mode = "record" }: Props) {
   const isMobile = useIsMobile();
   const name = visit.patient ? patientDisplayName(visit.patient) : "Patient";
-  const description = `Token ${visit.token ?? "—"}${visit.reason ? ` · ${visit.reason}` : ""}`;
+  const description = `Token ${tokenWithInitials(visit.token, visit.patient)}${visit.reason ? ` · ${visit.reason}` : ""}`;
   // Focus systolic on open (Radix would otherwise focus the first button).
   const onOpenAutoFocus = (e: Event) => {
     e.preventDefault();

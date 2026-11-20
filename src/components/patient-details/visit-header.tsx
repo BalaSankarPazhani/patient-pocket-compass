@@ -18,6 +18,7 @@ import {
   patientDisplayName,
   patientEmail,
   patientMobile,
+  tokenInitials,
   type FhirPatient,
 } from "@/lib/patient";
 import {
@@ -194,6 +195,11 @@ export function PatientHeader({ patientId, visit, now }: HeaderProps) {
             <span className="font-display text-4xl leading-none text-foreground">
               <span className="mr-1.5 font-sans text-base text-muted-foreground">Token</span>
               {visit.token ?? "—"}
+              {visit.token !== null && (
+                <span className="ml-1.5 font-sans text-xl text-muted-foreground">
+                  · {tokenInitials(patient)}
+                </span>
+              )}
             </span>
             <StageChip stage={visit.stage} due={isRecallDue(visit, now)} />
           </div>
@@ -295,6 +301,11 @@ export function FinishVisitBar({
         <span className="font-display text-3xl leading-none text-foreground">
           <span className="sr-only">Token </span>
           {visit.token ?? "—"}
+          {visit.token !== null && visit.patient && (
+            <span className="ml-1 font-sans text-base text-muted-foreground">
+              · {tokenInitials(visit.patient)}
+            </span>
+          )}
         </span>
         <span className="min-w-0 flex-1 text-base text-foreground">
           <span className="block truncate font-medium">{name}</span>

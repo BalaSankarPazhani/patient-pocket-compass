@@ -22,6 +22,8 @@ import {
   patientToFormValues,
   patientVersionId,
   type FhirPatient,
+  tokenInitials,
+  tokenWithInitials,
 } from "./patient";
 
 const schema = createPatientFormSchema("2026-11-18");
@@ -475,5 +477,23 @@ describe("partial and estimated birth dates", () => {
     const keep = createPatientFormSchema(TODAY, "1951-03");
     expect(keep.safeParse({ ...valid, birthDate: "1951-03" }).success).toBe(true);
     expect(schema.safeParse({ ...valid, birthDate: "1951-03" }).success).toBe(false);
+  });
+});
+
+describe("token initials (spec 06 F)", () => {
+  const named = (text: string): FhirPatient => ({ resourceType: "Patient", name: [{ text }] });
+  it("takes the first letter of up to three words, counting single-letter initials", () => {
+    expect(tokenInitials(named("Fathima Beevi"))).toBe("FB");
+    expect(tokenInitials(named("M. Maragatham"))).toBe("MM");
+    expect(tokenInitials(named("G. Subramania Iyer"))).toBe("GSI");
+    expect(tokenInitials(named("K.R. Mohan"))).toBe("KRM");
+    expect(tokenInitials(named("Clarinda Serena O'Connell Smith"))).toBe("CSO");
+    expect(tokenInitials(named("aditya varma"))).toBe("AV");
+    expect(tokenInitials({ resourceType: "Patient" })).toBe("");
+  });
+  it("writes the token with them", () => {
+    expect(tokenWithInitials(14, named("Fathima Beevi"))).toBe("14 · FB");
+    expect(tokenWithInitials(14, null)).toBe("14");
+    expect(tokenWithInitials(null, named("Fathima Beevi"))).toBe("—");
   });
 });

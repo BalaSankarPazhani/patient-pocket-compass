@@ -48,7 +48,7 @@ import {
 } from "@/lib/finish-visit";
 import type { InvestigationEntry } from "@/lib/investigations";
 import { clinicDate, formatClinicDay } from "@/lib/clinic-time";
-import { patientDisplayName } from "@/lib/patient";
+import { patientDisplayName, tokenWithInitials } from "@/lib/patient";
 import { conditionsQuery } from "@/lib/patient-queries";
 import { clinicQuery, useFinishVisit } from "@/lib/visit-queries";
 import type { Visit } from "@/lib/visits";
@@ -109,7 +109,7 @@ export function FinishVisitPanel({ visit, now, open, onOpenChange, onFinished }:
           <p className="eyebrow">Finish visit</p>
           <SheetTitle className="font-display text-2xl">{name}</SheetTitle>
           <SheetDescription className="text-base">
-            Token {visit.token ?? "—"}
+            Token {tokenWithInitials(visit.token, visit.patient)}
             {visit.reason ? ` · ${visit.reason}` : ""}
           </SheetDescription>
         </SheetHeader>

@@ -6,7 +6,7 @@ import { VisitActions } from "@/components/visits/visit-actions";
 import type { Role } from "@/hooks/use-role";
 import { useTempUnit } from "@/hooks/use-temp-unit";
 import { formatClinicTime, formatDuration } from "@/lib/clinic-time";
-import { patientAgeText, patientDisplayName } from "@/lib/patient";
+import { patientAgeText, patientDisplayName, tokenInitials } from "@/lib/patient";
 import type { useVisitActions } from "@/lib/visit-queries";
 import { isRecallDue, recallMinutes, waitingMinutes, type Visit } from "@/lib/visits";
 import { vitalsLine } from "@/lib/vitals-entry";
@@ -89,6 +89,26 @@ function VitalsLine({ visit }: { visit: Visit }) {
   );
 }
 
+/** "14 · FB": the token, and the patient's initials beneath it (spec 06 F). */
+function TokenCell({ visit }: { visit: Visit }) {
+  const initials = visit.token !== null && visit.patient ? tokenInitials(visit.patient) : "";
+  return (
+    <span
+      className="self-start leading-none md:self-center"
+      aria-label={
+        visit.token !== null ? `Token ${visit.token}${initials ? `, ${initials}` : ""}` : "No token"
+      }
+    >
+      <span className="block font-display text-3xl text-foreground">{visit.token ?? "—"}</span>
+      {initials && (
+        <span className="mt-1 block text-sm font-medium tracking-wide text-muted-foreground">
+          · {initials}
+        </span>
+      )}
+    </span>
+  );
+}
+
 /** Small label shown before a value only in the stacked (phone) layout. */
 function MobileLabel({ children }: { children: string }) {
   return <span className="mr-1.5 text-sm text-muted-foreground md:hidden">{children}</span>;
@@ -138,12 +158,7 @@ export function VisitList({
                 (v.stage === "ready" || isRecallDue(v, now)) && "bg-signal/10",
               )}
             >
-              <span
-                className="self-start font-display text-3xl leading-none text-foreground md:self-center"
-                aria-label={v.token !== null ? `Token ${v.token}` : "No token"}
-              >
-                {v.token ?? "—"}
-              </span>
+              <TokenCell visit={v} />
 
               {variant === "appointments" && (
                 <span className="text-base text-foreground">{formatClinicTime(v.start)}</span>
