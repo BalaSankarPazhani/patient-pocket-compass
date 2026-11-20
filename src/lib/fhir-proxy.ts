@@ -27,6 +27,10 @@ const FORWARDED_RESPONSE_HEADERS = [
 const MAX_BODY_BYTES = 1_000_000;
 const UPSTREAM_TIMEOUT_MS = 30_000;
 const SAFE_PATH = /^[A-Za-z0-9\-._$/]*$/;
+/** A single Binary read: the only path whose response may be raw bytes (spec 07 F3). */
+const BINARY_READ = /^Binary\/[A-Za-z0-9\-.]{1,64}$/;
+/** The only image types served raw. Never SVG (script inside an image). */
+export const RAW_IMAGE_TYPES = new Set(["image/png", "image/jpeg", "image/webp"]);
 
 /** Returns a cleaned relative FHIR path, or null when the path is unsafe. */
 export function sanitizeFhirPath(splat: string | undefined): string | null {
@@ -142,6 +146,29 @@ export async function proxyFhirRequest(request: Request, splat: string | undefin
 
   if (upstream.status === 204 || upstream.status === 304) {
     return new Response(null, { status: upstream.status, headers: responseHeaders });
+  }
+
+  // GET Binary/<id> with a non-FHIR Accept: HAPI answers with the raw bytes (e.g. an <img> asking
+  // for image/*). Pass them through untouched — never as text, never URL-rewritten — and only for
+  // PNG, JPEG or WebP. A Binary is never edited (replacing makes a new id), so it can be cached.
+  const contentType = (upstream.headers.get("content-type") ?? "")
+    .split(";")[0]!
+    .trim()
+    .toLowerCase();
+  if (method === "GET" && upstream.ok && BINARY_READ.test(path) && !contentType.includes("json")) {
+    if (!RAW_IMAGE_TYPES.has(contentType)) {
+      return operationOutcome(415, "Only PNG, JPEG and WebP images are served.");
+    }
+    const bytes = await upstream.arrayBuffer();
+    return new Response(bytes, {
+      status: 200,
+      headers: {
+        "content-type": contentType,
+        "x-content-type-options": "nosniff",
+        "cache-control": "private, max-age=31536000, immutable",
+        ...(upstream.headers.get("etag") ? { etag: upstream.headers.get("etag")! } : {}),
+      },
+    });
   }
   const text = await upstream.text();
   return new Response(rewriteBaseUrls(text, baseUrl), {

@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
+  binaryImageUrl,
   FhirRequestError,
   buildPatientSearchUrl,
   isVersionConflict,
@@ -82,5 +83,15 @@ describe("isVersionConflict", () => {
     expect(isVersionConflict(new FhirRequestError(412, "x"))).toBe(true);
     expect(isVersionConflict(new FhirRequestError(400, "x"))).toBe(false);
     expect(isVersionConflict(new Error("x"))).toBe(false);
+  });
+});
+
+describe("binaryImageUrl (spec 07 F3)", () => {
+  it("serves a Binary reference through the proxy, and nothing else", () => {
+    expect(binaryImageUrl("Binary/abc-123")).toBe("/api/fhir/Binary/abc-123");
+    expect(binaryImageUrl("Binary/../Patient/1")).toBeNull();
+    expect(binaryImageUrl("https://evil.example/Binary/1")).toBeNull();
+    expect(binaryImageUrl("Patient/1")).toBeNull();
+    expect(binaryImageUrl(null)).toBeNull();
   });
 });

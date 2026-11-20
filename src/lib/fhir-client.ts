@@ -4,6 +4,15 @@ import { isFollowUp, type FhirAppointment, type FhirEncounter } from "./visits";
 
 /** Browser-side calls to the backend FHIR proxy. */
 const PROXY = "/api/fhir";
+
+/**
+ * Where an <img> loads a stored image from: "Binary/<id>" → "/api/fhir/Binary/<id>" (the proxy
+ * serves its raw bytes, spec 07 F3). Null for anything that isn't a plain Binary reference.
+ */
+export function binaryImageUrl(reference: string | null | undefined): string | null {
+  const m = /^Binary\/([A-Za-z0-9\-.]{1,64})$/.exec(reference ?? "");
+  return m ? `${PROXY}/Binary/${m[1]}` : null;
+}
 const PAGE_SIZE = 50;
 
 export class FhirRequestError extends Error {
