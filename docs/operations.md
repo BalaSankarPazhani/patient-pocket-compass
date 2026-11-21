@@ -76,9 +76,12 @@ Photos must be published to production **before** `seed-photos.mjs --apply` (the
 |---|---|---|
 | `SESSION_SECRET` | Signs the session cookie | `openssl rand -base64 32` |
 | `SIGNING_SECRET` | Signs prescriptions (Part 2); separate, so rotating one doesn't void the other | `openssl rand -base64 32` |
-| `DOCTOR_PASSWORD` | Dr. Anu's password | a short phrase |
-| `FRONTDESK_PASSWORD` | Mr. Sheikh's password | a short phrase |
-| `DEMO_SHOW_PASSWORDS` | Not a secret: `true` shows both passwords on the login page (judges) | — |
+| `DOCTOR_PASSWORD` | Password of username `anu` (Dr. Anu, doctor) | a short phrase |
+| `FRONTDESK_PASSWORD` | Password of username `sheikh` (Mr. Sheikh, front desk) | a short phrase |
+| `DEMO_SHOW_PASSWORDS` | Not a secret: `true` shows a "Demo accounts" box under the sign-in form (both usernames and passwords, with **Use** to fill the form) for the judges | — |
+
+The usernames are not secrets and not settings: they are constants in `src/lib/session.ts` (typed trimmed, any
+case).
 
 Set each in **Lovable → Secrets** and in CT110 `.env.local`; never print them. Without `SESSION_SECRET` or either
 password the app **fails closed**: the login page says sign-in isn't configured and every `/api/fhir` request

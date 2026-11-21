@@ -79,8 +79,8 @@ set -a; source .env.local; set +a
 
 ## Roles
 
-Sign in as Dr. Anu Darshini (doctor) or Mr. Sheikh Rahman (front desk) at `/login`; with
-`DEMO_SHOW_PASSWORDS=true` the demo passwords are shown there. The server enforces the role: the
+Sign in at `/login` as `anu` (Dr. Anu Darshini, doctor) or `sheikh` (Mr. Sheikh Rahman, front desk); with
+`DEMO_SHOW_PASSWORDS=true` a "Demo accounts" box there shows both, with **Use** to fill the form. The server enforces the role: the
 front desk registers, books, checks in, takes vitals and checks out, and never reads diagnoses,
 notes or medicines (only the printed slip); the doctor calls in and finishes visits and owns
 Settings. See `docs/security.md`.

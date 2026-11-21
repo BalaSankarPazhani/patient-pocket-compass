@@ -31,8 +31,8 @@ flowchart LR
 
 | Layer | Where | Responsibility |
 |---|---|---|
-| Routes (pages) | `src/routes/` | `/login` (public, noindex) · `/verify` (public, noindex: check a prescription's code) · `/` Queue (front desk: swimlanes or list; doctor: list) · `/patients` · `/appointments` · `/patient/$id` · `/settings` (doctor) · `/visit/$encounterId/print` (A5 slip, no shell) · `/counter` (patient-facing second screen, no shell, noindex, public) |
-| Server routes | `src/routes/api/` | `fhir/$` (proxy) · `session` (GET who / POST sign in / DELETE sign out) · `login-info` (public: clinic line, configured?, demo passwords only with `DEMO_SHOW_PASSWORDS=true`) · `slip/$encounterId` (the slip, built with the server's token; `?print=1` records the opening) · `sign/$encounterId` (doctor: sign the prescription) · `verify` (public: valid / changed / unknown) |
+| Routes (pages) | `src/routes/` | `/login` (public, noindex: one Sign in form, `src/components/login/sign-in-form.tsx`) · `/verify` (public, noindex: check a prescription's code) · `/` Queue (front desk: swimlanes or list; doctor: list) · `/patients` · `/appointments` · `/patient/$id` · `/settings` (doctor) · `/visit/$encounterId/print` (A5 slip, no shell) · `/counter` (patient-facing second screen, no shell, noindex, public) |
+| Server routes | `src/routes/api/` | `fhir/$` (proxy) · `session` (GET who / POST sign in / DELETE sign out) · `login-info` (public: clinic line, configured?, demo accounts — name, username, password — only with `DEMO_SHOW_PASSWORDS=true`) · `slip/$encounterId` (the slip, built with the server's token; `?print=1` records the opening) · `sign/$encounterId` (doctor: sign the prescription) · `verify` (public: valid / changed / unknown) |
 | Shell | `src/components/app-shell.tsx` | Top bar with the clinic's name (from its Organization), navigation, "Open counter screen" and the connected chip, the signed-in person and **Sign out**, the settings gear (doctor only), kolam strip; sets tab titles "<Page> · <clinic>". The root's `SessionGate` sends anyone signed out to `/login?next=…` |
 | Components | `src/components/patients`, `patient-details`, … | Render rows prepared by the lib layer |
 | FHIR client | `src/lib/fhir-client.ts` | Every URL the browser builds; fetch wrapper; error mapping (`FhirRequestError`, version conflicts) |
@@ -109,7 +109,7 @@ sequenceDiagram
   participant S as /api/session
   participant P as /api/fhir proxy
   participant H as HAPI
-  B->>S: POST {role, password} (same Origin)
+  B->>S: POST {username, password} (same Origin; the account decides the role)
   S-->>B: Set-Cookie phoenix_session (HttpOnly, Secure, SameSite=Lax, 12 h)
   B->>S: GET (each page load)
   S-->>B: {role, name, exp}

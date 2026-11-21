@@ -13,11 +13,63 @@ export const SESSION_TTL_SECONDS = 12 * 60 * 60;
 export const SESSION_ROLES = ["doctor", "frontdesk"] as const;
 export type SessionRole = (typeof SESSION_ROLES)[number];
 
-/** Who each role is, as the login cards and the shell show them. */
+/** Who each role is, as the login page and the shell show them. */
 export const ROLE_PEOPLE: Record<SessionRole, { name: string; title: string }> = {
   doctor: { name: "Dr. Anu Darshini", title: "Doctor" },
   frontdesk: { name: "Mr. Sheikh Rahman", title: "Front desk" },
 };
+
+/**
+ * The sign-in username of each account (spec 08b). Not secrets: the account decides the role,
+ * the password (DOCTOR_PASSWORD / FRONTDESK_PASSWORD) proves it.
+ */
+export const ROLE_USERNAMES: Record<SessionRole, string> = {
+  doctor: "anu",
+  frontdesk: "sheikh",
+};
+
+/** The role whose username was typed (trimmed, case-insensitive), or null. */
+export function roleForUsername(username: unknown): SessionRole | null {
+  if (typeof username !== "string") return null;
+  const typed = username.trim().toLowerCase();
+  return SESSION_ROLES.find((role) => ROLE_USERNAMES[role] === typed) ?? null;
+}
+
+/** One account as the demo box on the login page lists it (DEMO_SHOW_PASSWORDS=true only). */
+export interface DemoAccount {
+  role: SessionRole;
+  name: string;
+  title: string;
+  username: string;
+  password: string;
+}
+
+export function demoAccounts(passwords: Record<SessionRole, string>): DemoAccount[] {
+  return SESSION_ROLES.map((role) => ({
+    role,
+    ...ROLE_PEOPLE[role],
+    username: ROLE_USERNAMES[role],
+    password: passwords[role],
+  }));
+}
+
+/** Compared against when the username is unknown, so that path hashes like a real one. */
+const UNKNOWN_USER_PASSWORD = "\u0000no-such-account\u0000";
+
+/**
+ * The role these credentials sign in as, or null. Unknown usernames still compute and compare
+ * SHA-256 digests (against a placeholder), so the timing doesn't reveal which usernames exist.
+ */
+export async function authenticate(
+  username: unknown,
+  password: unknown,
+  passwords: Record<SessionRole, string>,
+): Promise<SessionRole | null> {
+  const role = roleForUsername(username);
+  const typed = typeof password === "string" ? password : "";
+  const ok = await passwordMatches(typed, role ? passwords[role] : UNKNOWN_USER_PASSWORD);
+  return role && ok ? role : null;
+}
 
 export interface SessionPayload {
   role: SessionRole;
