@@ -5,6 +5,8 @@ Versions are per stage (0.x while in the challenge). Dates are IST.
 
 ## [Unreleased]
 
+## [0.11.1] — 2026-11-21 — One sign-in form
+
 ### Changed
 - **One sign-in form** (spec 08b): `/login` shows a single "Sign in" card — Username, Password, Sign in — under the
   clinic's name and tagline, instead of one card per person. The account decides the role: `anu` → Dr. Anu
