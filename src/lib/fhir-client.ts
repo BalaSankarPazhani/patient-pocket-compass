@@ -47,7 +47,8 @@ function statusMessage(status: number): string {
   if (status === 503) return "Sign-in is not configured on this server — ask the administrator.";
   if (status === 404) return "The FHIR server couldn't find that resource.";
   if (status === 400 || status === 422) return "The FHIR server rejected the request.";
-  if (status === 409 || status === 412) return "The patient was changed by someone else. Reload and try again.";
+  if (status === 409 || status === 412)
+    return "The patient was changed by someone else. Reload and try again.";
   if (status >= 500) return "The FHIR server had a problem handling the request.";
   return `The request failed (HTTP ${status}).`;
 }
@@ -76,7 +77,10 @@ async function fhirRequest<T>(
       headers: { Accept: "application/fhir+json", ...(init.headers ?? {}) },
     });
   } catch {
-    throw new FhirRequestError(0, "Couldn't reach the server. Check your connection and try again.");
+    throw new FhirRequestError(
+      0,
+      "Couldn't reach the server. Check your connection and try again.",
+    );
   }
 
   const text = await response.text();
@@ -93,11 +97,17 @@ async function fhirRequest<T>(
   if (!response.ok) {
     const detail = outcomeMessage(body);
     const base = statusMessage(response.status);
-    throw new FhirRequestError(response.status, detail && detail !== base ? `${base} ${detail}` : base);
+    throw new FhirRequestError(
+      response.status,
+      detail && detail !== base ? `${base} ${detail}` : base,
+    );
   }
   if (body === null) {
     if (allowEmpty && !text) return { body: null as T, status: response.status };
-    throw new FhirRequestError(response.status, "The FHIR server sent a response that isn't valid JSON.");
+    throw new FhirRequestError(
+      response.status,
+      "The FHIR server sent a response that isn't valid JSON.",
+    );
   }
   return { body: body as T, status: response.status };
 }
@@ -131,7 +141,10 @@ export function buildPatientSearchUrl(name: string): string {
 }
 
 /** Searches Patient resources; `name` uses FHIR's partial (starts-with) name matching. */
-export async function searchPatients(opts: { name: string; pageUrl?: string | undefined }): Promise<PatientPage> {
+export async function searchPatients(opts: {
+  name: string;
+  pageUrl?: string | undefined;
+}): Promise<PatientPage> {
   const url = opts.pageUrl ?? buildPatientSearchUrl(opts.name);
   const bundle = await fhirFetch<Bundle>(url, { headers: { "Cache-Control": "no-cache" } });
   if (bundle.resourceType !== "Bundle") {
@@ -255,12 +268,16 @@ export interface FhirSearchResult<T> {
 }
 
 /** Runs a search and follows "next" paging links so every matching resource is returned. */
-export async function searchAll<T extends { resourceType?: string }>(url: string): Promise<FhirSearchResult<T>> {
+export async function searchAll<T extends { resourceType?: string }>(
+  url: string,
+): Promise<FhirSearchResult<T>> {
   const resources: T[] = [];
   let next: string | null = url;
   let pages = 0;
   while (next && pages < MAX_PAGES) {
-    const bundle: Bundle = await fhirFetch<Bundle>(next, { headers: { "Cache-Control": "no-cache" } });
+    const bundle: Bundle = await fhirFetch<Bundle>(next, {
+      headers: { "Cache-Control": "no-cache" },
+    });
     if (bundle.resourceType !== "Bundle") {
       throw new FhirRequestError(200, "The FHIR server returned an unexpected response.");
     }
@@ -554,10 +571,14 @@ export function buildVisitRecordBatch(encounterId: string): BatchRequestBundle {
  * browser never reads the visit's diagnoses or medicines through the proxy. Null when there's no
  * such visit; a refusal (e.g. the front desk opening an older slip) throws with its message.
  */
-export async function getSlip(encounterId: string): Promise<VisitRecord | null> {
+export async function getSlip(
+  encounterId: string,
+  opts: { print?: boolean } = {},
+): Promise<VisitRecord | null> {
   let response: Response;
   try {
-    response = await fetch(`/api/slip/${encodeURIComponent(encounterId)}`, {
+    const print = opts.print ? "?print=1" : "";
+    response = await fetch(`/api/slip/${encodeURIComponent(encounterId)}${print}`, {
       headers: { accept: "application/json" },
     });
   } catch {
@@ -582,6 +603,37 @@ export async function getSlip(encounterId: string): Promise<VisitRecord | null> 
     );
   }
   return body as VisitRecord;
+}
+
+/**
+ * Signs a finished visit's prescription (spec 08 E): doctor only. Returns the verification code;
+ * signing unchanged content again returns the same code.
+ */
+export async function signPrescription(
+  encounterId: string,
+): Promise<{ code: string; signedAt: string }> {
+  let response: Response;
+  try {
+    response = await fetch(`/api/sign/${encodeURIComponent(encounterId)}`, {
+      method: "POST",
+      headers: { accept: "application/json" },
+    });
+  } catch {
+    throw new FhirRequestError(
+      0,
+      "Couldn't reach the server. Check your connection and try again.",
+    );
+  }
+  if (response.status === 401) signInAgain();
+  const body = (await response.json().catch(() => null)) as {
+    code?: string;
+    signedAt?: string;
+    error?: string;
+  } | null;
+  if (!response.ok || !body?.code) {
+    throw new FhirRequestError(response.status, body?.error ?? statusMessage(response.status));
+  }
+  return { code: body.code, signedAt: body.signedAt ?? "" };
 }
 
 /**

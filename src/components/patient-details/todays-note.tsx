@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { NotebookText, Printer } from "lucide-react";
+import { BadgeCheck, Loader2, NotebookText, PenLine, Printer } from "lucide-react";
 
 import { SectionError } from "@/components/patient-details/section-state";
 import { Button } from "@/components/ui/button";
@@ -7,6 +7,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { formatClinicTime, parseInstant } from "@/lib/clinic-time";
 import { fromBase64 } from "@/lib/finish-visit";
 import { visitNoteQuery } from "@/lib/patient-queries";
+import { useSignPrescription, visitRecordQuery } from "@/lib/visit-queries";
 
 interface NoteDoc {
   date?: string;
@@ -68,6 +69,47 @@ export function TodaysNote({ patientId, encounterId }: { patientId: string; enco
       ) : (
         <p className="mt-3 text-base text-muted-foreground">No note was written for this visit.</p>
       )}
+      <PrescriptionSignature encounterId={encounterId} />
     </section>
+  );
+}
+
+/**
+ * Whether today's prescription carries the doctor's signature (spec 08 E4): "Signed · RX-…", or
+ * why not and **Sign prescription** (a new signature; the old one stays as history).
+ */
+function PrescriptionSignature({ encounterId }: { encounterId: string }) {
+  const slip = useQuery(visitRecordQuery(encounterId));
+  const sign = useSignPrescription();
+  const signature = slip.data?.signature;
+  if (!signature) return null;
+  return (
+    <div className="mt-4 flex flex-wrap items-center gap-3 border-t border-border pt-3 text-base">
+      {signature.state === "signed" ? (
+        <p className="flex items-center gap-2 text-foreground">
+          <BadgeCheck className="h-5 w-5 text-[#2f6b3a]" aria-hidden="true" />
+          Prescription signed {signature.signedAt} ·{" "}
+          <span className="font-mono text-sm">{signature.code}</span>
+        </p>
+      ) : (
+        <>
+          <p className="text-destructive">
+            {signature.state === "changed"
+              ? "Prescription changed after signing — re-sign required"
+              : "Prescription not signed"}
+          </p>
+          <Button
+            variant="outline"
+            size="sm"
+            className="h-10"
+            disabled={sign.isPending}
+            onClick={() => sign.mutate(encounterId)}
+          >
+            {sign.isPending ? <Loader2 className="animate-spin" /> : <PenLine />} Sign prescription
+          </Button>
+          {sign.error && <span className="text-sm text-destructive">{sign.error.message}</span>}
+        </>
+      )}
+    </div>
   );
 }

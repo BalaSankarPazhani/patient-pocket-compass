@@ -81,7 +81,29 @@ export interface VisitRecord {
   vitals: FhirObservation[];
   /** The doctor's follow-up: proposed, or booked (with start). */
   followUp: FhirAppointment | null;
+  /** The doctor's signature as the slip shows it (spec 08 E3); only from the slip endpoint. */
+  signature?: SlipSignature | undefined;
+  /** "Copy · reprinted 21 Nov 4:12 pm by front desk" from the second print opening on (08 D4). */
+  reprint?: string | null | undefined;
 }
+
+/**
+ * `signed`: the latest signature matches the content as it is now — the slip carries the image
+ * (when one is uploaded), who signed and when, and the verification code. `changed`: signed, but
+ * the content changed since. `unsigned`: never signed.
+ */
+export type SlipSignature =
+  | {
+      state: "signed";
+      /** "RX-7K2M9-QXD5A". */
+      code: string;
+      /** "21 Nov 2026 4:05 pm". */
+      signedAt: string;
+      by: string;
+      /** A data: URL of the doctor's signature image, or null when none is uploaded. */
+      image: string | null;
+    }
+  | { state: "changed" | "unsigned" };
 
 function docText(doc: AnyResource | undefined): string | null {
   const content = doc?.["content"] as
