@@ -79,6 +79,9 @@ export const Route = createFileRoute("/patient/$id")({
 const LAYOUT =
   "grid grid-cols-[minmax(0,1fr)] gap-6 [grid-template-areas:'header'_'reminders'_'tiles'_'note'_'problems'_'labs'_'visits'_'charts'] " +
   "lg:grid-cols-[minmax(0,1fr)_22rem] lg:[grid-template-areas:'header_reminders'_'tiles_reminders'_'note_reminders'_'problems_reminders'_'labs_visits'_'charts_visits']";
+/** The front desk's page has no right-hand column (no reminders or recent visits, spec 08 B4). */
+const DESK_LAYOUT =
+  "grid grid-cols-[minmax(0,1fr)] gap-6 [grid-template-areas:'header'_'tiles'_'charts']";
 
 function PatientDetailsPage() {
   const { id } = Route.useParams();
@@ -157,7 +160,7 @@ function PatientDetailsPage() {
         )}
       >
         {backLink}
-        <div className={cn("mt-3", LAYOUT)}>
+        <div className={cn("mt-3", role === "front-desk" ? DESK_LAYOUT : LAYOUT)}>
           <div className="[grid-area:header]">
             <PatientHeader patientId={id} visit={visit} now={now} />
           </div>

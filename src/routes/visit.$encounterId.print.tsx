@@ -24,7 +24,7 @@ import {
   type Letterhead,
 } from "@/lib/clinic-settings";
 import type { OpeningHours } from "@/lib/clinic-time";
-import { binaryImageUrl } from "@/lib/fhir-client";
+import { FhirRequestError, binaryImageUrl } from "@/lib/fhir-client";
 import { useClinicProfile, visitRecordQuery } from "@/lib/visit-queries";
 import { medicineLine, slipVitals, type VisitRecord } from "@/lib/visit-record";
 
@@ -104,7 +104,12 @@ function PrintPage() {
           <Printer /> Print
         </Button>
       </div>
-      {query.error ? (
+      {query.error instanceof FhirRequestError && query.error.status === 403 ? (
+        // A refusal, not a failure: the front desk opened an older slip (spec 08 D2).
+        <p className="mx-auto max-w-[148mm] rounded-xl border border-border bg-card p-5 text-base text-foreground shadow-card">
+          {query.error.message}
+        </p>
+      ) : query.error ? (
         <div className="mx-auto max-w-[148mm]">
           <SectionError
             title="Couldn't load this visit"
