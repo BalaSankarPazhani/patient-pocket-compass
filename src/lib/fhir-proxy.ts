@@ -8,7 +8,7 @@
  * site (Origin); each role's allow-list (src/lib/access-policy.ts) is checked on the request and,
  * for the front desk, on the response.
  */
-import { checkRequest, filterResponse } from "./access-policy";
+import { checkRequest, deskPhotoDeletes, filterResponse, isPhotoOf } from "./access-policy";
 import { NOT_CONFIGURED, isSameOrigin, readAuthConfig, requestSession } from "./auth-server";
 import { readFhirConfig } from "./fhir-server";
 
@@ -69,6 +69,34 @@ function operationOutcome(status: number, diagnostics: string): Response {
   );
 }
 
+/**
+ * The front desk may delete an image only if it is the current photo of a Patient the same Bundle
+ * updates (reads those Patients with the server token). Null when allowed.
+ */
+async function checkDeskPhotoDeletes(
+  body: unknown,
+  baseUrl: string,
+  authorization: string,
+): Promise<string | null> {
+  const { binaryIds, patientIds } = deskPhotoDeletes(body);
+  if (binaryIds.length === 0) return null;
+  const patients = await Promise.all(
+    patientIds.map(async (id) => {
+      try {
+        const response = await fetch(`${baseUrl}/Patient/${encodeURIComponent(id)}`, {
+          headers: { accept: "application/fhir+json", authorization },
+          signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
+        });
+        return response.ok ? ((await response.json()) as unknown) : null;
+      } catch {
+        return null;
+      }
+    }),
+  );
+  const stray = binaryIds.find((id) => !patients.some((p) => isPhotoOf(p, id)));
+  return stray ? "The front desk can delete only the photo of the patient it is saving." : null;
+}
+
 export async function proxyFhirRequest(request: Request, splat: string | undefined) {
   const method = request.method.toUpperCase();
   if (!ALLOWED_METHODS.has(method)) {
@@ -125,6 +153,10 @@ export async function proxyFhirRequest(request: Request, splat: string | undefin
     ...(parsedBody !== undefined ? { body: parsedBody } : {}),
   });
   if (!verdict.allow) return operationOutcome(verdict.status, verdict.reason);
+  if (session.role !== "doctor" && path === "" && method === "POST") {
+    const refusal = await checkDeskPhotoDeletes(parsedBody, baseUrl, authorization);
+    if (refusal) return operationOutcome(403, refusal);
+  }
 
   let upstream: Response;
   try {

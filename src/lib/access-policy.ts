@@ -179,7 +179,8 @@ function checkOne(
         : deny(403, "The front desk may record vital signs only.");
     }
     if (type === "Binary") {
-      return inPatientTransaction
+      // Only a new image, beside its patient: never an existing Binary (the QR, a signature).
+      return method === "POST" && inPatientTransaction
         ? ALLOW
         : deny(403, "The front desk saves an image only together with its patient.");
     }
@@ -268,9 +269,11 @@ function checkBundle(role: SessionRole, body: unknown): Verdict {
     } else if (segments.some((s) => s.startsWith("_history"))) {
       verdict = deny(403, "Version history isn't available through Phoenix.");
     } else if (e.method === "DELETE") {
+      // The desk's delete is checked again by the proxy: it must be the current photo of the
+      // Patient this Bundle updates (deskPhotoDeletes).
       verdict =
         BINARY_PATH.test(e.path) && [...e.params].length === 0
-          ? role === "doctor" || savesPatient
+          ? role === "doctor" || updatedPatients(parsed).length > 0
             ? ALLOW
             : deny(403, "The front desk replaces an image only together with its patient.")
           : deny(403, "Only a stored image (Binary) may be deleted, inside a transaction.");
@@ -284,6 +287,41 @@ function checkBundle(role: SessionRole, body: unknown): Verdict {
     }
   }
   return ALLOW;
+}
+
+type ParsedEntry = { method: string; path: string };
+
+/** Ids of the Patients a Bundle updates by id (`PUT Patient/<id>`). */
+function updatedPatients(entries: ParsedEntry[]): string[] {
+  return entries.flatMap((e) => {
+    const m = /^Patient\/([A-Za-z0-9\-.]{1,64})$/.exec(e.path);
+    return e.method === "PUT" && m ? [m[1]!] : [];
+  });
+}
+
+/**
+ * The images a front-desk Bundle deletes, with the Patients it updates: the proxy allows each
+ * delete only if the stored copy of one of those Patients has that image as its photo — so the
+ * desk can replace a patient's photo but never delete the payment QR or the doctor's signature.
+ */
+export function deskPhotoDeletes(body: unknown): { binaryIds: string[]; patientIds: string[] } {
+  const entries = ((body as { entry?: unknown } | null)?.entry ?? []) as BundleEntry[];
+  const parsed = (Array.isArray(entries) ? entries : []).map((e) => ({
+    method: String(e?.request?.method ?? "").toUpperCase(),
+    path: String(e?.request?.url ?? "").replace(/^\/+|\/+$/g, ""),
+  }));
+  return {
+    binaryIds: parsed
+      .filter((e) => e.method === "DELETE" && BINARY_PATH.test(e.path))
+      .map((e) => e.path.slice("Binary/".length)),
+    patientIds: updatedPatients(parsed),
+  };
+}
+
+/** Whether a stored Patient's photo is this image ("Binary/<id>"). */
+export function isPhotoOf(patient: unknown, binaryId: string): boolean {
+  const photos = (patient as { photo?: { url?: string }[] } | null)?.photo ?? [];
+  return photos.some((p) => p.url === `Binary/${binaryId}`);
 }
 
 /** Whether the front desk may receive this resource (defence in depth, spec 08 B2). */

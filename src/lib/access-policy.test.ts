@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
 
-import { checkRequest, filterResponse, type PolicyRequest, type Verdict } from "./access-policy";
+import {
+  checkRequest,
+  deskPhotoDeletes,
+  filterResponse,
+  isPhotoOf,
+  type PolicyRequest,
+  type Verdict,
+} from "./access-policy";
 import { buildCheckoutTransaction } from "./checkout";
 import type { FhirObservation } from "./clinical";
 import { buildDayVisitsUrl, buildVisitRecordBatch } from "./fhir-client";
@@ -340,6 +347,41 @@ describe("transactions and batches (B3)", () => {
         ),
       ),
     ).toBe(403);
+  });
+
+  it("lets the desk create an image beside its patient, never overwrite one", () => {
+    const patient = {
+      resource: { resourceType: "Patient" },
+      request: { method: "PUT", url: "Patient/p1" },
+    };
+    const putBinary = {
+      resource: { resourceType: "Binary" },
+      request: { method: "PUT", url: "Binary/qr1" },
+    };
+    expect(status(post(tx(putBinary, patient)))).toBe(403);
+    // A delete needs a Patient updated by id (a new patient has no old photo).
+    const del = { request: { method: "DELETE", url: "Binary/b1" } };
+    const newPatient = {
+      resource: { resourceType: "Patient" },
+      request: { method: "POST", url: "Patient" },
+    };
+    expect(status(post(tx(del, newPatient)))).toBe(403);
+    expect(status(post(tx(del, patient)))).toBe(200);
+  });
+
+  it("names the images a desk Bundle deletes and the Patients it updates (checked by the proxy)", () => {
+    expect(
+      deskPhotoDeletes(
+        tx(
+          { request: { method: "POST", url: "Binary" } },
+          { request: { method: "PUT", url: "Patient/p9" } },
+          { request: { method: "DELETE", url: "Binary/old" } },
+        ),
+      ),
+    ).toEqual({ binaryIds: ["old"], patientIds: ["p9"] });
+    expect(isPhotoOf({ photo: [{ url: "Binary/old" }] }, "old")).toBe(true);
+    expect(isPhotoOf({ photo: [{ url: "Binary/other" }] }, "old")).toBe(false);
+    expect(isPhotoOf(null, "old")).toBe(false);
   });
 
   it("posts only transaction or batch Bundles to the base", () => {

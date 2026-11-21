@@ -258,5 +258,47 @@ describe("FHIR proxy", () => {
       expect(await outcome(res)).toMatch(/^Entry 1 \(POST Condition\)/);
       expect(fetchMock).not.toHaveBeenCalled();
     });
+    it("lets the desk delete only the current photo of the patient it saves", async () => {
+      vi.stubEnv("FHIR_BASE_URL", "https://fhir.example/r4");
+      vi.stubEnv("FHIR_AUTH_TOKEN", "tok");
+      const calls: string[] = [];
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async (url: string, init?: RequestInit) => {
+          calls.push(`${init?.method ?? "GET"} ${url}`);
+          const body = url.endsWith("/Patient/p9")
+            ? { resourceType: "Patient", id: "p9", photo: [{ url: "Binary/old" }] }
+            : { resourceType: "Bundle", type: "transaction-response" };
+          return new Response(JSON.stringify(body), { status: 200 });
+        }),
+      );
+      const send = (deleteId: string) =>
+        proxyFhirRequest(
+          signedIn("frontdesk", "https://app.example/api/fhir", {
+            method: "POST",
+            headers: { origin: "https://app.example" },
+            body: JSON.stringify({
+              resourceType: "Bundle",
+              type: "transaction",
+              entry: [
+                {
+                  resource: { resourceType: "Binary" },
+                  request: { method: "POST", url: "Binary" },
+                },
+                {
+                  resource: { resourceType: "Patient", id: "p9" },
+                  request: { method: "PUT", url: "Patient/p9" },
+                },
+                { request: { method: "DELETE", url: `Binary/${deleteId}` } },
+              ],
+            }),
+          }),
+          "",
+        );
+      expect((await send("payment-qr")).status).toBe(403);
+      expect(calls).toEqual(["GET https://fhir.example/r4/Patient/p9"]);
+      expect((await send("old")).status).toBe(200);
+      expect(calls.at(-1)).toBe("POST https://fhir.example/r4");
+    });
   });
 });
