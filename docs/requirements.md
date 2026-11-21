@@ -44,7 +44,7 @@ accessible · visual design and UX · business use case. Submission includes a d
 | CL-2 | Queue tiles: Done, With front desk, With doctor, Total waiting; average and longest wait | Done (0.4.0) | 02 |
 | CL-3 | Book an appointment with a reason for visit; walk-in or later slot; daily token numbers | Done (0.4.0) | 02 |
 | CL-4 | Check in → send to doctor → call in → finish, recorded with timestamps | Done (0.4.0) | 02 |
-| CL-5 | Role-appropriate actions for front desk and doctor | Done (0.4.0, no real auth) | 02 |
+| CL-5 | Role-appropriate actions for front desk and doctor | Done (0.4.0); enforced by the server since Stage 8 (CL-35) | 02, 08 |
 | CL-6 | Patient photos with initials fallback | Done (0.4.0); taken in the app since 07 (CL-32) | 02 |
 | CL-7 | Indian names: optional family name, initials | Done (unreleased) | 02b |
 | CL-8 | Clinic's own demo patients with realistic local histories | Done (unreleased) | 02b |
@@ -73,27 +73,30 @@ accessible · visual design and UX · business use case. Submission includes a d
 | CL-31 | Clinic payment QR at checkout and on the patient view, with "last changed" for fraud visibility; optional letterhead banner; images re-encoded in the browser (no SVG, EXIF stripped) and stored as `Binary` | Done (unreleased) | 07 |
 | CL-32 | Patient photo at registration and edit (camera or file), with recorded consent, saved with the patient in one transaction | Done (unreleased) | 07 |
 | CL-33 | Dictating medicines (level 2): what the doctor says becomes catalogue rows with structured dosage, as drafts that must each be confirmed or deleted before the visit can be finished | Done (unreleased) | 07 |
+| CL-34 | Sign in: one card per person (Dr. Anu, Mr. Sheikh), a signed 12-hour session, Sign out; no FHIR data before signing in except the clinic's name and letterhead line; demo passwords shown only when the server says so; fails closed when secrets are missing | Done (unreleased) | 08 |
+| CL-35 | Roles enforced by the server: the front desk sees and changes demographics, visits, vitals and payment only — never diagnoses, notes, medicines, allergies or history — and not Settings; no deletes; every transaction entry checked; responses filtered; the desk reprints only a patient's latest prescription (older ones go through the doctor) | Done (unreleased) | 08 |
 
 ## 5. Non-functional requirements
 
 | ID | Requirement |
 |---|---|
-| NF-1 | Performance: each screen loads with the fewest FHIR requests (queue: 1 per refresh, as lanes or list — the first load adds the clinic profile (once per session) and, front desk in "Record amounts" mode, today's Invoices; the counter screen: 0; patient details: 8, in parallel, plus the shared queue query; checkout and the prescription slip: 1 batch); no duplicate requests; perceived instant navigation (prefetch, caching, optimistic updates) |
+| NF-1 | Performance: each screen loads with the fewest FHIR requests (queue: 1 per refresh, as lanes or list — the first load adds the clinic profile (once per session) and, front desk in "Record amounts" mode, today's Invoices; the counter screen: 0; patient details: 8, in parallel, plus the shared queue query; checkout and the prescription slip: 1 request to the slip endpoint, which runs one batch server-side; every page load adds one small `GET /api/session`; the front desk's patient page: the Patient and vitals only); no duplicate requests; perceived instant navigation (prefetch, caching, optimistic updates) |
 | NF-2 | Usability: body text ≥ 16 px, touch targets ≥ 44 px, contrast ≥ 4.5:1, works at 375 px wide with no sideways scroll |
 | NF-3 | Availability: the judged app (Lovable) never depends on the homelab |
 | NF-4 | Data integrity: no blind overwrites (`If-Match`), never save partial resources, server-side filtering |
 | NF-5 | Standards: FHIR R4 resources with SNOMED CT and LOINC codes where available |
-| NF-6 | Security: secrets server-side only; supply-chain policy (see security.md) |
+| NF-6 | Security: secrets server-side only; sign-in required, roles enforced by the server (allow-list, response filtering, no deletes), fails closed; supply-chain policy (see security.md) |
 
 ## 6. Out of scope (for the challenge)
 
-Real authentication and authorisation, billing beyond an optional "paid" / amount record (no receipts, GST,
+Per-user accounts, password changes in the app, MFA and a nurse role (Phoenix has one doctor and one front-desk
+sign-in), billing beyond an optional "paid" / amount record (no receipts, GST,
 partial payments or refunds), sending orders to a lab and entering results (investigations are recorded as
 ServiceRequests on the visit only), electronic prescriptions (the slip is printed), medicine stock, brand names,
 drug-interaction and dose checks (by weight, age or kidney function), paediatric dosing, SMS/WhatsApp reminders,
 multi-clinic, offline mode, Tamil and other localisation (planned later; the UI font already supports Tamil).
 **ABHA / ABDM** (health ID linking, consent-based exchange with other facilities) is not connected in this demo;
-the patient page says so under Recent visits, and architecture.md §7 describes how it would fit.
+the patient page says so under Recent visits, and architecture.md §8 describes how it would fit.
 
 ### Known limitations
 

@@ -69,8 +69,8 @@ clinic requirements are done (CL-1…8).
 - Supply chain is a live risk (TanStack worm in May, Microsoft `agent-framework` hijack in Nov): throwaway dev box,
   deploy keys, lockfile-only installs.
 
-**Gaps we have chosen to carry** (see security.md): no authentication, open proxy, shared dev/prod tenant, no
-audit trail.
+**Gaps we have chosen to carry** (see security.md): shared demo passwords and no per-user accounts, shared
+dev/prod tenant, no audit trail. (No authentication and the open proxy were closed in Stage 8.)
 
 ## Backlog (not scheduled)
 

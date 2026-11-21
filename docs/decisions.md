@@ -47,6 +47,7 @@ instants. One `_include`/`_revinclude` request loads the queue.
 ## D-011 — Role switcher, not authentication (2026-11-19)
 Real login is out of scope for the challenge. **Decision:** a per-device role switch that only changes which actions
 are shown; documented as a known gap in security.md.
+**Superseded by D-032 (2026-11-21):** sign-in, and the server enforces the role.
 
 ## D-012 — Clinic's own demo patients alongside Synthea (2026-11-19)
 Synthea patients are US records. **Decision:** add ten invented Pondicherry patients (MRN `SWC-01xx`, tagged
@@ -190,3 +191,26 @@ same transaction as the resource that points at it (`Attachment.url = "Binary/<i
 `nosniff` and an immutable cache. Verified that HAPI returns raw bytes for a non-FHIR `Accept` and resolves a
 `urn:uuid` placeholder inside `Attachment.url`. **Consequence:** no EXIF or script survives, no new dependency, no
 data URLs in React Query, and each image is fetched once per browser.
+
+## D-032 — Roles enforced by the server: an allow-list, with response filtering (2026-11-21)
+Until Stage 8 the role only hid buttons, and the proxy forwarded anything. A signature on a slip the front desk can
+print would make that worse. **Decision:** sign-in with an HMAC-signed session cookie (Web Crypto, no new
+dependency), and one pure policy (`src/lib/access-policy.ts`) applied by the proxy to every request and every
+entry of a transaction or batch. The front desk gets an **allow-list** (the types and shapes it needs: patients,
+visits, vitals, payment, the clinic's records read-only), not a deny-list — anything new is closed by default —
+and searches that could reveal clinical data indirectly (`_has`, chains, `_filter`, includes of other types) are
+refused. Responses to the desk are **filtered** as well, so a request that slipped through still can't return a
+diagnosis. The doctor keeps full access except the rules for everyone (D-033). Fails closed: missing secrets →
+503, never "open". **Consequences:** the desk's patient page shows the header, today's vitals and charts only and
+never sends the clinical searches; the visit record moved behind `GET /api/slip/<encounterId>`, built with the
+server's token and cut to the slip (the desk: the patient's latest finished visit only); vitals searches carry
+`category=vital-signs` (all 682 vitals on the tenant had it). The UI hides what a role can't do as a convenience;
+the server is what decides. Each page load adds one small `GET /api/session`.
+
+## D-033 — No DELETE through the proxy (2026-11-21)
+The app never deletes a record; it replaces an image by deleting the old `Binary` inside the transaction that saves
+the new one. **Decision:** a top-level DELETE is refused for everyone (405), and inside a transaction or batch only
+`DELETE Binary/<id>` is allowed (for the front desk, only beside the Patient whose photo it is). `_history` is
+refused too (the app never uses it). Seed and cleanup scripts talk to FHIR directly with the server token and are
+unaffected. **Consequence:** a stolen session can't wipe the tenant; mistakes are corrected the FHIR way
+(`entered-in-error`, amended), as the app already does.

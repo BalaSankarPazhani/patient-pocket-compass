@@ -5,6 +5,44 @@ Versions are per stage (0.x while in the challenge). Dates are IST.
 
 ## [Unreleased]
 
+Stage 8 — login, roles the server enforces, Part 1 (spec 08 A, B, C; D1–D3 pulled forward).
+
+### Added
+- **Sign in** (08 A): `/login` with one card per person — Dr. Anu Darshini (doctor) and Mr. Sheikh Rahman (front
+  desk) — under the clinic's name and letterhead line; with `DEMO_SHOW_PASSWORDS=true` a turmeric "Demo clinic"
+  banner and each card's password, so judges can try both roles. `POST /api/session` compares SHA-256 digests in
+  constant time; a wrong password waits 500 ms and says only "Wrong password". The session is a signed
+  `phoenix_session` cookie (HMAC-SHA-256, 12 h, `HttpOnly; Secure; SameSite=Lax`). Signed out → `/login?next=…`,
+  back to the same page after signing in. `/counter` stays public.
+- **The slip comes from the server** (08 D1–D3): `GET /api/slip/<encounterId>` builds the visit record with the
+  server's token and returns only what the slip shows; the print page, the checkout summary and the counter's
+  prescription mode use it. The front desk can open the patient's latest finished visit (a reprint, whatever its
+  date); an older one says "Older prescriptions are available from the doctor — book an appointment."
+
+### Changed
+- **The role comes from the session, not the device** (D-011 superseded): the role switcher is gone; the shell
+  shows who is signed in and **Sign out**. One small `GET /api/session` per page load.
+- **Settings are the doctor's**: the gear shows for the doctor only; `/settings` sends the front desk to the queue.
+- **The front desk's patient page** shows the header, today's vitals and the charts — no reminders, problems,
+  medicines, labs, recent visits, notes, allergies or smoking line — in one column, and sends none of those
+  searches (hover prefetch too).
+- Vitals and latest-height searches add `category=vital-signs` (no change in results: all 682 vitals on the tenant
+  carry it).
+
+### Security
+- **The proxy enforces the roles** (08 B, D-032, D-033): 401 without a session; 403 for a POST/PUT/DELETE whose
+  `Origin` isn't the site's own; 405 for any top-level DELETE; 403 for `_history` and for any Provenance or
+  AuditEvent write. The front desk's allow-list: Patient, Appointment, Encounter, Invoice (read/write); the
+  clinic's records (read); vital-sign Observations only; images by id, stored only beside their Patient — no
+  `_has`, chained searches, `_filter` or includes of other types. Transactions and batches are checked entry by
+  entry (DELETE only `Binary/<id>`) and refused whole, naming the first failing entry. The desk's responses are
+  filtered (types it can't read, non-vital Observations), `total` adjusted when present.
+- **Fails closed**: without `SESSION_SECRET` or a password, the login page says sign-in isn't configured and the
+  proxy answers 503.
+- Closes security.md's "No authentication", "Open proxy" and "Settings without authentication" gaps; new rows for
+  shared demo passwords, no per-user accounts, no login rate limit across Workers isolates, no MFA, no per-session
+  revocation.
+
 ## [0.10.1] — 2026-11-21 — Fixes
 
 ### Fixed
