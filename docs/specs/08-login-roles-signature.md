@@ -260,9 +260,115 @@ token; the proxy can't delete them). Restore the seeded signature. Leave the ten
 
 ## Codio report
 
-### Part 1 (A, B, C)
+### Part 1 (A, B, C — and D1–D3, pulled forward)
 
-_To be filled in by Codio._
+**Scope change agreed with Bala (21 Nov, before coding).** B's policy refuses the front desk's visit-record batch
+(it searches Condition, MedicationRequest, DocumentReference, ServiceRequest), so on its own Part 1 would have broken
+desk checkout and printing in a 0.11.0 release. Bala chose to pull **D1–D3** (the slip endpoint and the desk's
+"latest finished visit" rule) into Part 1. D4 (AuditEvent, reprint label), E, F, G, H stay in Parts 2–3.
+
+#### What changed
+
+| Commit | Task | What |
+|---|---|---|
+| `stage8(A)` | A | `src/lib/session.ts` (+ tests): HMAC-SHA-256 cookie `base64url(payload).base64url(sig)`, payload `{role, iat, exp}`, 12 h; `passwordMatches` compares SHA-256 digests in constant time; `verifySession` → null for bad signature, expired, malformed, wrong role, missing times, issued in the future, empty secret. `/api/session` GET/POST/DELETE; `/api/login-info`; `/login`; `useRole()` now reads the session (`["session"]`) and is `null` until known; role switcher removed; shell shows the person + Sign out; gear doctor-only, `/settings` redirects the desk; `SessionGate` in the root sends signed-out users to `/login?next=…` (`safeNext` refuses other sites); the desk's patient page and hover-prefetch send no clinical searches. Vitals and latest-height searches add `category=vital-signs` |
+| `stage8(B)` | B | `src/lib/access-policy.ts` (+ 91 table tests) and the proxy: 503 not configured → 401 no session → 403 bad/missing `Origin` on writes → policy → forward → desk response filter |
+| `stage8(D1-D3)` | D1–D3 | `GET /api/slip/<encounterId>` (+ `src/lib/slip.ts`, tests); `visitRecordQuery` → `getSlip` |
+| `stage8(C)` | C | Two fixes found while verifying (below) |
+| `stage8(docs)` | C | security, architecture, decisions (D-032, D-033; D-011 superseded), requirements (CL-34, CL-35), fhir-api, operations (secrets, rotation), README, roadmap, CHANGELOG; screenshots |
+
+#### Decisions and deviations (please check)
+
+1. **`GET /api/login-info`** (not named in the spec): the login page needs the clinic's name and letterhead line,
+   whether sign-in is configured, and (demo only) the passwords before anyone has a session. It returns exactly
+   those; the clinic line is read with the server token and cached 5 min per isolate. Passwords appear only with
+   `DEMO_SHOW_PASSWORDS=true`.
+2. **The slip keeps the client's letterhead.** D1 lists the letterhead among what the endpoint returns; the print
+   page already loads it from the clinic profile, which the desk may read, so I left it there (no extra server
+   read). Easy to move in Part 2 if the signed canonical text should include it.
+3. **The slip endpoint returns the existing `VisitRecord` shape, cut down** (note plan only — never complaint or
+   findings; no Appointment, token kept; Patient name/sex/birth date/phone; Encounter id/status/period/subject), so
+   the print page, checkout and counter needed no changes. **Unfinished visit → 409** for both roles. "Latest
+   finished visit" is `Encounter?patient=…&status=finished&_sort=-date&_count=1` — it counts Synthea's history too.
+4. **Policy tighter than the table, all for the desk only:** path shapes limited to `Type` and `Type/id` (no
+   compartments `Patient/x/Condition`, `$operations`, `_search`, vread, conditional PUT); also refused `_query`,
+   `_contained`; `_include` must resolve to a known readable target (unknown include → 403); `Binary` by id only.
+   For everyone: a Bundle posted to the base must be `transaction` or `batch`; PATCH entries are refused; a body
+   whose `resourceType` differs from the URL is 400 (so a Provenance can't be smuggled under another type);
+   POST/PUT to any `$operation` is refused (the doctor may GET one).
+5. **401 from the proxy in the middle of a day** (session expired) sends the page to `/login?next=<here>`. Sign
+   out clears React Query and does a full load of `/login`. Messages for 401/403 no longer blame the FHIR token.
+6. **Gaps added to security.md** beyond the four the spec named: sessions can't be revoked one by one (valid until
+   expiry or a `SESSION_SECRET` rotation).
+7. **Dev sign-in only on `localhost`** — as the spec says, `Secure` is dropped only for `http://` on localhost.
+   At `http://192.168.0.110:8080` the browser drops the cookie and you stay on the login page. operations.md §6
+   says to use `http://localhost:8080` via `ssh -L 8080:127.0.0.1:8080 dev@192.168.0.110`. **Question:** would you
+   rather the dev exemption include private LAN addresses?
+
+#### How each criterion was verified
+
+Dev server on CT110 (`http://127.0.0.1:8080`, so the cookie could drop `Secure`), headless Chromium over CDP,
+browser clock shifted to **2026-11-26** (scar-tissue). Requests counted from CDP `Network` events; server checks
+with curl (passwords taken from env, never printed). Screens in `08-screens/` (demo passwords masked).
+
+| Criterion | Result |
+|---|---|
+| Not signed in: `/` → `/login`; `GET /api/fhir/Patient` → 401 | ✅ `/patients` → `/login?next=%2Fpatients`; `/api/fhir/Patient` 401, `/api/session` 401, `/api/slip/x` 401 |
+| Wrong password | ✅ 401 "Wrong password" after 516 ms; the doctor's password on the desk card, and `role=admin`, also 401 "Wrong password"; sign-in POST from another Origin 403 |
+| Cookie | ✅ one `phoenix_session`, HttpOnly; `GET /api/session` → frontdesk, Mr. Sheikh Rahman, expires in 12 h |
+| Fail closed | ✅ second dev server with `FRONTDESK_PASSWORD` blank: `/api/session` 503, `/api/fhir/Patient` 503, `/api/slip/x` 503, sign-in 503; `/login` shows "Sign-in is not configured on this server — ask the administrator" with no password fields (`login-not-configured-1280.png`) |
+| Front desk: register → check in → vitals → checkout works | ✅ headless as Mr. Sheikh: New patient (ZZTest) → Book & check in → Record vitals → (doctor calls in and finishes with a diagnosis, a medicine, advice, follow-up) → Checkout panel shows the summary from `/api/slip` → Complete checkout → print page. **Zero 4xx/5xx** in the desk's network log throughout (`checkout-front-desk-1280.png`, `slip-front-desk-1280.png`) |
+| The desk's patient page sends no clinical searches | ✅ requests: `/api/session`, PractitionerRole (clinic), `Patient/{id}`, `Observation?…category=vital-signs…`, the day query — 0 Condition/MedicationRequest/AllergyIntolerance/DocumentReference/labs/smoking/Encounter-history searches (`patient-front-desk-1280.png`) |
+| By hand as the desk: `Condition?patient=…` | ✅ 403 "The front desk can't access Condition records." |
+| `Patient?_has:Condition:patient:code=…` | ✅ 403 "…can't search by other records (_has)." |
+| `MedicationRequest/<id>` | ✅ 403 |
+| A transaction containing a Condition | ✅ 403 "Entry 1 (POST Condition): The front desk can't access Condition records." — nothing forwarded |
+| `DELETE Patient/<id>` | ✅ 405 (doctor too) |
+| `/settings` | ✅ desk redirected to `/`; no gear in the desk's shell |
+| PUT Organization | ✅ desk 403; doctor 200 (unchanged body) |
+| Also | desk `Observation?…category=laboratory` 403, `…category=vital-signs` 200; `POST Provenance` 403 for both roles; `_history` 403 |
+| Doctor: everything as today; Settings saves | ✅ doctor's queue, patient page (all eight searches 200), Call in, Finish visit (one transaction) all as before; Settings: default fee 250 → 251 saved (PUT Organization 200), then back to 250 (200) |
+| Cross-origin POST (`Origin: https://example.com`) | ✅ 403 "Cross-site request refused."; no Origin at all also 403 |
+| Queue: one request per refresh | ✅ one day request in the next 16 s |
+| Session check adds one small request per page load | ✅ desk queue load: `/api/session`, PractitionerRole, the day, Invoices (0.10.1: the last three); doctor: `/api/session`, PractitionerRole, the day (0.10.1: the last two) |
+| Older slip (D2) | ✅ seeded patient: desk → latest finished visit 200, an older one 403 with the message; page shows a plain notice (`slip-older-front-desk-1280.png`); doctor → both 200 |
+| `test`, `tsc`, `build` | ✅ 511 tests (29 files), tsc clean, build clean; no server-only names (`SESSION_SECRET`, `readAuthConfig`, `filterResponse`…) in `.output/public` |
+| Lint | 30 errors / 6 warnings (baseline 32 / 6); new and changed code prettier-clean; `fhir-proxy.test.ts` formatted whole (fixing its 2 old errors) since I was changing it anyway |
+
+**Fixes found while verifying** (`stage8(C)`): the desk's patient page left an empty right-hand column on wide
+screens (now one column); a refused older slip showed "Couldn't load this visit" with a useless **Try again** (now
+a plain notice).
+
+**Tenant writes and cleanup.** Created one patient, *Eighta Desk ZZTest-Kumar* (names can't contain digits), and
+everything its visit wrote: 5 vital-sign Observations, the visit and its proposed follow-up Appointment, the
+Encounter, a Condition, a MedicationRequest, a DocumentReference — 12 resources, listed by exact id (dry run) and
+deleted by id with the server token; all 12 verified gone; 0 `ZZTest` patients left. No Invoice (payment left at
+"Not yet"). The clinic Organization has two new versions from the fee save/restore; its content is as before.
+
+**Check after publishing (0.11.0).** The Origin check compares the browser's `Origin` with the request URL's origin
+(or its `Host` header). If Lovable's Worker sees a different host than the browser, every write would answer 403 —
+please do one save on the live app (e.g. record vitals on a ZZTest visit) and confirm it succeeds. Also confirm
+`DEMO_SHOW_PASSWORDS` reaches the Worker (the login page shows the banner).
+
+#### Proposed scar-tissue entries
+
+```
+## 2026-11-21 [phoenix] A Secure session cookie vanishes on a LAN-IP http dev server
+**Context**: Stage 8 sign-in on CT110's dev server (`http://192.168.0.110:8080`).
+**Pain**: The session cookie is `Secure` except for plain http on localhost. Over http at a LAN IP the browser
+silently drops it: sign-in "succeeds" (200) and the next page is the login page again. Nothing errors.
+**Resolution**: Sign in at `http://localhost:8080` — on CT110 itself (headless) or via
+`ssh -L 8080:127.0.0.1:8080 dev@192.168.0.110`. Never drop `Secure` for non-localhost hosts.
+**Applies to**: phoenix, global
+
+## 2026-11-21 [phoenix] Role-dependent screens must wait for the role, or they send the other role's requests
+**Context**: Stage 8: the proxy answers 403 to the front desk's clinical searches; the desk must see zero 403s.
+**Pain**: Any UI that renders with a default role before the session is known fires the default role's queries in
+its first render (and prefetch-on-hover does it again), so a correct policy still shows red 403s in the network tab.
+**Resolution**: `useRole()` returns null until `GET /api/session` answers; role-free queries (queue, patient,
+vitals) start at once, role-dependent sections and prefetches wait. Count 4xx in the network log per role.
+**Applies to**: phoenix, global
+```
 
 ### Part 2 (D, E, F)
 
