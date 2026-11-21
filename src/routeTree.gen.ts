@@ -20,6 +20,7 @@ import { Route as ApiSessionRouteImport } from './routes/api/session'
 import { Route as PatientIdRouteImport } from './routes/patient.$id'
 import { Route as ApiFhirIndexRouteImport } from './routes/api/fhir/index'
 import { Route as ApiFhirSplatRouteImport } from './routes/api/fhir/$'
+import { Route as ApiSlipEncounterIdRouteImport } from './routes/api/slip/$encounterId'
 import { Route as VisitEncounterIdPrintRouteImport } from './routes/visit.$encounterId.print'
 
 const IndexRoute = IndexRouteImport.update({
@@ -77,6 +78,11 @@ const ApiFhirSplatRoute = ApiFhirSplatRouteImport.update({
   path: '/api/fhir/$',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiSlipEncounterIdRoute = ApiSlipEncounterIdRouteImport.update({
+  id: '/api/slip/$encounterId',
+  path: '/api/slip/$encounterId',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const VisitEncounterIdPrintRoute = VisitEncounterIdPrintRouteImport.update({
   id: '/visit/$encounterId/print',
   path: '/visit/$encounterId/print',
@@ -94,6 +100,7 @@ export interface FileRoutesByFullPath {
   '/api/session': typeof ApiSessionRoute
   '/patient/$id': typeof PatientIdRoute
   '/api/fhir/$': typeof ApiFhirSplatRoute
+  '/api/slip/$encounterId': typeof ApiSlipEncounterIdRoute
   '/visit/$encounterId/print': typeof VisitEncounterIdPrintRoute
   '/api/fhir/': typeof ApiFhirIndexRoute
 }
@@ -108,6 +115,7 @@ export interface FileRoutesByTo {
   '/api/session': typeof ApiSessionRoute
   '/patient/$id': typeof PatientIdRoute
   '/api/fhir/$': typeof ApiFhirSplatRoute
+  '/api/slip/$encounterId': typeof ApiSlipEncounterIdRoute
   '/visit/$encounterId/print': typeof VisitEncounterIdPrintRoute
   '/api/fhir': typeof ApiFhirIndexRoute
 }
@@ -123,6 +131,7 @@ export interface FileRoutesById {
   '/api/session': typeof ApiSessionRoute
   '/patient/$id': typeof PatientIdRoute
   '/api/fhir/$': typeof ApiFhirSplatRoute
+  '/api/slip/$encounterId': typeof ApiSlipEncounterIdRoute
   '/visit/$encounterId/print': typeof VisitEncounterIdPrintRoute
   '/api/fhir/': typeof ApiFhirIndexRoute
 }
@@ -139,6 +148,7 @@ export interface FileRouteTypes {
     | '/api/session'
     | '/patient/$id'
     | '/api/fhir/$'
+    | '/api/slip/$encounterId'
     | '/visit/$encounterId/print'
     | '/api/fhir/'
   fileRoutesByTo: FileRoutesByTo
@@ -153,6 +163,7 @@ export interface FileRouteTypes {
     | '/api/session'
     | '/patient/$id'
     | '/api/fhir/$'
+    | '/api/slip/$encounterId'
     | '/visit/$encounterId/print'
     | '/api/fhir'
   id:
@@ -167,6 +178,7 @@ export interface FileRouteTypes {
     | '/api/session'
     | '/patient/$id'
     | '/api/fhir/$'
+    | '/api/slip/$encounterId'
     | '/visit/$encounterId/print'
     | '/api/fhir/'
   fileRoutesById: FileRoutesById
@@ -182,6 +194,7 @@ export interface RootRouteChildren {
   ApiSessionRoute: typeof ApiSessionRoute
   PatientIdRoute: typeof PatientIdRoute
   ApiFhirSplatRoute: typeof ApiFhirSplatRoute
+  ApiSlipEncounterIdRoute: typeof ApiSlipEncounterIdRoute
   VisitEncounterIdPrintRoute: typeof VisitEncounterIdPrintRoute
   ApiFhirIndexRoute: typeof ApiFhirIndexRoute
 }
@@ -265,6 +278,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiFhirSplatRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/slip/$encounterId': {
+      id: '/api/slip/$encounterId'
+      path: '/api/slip/$encounterId'
+      fullPath: '/api/slip/$encounterId'
+      preLoaderRoute: typeof ApiSlipEncounterIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/visit/$encounterId/print': {
       id: '/visit/$encounterId/print'
       path: '/visit/$encounterId/print'
@@ -286,6 +306,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiSessionRoute: ApiSessionRoute,
   PatientIdRoute: PatientIdRoute,
   ApiFhirSplatRoute: ApiFhirSplatRoute,
+  ApiSlipEncounterIdRoute: ApiSlipEncounterIdRoute,
   VisitEncounterIdPrintRoute: VisitEncounterIdPrintRoute,
   ApiFhirIndexRoute: ApiFhirIndexRoute,
 }

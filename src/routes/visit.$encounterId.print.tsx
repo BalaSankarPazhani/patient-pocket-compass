@@ -66,9 +66,11 @@ function sex(patient: FhirPatient | null): string | null {
 }
 
 /**
- * The prescription slip the front desk prints at checkout (spec 05 D). One FHIR batch request
- * loads the visit: Encounter, Patient, Appointment (token), note, diagnoses, investigations,
- * medicines, vitals and the follow-up. Opens in its own tab; Print uses the browser's dialog.
+ * The prescription slip the front desk prints at checkout (spec 05 D). One request to the slip
+ * endpoint (spec 08 D) loads the visit: patient, date, token, diagnoses, investigations, medicines,
+ * vitals, advice and the follow-up. The front desk may open only the patient's latest finished
+ * visit; an older one shows the endpoint's "available from the doctor" message. Opens in its own
+ * tab; Print uses the browser's dialog.
  */
 function PrintPage() {
   const { encounterId } = Route.useParams();

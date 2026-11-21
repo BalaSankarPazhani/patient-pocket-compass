@@ -46,7 +46,7 @@ export function loginClinic(resources: unknown[]): LoginInfo["clinic"] {
  */
 export function safeNext(next: unknown): string {
   if (typeof next !== "string" || !next.startsWith("/") || next.startsWith("//")) return "/";
-  if (next.includes("\\") || /[\u0000-\u001f]/.test(next)) return "/";
+  if (next.includes("\\") || [...next].some((c) => c.charCodeAt(0) < 0x20)) return "/";
   if (next === "/login" || next.startsWith("/login?") || next.startsWith("/login/")) return "/";
   return next.length > 512 ? "/" : next;
 }

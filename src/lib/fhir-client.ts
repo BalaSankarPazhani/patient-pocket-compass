@@ -1,6 +1,7 @@
 import type { FhirObservation } from "./clinical";
 import { isSubsetted, patientVersionId, type FhirPatient } from "./patient";
 import { isFollowUp, type FhirAppointment, type FhirEncounter } from "./visits";
+import type { VisitRecord } from "./visit-record";
 
 /** Browser-side calls to the backend FHIR proxy. */
 const PROXY = "/api/fhir";
@@ -546,6 +547,41 @@ export function buildVisitRecordBatch(encounterId: string): BatchRequestBundle {
     type: "batch",
     entry: urls.map((url) => ({ request: { method: "GET", url } })),
   };
+}
+
+/**
+ * One finished visit as the slip shows it, from the server's slip endpoint (spec 08 D): the
+ * browser never reads the visit's diagnoses or medicines through the proxy. Null when there's no
+ * such visit; a refusal (e.g. the front desk opening an older slip) throws with its message.
+ */
+export async function getSlip(encounterId: string): Promise<VisitRecord | null> {
+  let response: Response;
+  try {
+    response = await fetch(`/api/slip/${encodeURIComponent(encounterId)}`, {
+      headers: { accept: "application/json" },
+    });
+  } catch {
+    throw new FhirRequestError(
+      0,
+      "Couldn't reach the server. Check your connection and try again.",
+    );
+  }
+  if (response.status === 404) return null;
+  if (response.status === 401) signInAgain();
+  let body: unknown = null;
+  try {
+    body = await response.json();
+  } catch {
+    body = null;
+  }
+  if (!response.ok) {
+    const error = (body as { error?: unknown } | null)?.error;
+    throw new FhirRequestError(
+      response.status,
+      typeof error === "string" ? error : statusMessage(response.status),
+    );
+  }
+  return body as VisitRecord;
 }
 
 /**

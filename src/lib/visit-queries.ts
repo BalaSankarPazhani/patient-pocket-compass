@@ -25,11 +25,10 @@ import {
   buildClinicUrl,
   buildFollowUpsToBookUrl,
   buildInvoicesUrl,
-  buildVisitRecordBatch,
   createResource,
   getDayVisits,
+  getSlip,
   isVersionConflict,
-  postBatch,
   postTransaction,
   searchBundleResources,
   updateResource,
@@ -65,7 +64,6 @@ import {
   type FhirPractitioner,
   type Letterhead,
 } from "./clinic-settings";
-import { toVisitRecord } from "./visit-record";
 import { buildFinishVisitTransaction, type FinishVisitValues } from "./finish-visit";
 import { latestHeightQuery, patientDetailKey, visitNoteQuery, vitalsKey } from "./patient-queries";
 import {
@@ -734,14 +732,15 @@ export function useFinishVisit() {
 }
 
 // ---------------------------------------------------------------------------------------------
-// One finished visit (checkout panel, prescription slip): one batch request (spec 05 C, D)
+// One finished visit (checkout panel, prescription slip, counter): one request to the slip
+// endpoint, which runs the visit-record batch with the server's token (spec 08 D)
 
 export const visitRecordKey = (encounterId: string) => ["visit-record", encounterId] as const;
 
 export function visitRecordQuery(encounterId: string) {
   return queryOptions({
     queryKey: visitRecordKey(encounterId),
-    queryFn: async () => toVisitRecord(await postBatch(buildVisitRecordBatch(encounterId))),
+    queryFn: () => getSlip(encounterId),
   });
 }
 
