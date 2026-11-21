@@ -18,7 +18,9 @@ or batch entry, filtering its responses (architecture.md §4, `src/lib/access-po
 | `POST /api/session` `{role, password}` | anyone, same `Origin` | Sets the `phoenix_session` cookie and answers `{role, name}`; a wrong password waits 500 ms and answers 401 "Wrong password" |
 | `GET /api/session` | signed in | `{role, name, exp}`, or 401 |
 | `DELETE /api/session` | same `Origin` | Clears the cookie (Sign out) |
-| `GET /api/slip/{encounterId}` | signed in | The visit-record batch (below), run with the server's token, cut to what the slip shows: 404 no such visit, 409 not finished, 403 for the front desk unless it is the patient's latest finished visit (`Encounter?patient={id}&status=finished&_sort=-date&_count=1&_elements=id`, server-side) |
+| `GET /api/slip/{encounterId}[?print=1]` | signed in | One server batch: the visit-record searches (below) + `Provenance?target=Encounter/{id}&_sort=-recorded&_count=1` + `Practitioner?identifier=…|anu-darshini` + `PractitionerRole?identifier=…&_include=PractitionerRole:organization` (+ with `print=1`, `AuditEvent?entity=Encounter/{id}&type=110106&date=lt<now>&_summary=count`), cut to what the slip shows, with the signature block (the image as a `data:` URL only when the signature matches; then one more `GET Binary/{id}`). 404 no such visit, 409 not finished, 403 for the front desk unless it is the patient's latest finished visit (`Encounter?patient={id}&status=finished&_sort=-date&_count=1&_elements=id`). With `print=1` it also writes the opening's AuditEvent (below) and, after the first, returns the reprint label |
+| `POST /api/sign/{encounterId}` | doctor, same `Origin` | Loads the visit (same batch), computes the HMAC, and `PUT Provenance/rx-{code}` (below) unless the latest Provenance already matches (returns its code; 200) — 201 when written; `GET Provenance/rx-{code}` first, a different signature under that id extends the code by two characters. 503 without `SIGNING_SECRET`, 403 for the front desk |
+| `GET /api/verify?code=` | anyone | `GET Provenance/rx-{code}` (404/410 → unknown), then the visit batch to recompute the HMAC: `{result: "valid", issued, doctor, clinic, patient (initials), medicines (count)}`, `{result: "changed"}` or `{result: "unknown"}` — no sooner than 300 ms |
 
 ## 1. Identifier and tag systems (owned by Phoenix)
 
@@ -39,6 +41,7 @@ or batch entry, filtering its responses (architecture.md §4, `src/lib/access-po
 | `payment-recording` | the clinic `Organization` | `valueCode`: `off` (default; also when absent) · `paid-flag` · `amounts` |
 | `default-fee` | the clinic `Organization` | `valueMoney` `{value, currency: INR}`; prefilled at checkout in amounts mode |
 | `invoice-encounter` | `Invoice` | `valueReference` → the visit's Encounter (R4 Invoice has no encounter element) |
+| `signature` | Dr. Anu's `Practitioner` | `valueAttachment` `{contentType: image/png, url: "Binary/<id>", title: "Signature", creation}`; the Binary is **restricted** (below) |
 | `payment-qr` | the clinic `Organization` | `valueAttachment` `{contentType: image/png, url: "Binary/<id>", title, creation}`; `creation` is shown as "QR last changed" |
 | `letterhead-banner` | the clinic `Organization` | `valueAttachment` `{contentType: image/webp, url: "Binary/<id>", title, creation}`; printed instead of the text letterhead |
 | `tagline` | the clinic `Organization` | `valueString`, ≤ 60 characters, printed under the clinic's name (FHIR has no element for it) |
@@ -89,7 +92,7 @@ same person.
 | Last visit of the matches | `GET Encounter?patient=<id>,<id>…&_sort=-date&_count=50&_elements=subject,period` | One request for the (up to five) matches; the first Encounter per patient is the latest |
 | Visit record (checkout panel, prescription slip, counter) — **server-side**, behind `GET /api/slip/{encounterId}` | `POST /` with the server's token — one `batch` Bundle of seven GETs: `Encounter?_id={id}&_include=Encounter:patient&_include=Encounter:appointment`, `DocumentReference?encounter={id}&type=34108-1`, `Condition?encounter={id}`, `MedicationRequest?encounter={id}`, `Observation?encounter={id}&category=vital-signs`, `Appointment?supporting-info=Encounter/{id}`, `ServiceRequest?encounter={id}` | One request from the browser for a one-shot view (the slip opens in its own tab, cold); the browser never reads the visit's Conditions or MedicationRequests itself. The slip prints the investigations between Diagnosis and ℞ |
 | Follow-ups to book (Appointments page) | `GET Appointment?status=proposed&appointment-type=FOLLOWUP&_include=Appointment:patient&_elements=…&_count=100` | The "To book" list |
-| A stored image (payment QR, banner) | `GET Binary/{id}` with the browser's image `Accept` (an `<img src="/api/fhir/Binary/{id}">`) | HAPI returns the raw bytes when `Accept` is not a FHIR type (verified on the tenant). The proxy passes them through untouched, **only** for `image/png`, `image/jpeg`, `image/webp` (else 415), with `nosniff` and `Cache-Control: private, max-age=31536000, immutable` — a Binary is never edited, replacing makes a new id |
+| A stored image (payment QR, banner, photo; the doctor's signature for the doctor) | `<img src="/api/fhir/Binary/{id}">`; the proxy always asks HAPI for `GET Binary/{id}` as FHIR JSON (since Stage 8, to see `meta.security`) | The proxy decodes `data` and serves the bytes **only** for `image/png`, `image/jpeg`, `image/webp` (else 415), with `nosniff` and `Cache-Control: private, max-age=31536000, immutable` — a Binary is never edited, replacing makes a new id. A restricted Binary: 403 for the front desk, `private, no-store` for the doctor |
 | Collected today | `GET Invoice?date=ge<dayStart>&date=lt<nextDayStart>&status=balanced&_elements=status,totalGross&_count=200` | Only in "Record amounts" mode, front desk only; a checkout adds its amount locally (no refetch) |
 
 The doctor's patient page starts with eight GETs in parallel (Patient, vitals, conditions, medications, labs, allergies,
@@ -251,6 +254,18 @@ checkout → booked → done. The doctor's **Call next** takes a due recall firs
 
 Names display as `name[0].text` when present, else given + family. Initials are never stored in `prefix` (that is
 for titles); the form reads them back from the part of `name.text` before the given and family names.
+
+## 4a. Signatures and slip openings (Stage 8, server-written only)
+
+| Resource | Written by | Content |
+|---|---|---|
+| `Provenance/rx-{code}` | `POST /api/sign` (client-assigned id; HAPI accepts `rx-…` on this tenant — checked) | `target`: `Encounter/{id}` and the visit's `Condition`s, `MedicationRequest`s, note `DocumentReference`, `ServiceRequest`s · `recorded` · `agent[0]`: type `author` (provenance-participant-type), `who` → Dr. Anu's Practitioner · `signature[0]`: `type` `urn:iso-astm:E1762-95:2013#1.2.840.10065.1.12.1.1` Author's Signature, `when`, `who`, `sigFormat` `text/plain`, `data` = base64 HMAC-SHA-256 (`SIGNING_SECRET`) of `slipCanonical` (`src/lib/rx-signature.ts`). `code` = the first 10 Crockford base32 characters of the HMAC, printed `RX-XXXXX-XXXXX`. A re-sign writes a new Provenance; the old one stays |
+| `AuditEvent` | `GET /api/slip/{id}?print=1` | `type` DICOM `110106` Export · `action` R · `recorded` · `outcome` 0 · `agent[0]`: `who` → the role's PractitionerRole (`anu-darshini-doctor` / `sheikh-rahman-frontdesk`), `requestor` true · `source.observer` → the clinic's Organization · `entity[0].what` → `Encounter/{id}` |
+| `Binary` (the signature image) | Settings → Signature, `seed-clinic.mjs --signature` | `meta.security` = `v3-Confidentiality#R`, `securityContext` → the Practitioner, PNG ≤ 600 × 200, ≤ 100 KB. Written in one transaction with `PUT Practitioner` (ifMatch) and `DELETE` of the one it replaces |
+
+The proxy refuses any `Provenance` or `AuditEvent` write from the browser (403), and reads every `Binary/{id}` as
+FHIR JSON first: a restricted one is 403 for the front desk; the doctor gets its bytes with
+`Cache-Control: private, no-store`. Other images: decoded and served as before.
 
 ## 5. Errors
 

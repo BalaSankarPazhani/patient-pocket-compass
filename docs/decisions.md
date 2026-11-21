@@ -214,3 +214,33 @@ the new one. **Decision:** a top-level DELETE is refused for everyone (405), and
 refused too (the app never uses it). Seed and cleanup scripts talk to FHIR directly with the server token and are
 unaffected. **Consequence:** a stolen session can't wipe the tenant; mistakes are corrected the FHIR way
 (`entered-in-error`, amended), as the app already does.
+
+## D-034 — Prescriptions signed with a Provenance and a server HMAC; the code is the Provenance id (2026-11-21)
+A signature the front desk can print could be forged onto anything, and a pharmacist must be able to check a slip
+without signing in. **Decision:** after Finish visit the doctor's session asks the server to sign (`POST
+/api/sign/<encounterId>`, doctor only). The server computes HMAC-SHA-256 with `SIGNING_SECRET` over a canonical
+text of the slip's clinical content (`slipCanonical`: patient, visit, date, diagnoses, medicine lines,
+investigations, advice, the doctor's follow-up *request* — sorted and whitespace-normalised, so the server's list
+order, `meta` and the desk's later booking of the follow-up don't matter) and writes a **FHIR Provenance**
+(`target` the Encounter, its Conditions, MedicationRequests, note and ServiceRequests; `signature` ASTM Author's
+Signature, `sigFormat text/plain`, `data` = the HMAC). Its id is the verification code, `rx-` + the first 10
+Crockford base32 characters of the HMAC (50 bits; printed `RX-XXXXX-XXXXX`; extended on a collision). Signing
+unchanged content again returns the same code. Every slip, and `/verify`, recomputes the HMAC over the content *as
+it is now* and compares in constant time: a match prints the signature; anything else prints "Not signed" or
+"Changed after signing — re-sign required". Nobody can write a Provenance through the proxy (D-032). **Checked
+first:** HAPI accepts client-assigned ids like `rx-…` on this tenant. **Consequences:** the signature proves "the
+clinic's server signed this content for the doctor's session", not a legal e-signature (security.md §4); signing
+never blocks finishing a visit ("Not signed — tap to retry"); a re-sign makes a new Provenance and the old one stays
+as history, so an old paper copy then checks as changed.
+
+## D-035 — The signature image is a restricted Binary, never served to the front desk (2026-11-21)
+The image is what makes a slip look signed; if the desk could fetch it, it could paste it anywhere. **Decision:** the
+image is a `Binary` with `meta.security` = R (restricted, v3-Confidentiality) and `securityContext` → Dr. Anu's
+Practitioner, referenced from a Practitioner extension (`…/StructureDefinition/signature`). The proxy reads every
+`Binary/<id>` as FHIR JSON first (where `meta.security` is), refuses a restricted one to the front desk (403, raw or
+JSON, also inside Bundles), and gives it to the doctor with `Cache-Control: private, no-store`. The slip endpoint
+embeds it as a `data:` URL only when the signature matches (D-034). The demo image is an invented scribble marked
+"Demo signature"; a real person's signature never goes on the shared tenant. **Consequence:** every image read
+decodes base64 in the Worker instead of passing HAPI's raw bytes through — measured ~250 ms for the doctor's
+signature on CT110 (one request, ≤ 100 KB), no browser-visible change otherwise.
+

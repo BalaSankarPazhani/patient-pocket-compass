@@ -5,9 +5,26 @@ Versions are per stage (0.x while in the challenge). Dates are IST.
 
 ## [Unreleased]
 
-Stage 8 — login, roles the server enforces, Part 1 (spec 08 A, B, C; D1–D3 pulled forward).
+Stage 8 — login, roles the server enforces, signed prescriptions (spec 08 Parts 1–3; D1–D3 pulled into Part 1).
 
 ### Added
+- **Signed prescriptions** (08 E, D-034): right after Finish visit the doctor's session signs the prescription —
+  the server computes HMAC-SHA-256 (`SIGNING_SECRET`) over the slip's clinical content and writes a FHIR
+  **Provenance** `rx-<code>` (targets: the Encounter, diagnoses, medicines, note, investigations; an ASTM Author's
+  Signature). The slip prints the signature image, "Digitally signed by Dr. Anu Darshini, <when>" and
+  "Verify: phoenix-clinic.lovable.app/verify · RX-XXXXX-XXXXX" **only while nothing has changed since**; otherwise
+  "Not signed" or "Changed after signing — re-sign required" and the blank line for a wet signature. Signing never
+  blocks finishing ("Not signed — tap to retry"); **Sign prescription** on the doctor's print page and in Today's
+  note re-signs (a new Provenance; the old one stays).
+- **Signature image** (08 F, D-035): Settings → Signature (doctor only) — upload, Replace, Remove, "Last changed";
+  re-encoded in the browser as a transparent PNG ≤ 600 × 200, ≤ 100 KB, stored as a **restricted** Binary
+  (`meta.security` R) the server never gives the front desk. `seed-clinic.mjs --signature` seeds the demo one.
+- **Slip openings recorded** (08 D4): every opening of the print page writes an AuditEvent (DICOM Export, by role);
+  from the second on the slip prints "Copy · reprinted 21 Nov 4:12 pm by front desk".
+- **Public verification** (08 G): `/verify` (no sign-in, noindex) — type the code (any case, with or without
+  dashes): "✓ Valid prescription · issued … by Dr. Anu Darshini, Swasthya Clinic · patient F.B. · 3 medicines",
+  "✗ … changed after it was signed. Ask the clinic.", or "No prescription with this code." Nothing clinical is
+  shown; every answer comes after at least 300 ms.
 - **Sign in** (08 A): `/login` with one card per person — Dr. Anu Darshini (doctor) and Mr. Sheikh Rahman (front
   desk) — under the clinic's name and letterhead line; with `DEMO_SHOW_PASSWORDS=true` a turmeric "Demo clinic"
   banner and each card's password, so judges can try both roles. `POST /api/session` compares SHA-256 digests in
@@ -39,6 +56,10 @@ Stage 8 — login, roles the server enforces, Part 1 (spec 08 A, B, C; D1–D3 p
   filtered (types it can't read, non-vital Observations), `total` adjusted when present.
 - **Fails closed**: without `SESSION_SECRET` or a password, the login page says sign-in isn't configured and the
   proxy answers 503.
+- The front desk may only **create** an image beside its patient and delete only that patient's current photo
+  (checked against the stored Patient) — never the payment QR or the signature.
+- Every `Binary/<id>` is read as FHIR JSON first: a restricted one is 403 for the front desk (raw, JSON or inside a
+  Bundle); the doctor gets it with `Cache-Control: private, no-store`.
 - Closes security.md's "No authentication", "Open proxy" and "Settings without authentication" gaps; new rows for
   shared demo passwords, no per-user accounts, no login rate limit across Workers isolates, no MFA, no per-session
   revocation.

@@ -104,7 +104,8 @@ and what is knowingly not — so nobody mistakes the prototype for a production 
 | **No MFA** | A leaked password is enough | Demo | MFA at the identity provider |
 | **Sessions can't be revoked one by one**: a session is valid until it expires (12 h) or the secret is rotated | A stolen cookie works until then | `HttpOnly`, `Secure`, `SameSite=Lax`; synthetic data | Server-side session store, or short tokens with refresh |
 | Shared tenant between dev and prod | Test data visible to judges | `ZZTest` naming, demo tags, cleanup before demo | Separate tenants per environment |
-| No audit trail of who did what | Cannot attribute changes | Single-user demo | `AuditEvent` / `Provenance` on writes |
+| No audit trail of ordinary writes: slip openings (AuditEvent) and signatures (Provenance) are recorded since Stage 8, other writes are not; there is no screen to read the AuditEvents | Most changes can't be attributed | Two shared demo accounts anyway | `AuditEvent` / `Provenance` on every write; an audit-log screen |
+| The signature is the clinic's HMAC, not a legal e-signature (§4) | A copy of a genuine slip verifies; whoever holds `SIGNING_SECRET` can sign | Demo; the slip says "Digitally signed", `/verify` exposes nothing clinical | Aadhaar eSign or a DSC with the doctor's own key |
 | No consent model | — | Synthetic data | `Consent` resources, purpose-of-use |
 | Clinical free text: visit notes, free-text diagnoses and medicines are stored as typed | Real patient details could be typed into a shared demo tenant whose passwords are public | Synthetic data only — never type real patients' details, in testing or in the demo | Authenticated, audited writes; a real tenant per clinic |
 | Patient photos: the cast's are public files; photos taken in Phoenix are `Binary`s, served by the proxy to signed-in staff only (since Stage 8) — but the demo passwords are public | Anyone who signs in with the demo passwords can fetch them (by id) | Cast photos are AI-generated faces of non-existent people; photos taken in the app are of test patients only (`ZZTest`), never real people, and are stored only with the consent box ticked | Per-user accounts; photos only for staff of that clinic |
@@ -119,8 +120,38 @@ and what is knowingly not — so nobody mistakes the prototype for a production 
 | **Open proxy** — `/api/fhir/*` forwarded any FHIR request, including writes and deletes, for anyone who could reach the app | Stage 8 (B): 401 without a session, Origin check on writes, no DELETE (405) or `_history`, no Provenance/AuditEvent writes, the front desk's allow-list with response filtering (D-032, D-033) |
 | **Settings without authentication** — anyone could change payment recording, the letterhead and hours, or swap the payment QR | Stage 8 (B4): Settings and the clinic's Organization/Practitioner/Location writes are the doctor's; the proxy refuses the desk |
 
-## 4. If something goes wrong
+## 4. Prescription signature (Stage 8)
 
+**What it guarantees**
+- **Only the doctor's session can produce it.** `POST /api/sign` answers the doctor only; the HMAC key
+  (`SIGNING_SECRET`) never leaves the server; nobody can write a `Provenance` (or `AuditEvent`) through the proxy.
+- **Any change after signing removes it.** Every slip and every `/verify` lookup recomputes the HMAC over the visit
+  as it is now; a changed medicine, diagnosis, advice or patient prints "Changed after signing — re-sign required"
+  with no signature image, and `/verify` says "changed".
+- **The image can't be lifted from Phoenix.** It is a restricted `Binary` the proxy never serves to the front desk,
+  and the slip embeds it only when the signature matches (D-035).
+- **Every opening of a slip for printing is recorded** as an `AuditEvent` (Export, by role); the second and later
+  openings print "Copy · reprinted <time> by <role>". The browser can't tell whether paper came out: we record each
+  time the slip is opened for printing.
+- **Anyone can check a code** at `/verify` without signing in; it shows the issue date, the doctor, the clinic,
+  the patient's initials and the number of medicines — never medicine names, diagnoses or ids. Lookups answer no
+  sooner than 300 ms (a found code takes longer, ~0.5 s, as it loads the visit; the answer says found or not anyway).
+- **Older prescriptions stay with the doctor**: the desk reprints only a patient's latest finished visit.
+
+**What it does not**
+- Anyone holding a printed slip can **photocopy or photograph** it; a copy of a genuine slip checks as valid.
+- The HMAC is **the clinic's own secret**, not the doctor's key: it proves "this clinic's server signed this content
+  for the doctor's session", not a legally recognised electronic signature. Whoever holds `SIGNING_SECRET` (or the
+  FHIR token, to forge a Provenance directly) could sign. Rotating the secret makes every earlier signature read as
+  changed.
+
+**Production answer:** **Aadhaar eSign** or a **DSC** (digital signature certificate) under the IT Act, with the
+doctor's own key (roadmap backlog).
+
+## 5. If something goes wrong
+
+- **`SIGNING_SECRET` exposed:** rotate it (operations.md §6); every earlier prescription then reads as changed —
+  re-sign the ones still in use.
 - **A password or `SESSION_SECRET` exposed:** set a new value in Lovable Secrets and CT110 `.env.local`, publish.
   A new `SESSION_SECRET` signs everyone out at once (every cookie stops verifying); a new password doesn't end
   existing sessions — rotate `SESSION_SECRET` too. See operations.md §6.

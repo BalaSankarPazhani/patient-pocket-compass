@@ -75,6 +75,10 @@ accessible · visual design and UX · business use case. Submission includes a d
 | CL-33 | Dictating medicines (level 2): what the doctor says becomes catalogue rows with structured dosage, as drafts that must each be confirmed or deleted before the visit can be finished | Done (unreleased) | 07 |
 | CL-34 | Sign in: one card per person (Dr. Anu, Mr. Sheikh), a signed 12-hour session, Sign out; no FHIR data before signing in except the clinic's name and letterhead line; demo passwords shown only when the server says so; fails closed when secrets are missing | Done (unreleased) | 08 |
 | CL-35 | Roles enforced by the server: the front desk sees and changes demographics, visits, vitals and payment only — never diagnoses, notes, medicines, allergies or history — and not Settings; no deletes; every transaction entry checked; responses filtered; the desk reprints only a patient's latest prescription (older ones go through the doctor) | Done (unreleased) | 08 |
+| CL-36 | The doctor's prescriptions are signed after Finish visit (FHIR Provenance + server HMAC); the slip shows the signature image, who signed and when, and a verification code only while nothing has changed since; otherwise "Not signed" / "Changed after signing — re-sign required" and a wet-signature line; a failed signing never blocks finishing ("Not signed — tap to retry"); the doctor can re-sign | Done (unreleased) | 08 |
+| CL-37 | Signature image uploaded by the doctor in Settings, stored restricted and never served to the front desk | Done (unreleased) | 08 |
+| CL-38 | Every opening of a slip for printing is recorded (AuditEvent); later openings print "Copy · reprinted … by …" | Done (unreleased) | 08 |
+| CL-39 | Anyone can check a printed prescription's code at `/verify` (valid / changed / unknown) without seeing anything clinical | Done (unreleased) | 08 |
 
 ## 5. Non-functional requirements
 
@@ -92,7 +96,8 @@ accessible · visual design and UX · business use case. Submission includes a d
 Per-user accounts, password changes in the app, MFA and a nurse role (Phoenix has one doctor and one front-desk
 sign-in), billing beyond an optional "paid" / amount record (no receipts, GST,
 partial payments or refunds), sending orders to a lab and entering results (investigations are recorded as
-ServiceRequests on the visit only), electronic prescriptions (the slip is printed), medicine stock, brand names,
+ServiceRequests on the visit only), electronic prescriptions (the slip is printed; its digital signature is the clinic's own HMAC, not Aadhaar eSign or a
+DSC), medicine stock, brand names,
 drug-interaction and dose checks (by weight, age or kidney function), paediatric dosing, SMS/WhatsApp reminders,
 multi-clinic, offline mode, Tamil and other localisation (planned later; the UI font already supports Tamil).
 **ABHA / ABDM** (health ID linking, consent-based exchange with other facilities) is not connected in this demo;
