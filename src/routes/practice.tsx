@@ -17,6 +17,7 @@ import {
   WaitChart,
   WaitTable,
 } from "@/components/practice/practice-charts";
+import { MoneySection } from "@/components/practice/practice-money";
 import { PracticeTiles } from "@/components/practice/practice-tiles";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useNow } from "@/hooks/use-now";
@@ -240,7 +241,26 @@ function Dashboard() {
         >
           {followUps && <OverdueList summary={followUps} />}
         </ChartCard>
+
+        {!settingsPending && mode !== "off" && (
+          <MoneySection
+            money={money}
+            state={stateOf(queries.invoices, (money?.paidVisits ?? 0) === 0)}
+            error={queries.invoices.error}
+            onRetry={() => void queries.invoices.refetch()}
+          />
+        )}
       </div>
+
+      {!settingsPending && mode === "off" && (
+        <footer className="mt-8 text-sm text-muted-foreground">
+          Payment recording is off (
+          <Link to="/settings" className="underline underline-offset-2">
+            Settings
+          </Link>
+          ).
+        </footer>
+      )}
     </>
   );
 }
