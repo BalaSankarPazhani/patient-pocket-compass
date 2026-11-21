@@ -29,9 +29,9 @@ or batch entry, filtering its responses (architecture.md §4, `src/lib/access-po
 | `https://phoenix-clinic.lovable.app/id` | Organization, Location, Practitioner, PractitionerRole | `swasthya-clinic`, `swasthya-opd`, `anu-darshini`, `sheikh-rahman`, `anu-darshini-doctor`, `sheikh-rahman-frontdesk` |
 | `https://phoenix-clinic.lovable.app/id` | Demo cast records (seed only) | `<MRN>/condition/<snomed>`, `<MRN>/medication/<slug>`, `<MRN>/lab/<loinc>/<date>`, `<MRN>/smoking`, `<MRN>/visit/<date>` (Encounter), `<MRN>/vitals/<date>/<loinc>` |
 | `https://phoenix-clinic.lovable.app/token` | Appointment.identifier | `YYYY-MM-DD/N` (clinic-local day; N shown as the token) |
-| `https://phoenix-clinic.lovable.app/mrn` | Patient.identifier (clinic demo patients) | `SWC-0101` … `SWC-0110` |
+| `https://phoenix-clinic.lovable.app/mrn` | Patient.identifier (clinic demo patients) | `SWC-0101` … `SWC-0110` (cast), `SWC-0111` on (history patients) |
 | `https://phoenix-clinic.lovable.app/id/registration` | Practitioner.identifier (Dr. Anu), `type.text` "Medical council registration" | `DEMO-0001` (demo) |
-| `https://phoenix-clinic.lovable.app/tag` | meta.tag | `demo` (demo-day visits and today's vitals), `demo-cast` (clinic demo patients and all their records) |
+| `https://phoenix-clinic.lovable.app/tag` | meta.tag | `demo` (demo-day visits and today's vitals), `demo-cast` (clinic demo patients and all their records), `demo-history` (the 60-day history for the dashboard: generated patients and every visit record, including the cast's past visits) |
 
 ### Extensions (base `https://phoenix-clinic.lovable.app/StructureDefinition/`)
 
@@ -93,6 +93,12 @@ same person.
 | Visit record (checkout panel, prescription slip, counter) — **server-side**, behind `GET /api/slip/{encounterId}` | `POST /` with the server's token — one `batch` Bundle of seven GETs: `Encounter?_id={id}&_include=Encounter:patient&_include=Encounter:appointment`, `DocumentReference?encounter={id}&type=34108-1`, `Condition?encounter={id}`, `MedicationRequest?encounter={id}`, `Observation?encounter={id}&category=vital-signs`, `Appointment?supporting-info=Encounter/{id}`, `ServiceRequest?encounter={id}` | One request from the browser for a one-shot view (the slip opens in its own tab, cold); the browser never reads the visit's Conditions or MedicationRequests itself. The slip prints the investigations between Diagnosis and ℞ |
 | Follow-ups to book (Appointments page) | `GET Appointment?status=proposed&appointment-type=FOLLOWUP&_include=Appointment:patient&_elements=…&_count=100` | The "To book" list |
 | A stored image (payment QR, banner, photo; the doctor's signature for the doctor) | `<img src="/api/fhir/Binary/{id}">`; the proxy always asks HAPI for `GET Binary/{id}` as FHIR JSON (since Stage 8, to see `meta.security`) | The proxy decodes `data` and serves the bytes **only** for `image/png`, `image/jpeg`, `image/webp` (else 415), with `nosniff` and `Cache-Control: private, max-age=31536000, immutable` — a Binary is never edited, replacing makes a new id. A restricted Binary: 403 for the front desk, `private, no-store` for the doctor |
+| Practice: visits (**doctor**) | `GET Encounter?appointment.date=ge<start>&appointment.date=lt<end>&_elements=status,statusHistory,subject&_count=1000` | Once for the period, once for the period before. Chained on the Appointment's date: never `Encounter?date` (period overlap), never `Appointment?…&_revinclude=Encounter:appointment` (see below). 30 days ≈ 790 visits: 823 KB, 76 KB gzipped |
+| Practice: diagnoses (**doctor**) | `GET Condition?category=encounter-diagnosis&recorded-date=ge<prevStart>&recorded-date=lt<end>&_elements=code,recordedDate&_count=1000` | Both periods in one search; counted by SNOMED code, free text by its text. 30-day view ≈ 1,800 Conditions, 2 pages, 1.28 MB / 80 KB gzipped |
+| Practice: no-show counts (**doctor**) | `POST /` — a `batch` of four `GET Appointment?date=…&…&_summary=count`: per period, booked appointments whose day came (`appointment-type=ROUTINE,FOLLOWUP&status=fulfilled,noshow,arrived,checked-in`) and no-shows (`status=noshow`) | 2 KB |
+| Practice: follow-ups (**doctor**) | `GET Appointment?appointment-type=FOLLOWUP&_elements=status,start,requestedPeriod,reasonCode,participant&_count=1000` | Every follow-up, any date (proposed ones have none); the participant's display is the name on the overdue list. 188 KB / 15 KB gzipped for ~170 |
+| Practice: seen before (**doctor**) | `GET Patient?_has:Appointment:patient:date=lt<prevStart>&_elements=id&_count=1000` | Ids only: who counts as returning. 64–157 KB |
+| Practice: payments (**doctor**) | `GET Invoice?date=ge<start>&date=lt<end>&status=balanced&_elements=date[,totalGross,note]&_count=1000` | Not sent when payment recording is Off; amounts and method only in "Record amounts" mode. 30 days 498 KB / 29 KB gzipped |
 | Collected today | `GET Invoice?date=ge<dayStart>&date=lt<nextDayStart>&status=balanced&_elements=status,totalGross&_count=200` | Only in "Record amounts" mode, front desk only; a checkout adds its amount locally (no refetch) |
 
 The doctor's patient page starts with eight GETs in parallel (Patient, vitals, conditions, medications, labs, allergies,
@@ -106,6 +112,12 @@ do the same reminders at the top of Finish visit (shared hook over the same quer
 The **counter screen** (`/counter`) and the full-screen patient view make **no FHIR requests**: staff screens build
 a minimal payload (`src/lib/counter.ts`) and pass it in memory or over `BroadcastChannel('phoenix-counter')`.
 The front-desk **swimlanes** are a view over the queue request (`groupByLane` in `visits.ts`): no request of their own.
+
+**HAPI drops the first page's includes.** On this server a search with `_revinclude` that needs more than one page
+returns its **first page without any included resources** (measured: 7 days at `_count=100` → page 1 100
+Appointments and 0 Encounters, page 2 100 and 97); a `_count` large enough for one page is capped at 2000 entries
+*including* includes and then truncates the includes without a `next` link. Searches that rely on includes must fit
+one page (the queue's day does: ≤ 200) or not use includes (the dashboard). `_count` is capped at 1000.
 
 ## 3. Writes
 

@@ -48,6 +48,10 @@ tenant is shared with production: everything they write is live.
 | `node scripts/seed-demo-day.mjs [YYYY-MM-DD]` | Builds a realistic clinic morning (default today, IST) from the demo cast, with today's vitals, tagged `demo`; does nothing if the day already has appointments | Yes |
 | `node scripts/seed-demo-day.mjs [YYYY-MM-DD] --clear [--dry-run]` | Starts from that day's `demo`-tagged Appointments (start on that IST day) and deletes them **and everything reached from them, tagged or not**: their Encounters (`Encounter?appointment=`, never an Encounter `date` search — that matches period overlap, so an unfinished visit matches every later day), vitals recorded or corrected at the desk, visit notes (DocumentReference), diagnoses, investigations (ServiceRequest), medicines, Invoices (linked by extension) and the follow-up Appointments those visits booked (dated later). Children are deleted first. **Refuses and deletes nothing** if it reaches an Appointment dated another day that isn't such a follow-up, a follow-up that has already been checked in, or an Encounter not made from one of the day's Appointments; it prints each one. `--dry-run` lists every resource it would delete with its date. Anything not linked to one of the day's demo-tagged Appointments (e.g. a walk-in booked through the app) is not touched; patients are never deleted | — |
 
+| `node scripts/seed-demo-history.mjs --dry-run` | Plans the 60 clinic days before today (Mon–Sat from the OPD's hours; never today) and prints the window, patients, visits per weekday, new %, waits, follow-up outcomes, payments, resources and transactions; writes nothing | — |
+| `node scripts/seed-demo-history.mjs` | Writes that history tagged `demo-history` (≈ 450 patients `SWC-0111`…, ≈ 1,700 visits, ≈ 7,900 resources, ≈ 80 transactions, ~65 s). Refuses if history already exists. Tokens continue after any appointments already on a day. Re-seed after a few days so the window ends yesterday: `--clear`, then seed | No (`--clear` first) |
+| `node scripts/seed-demo-history.mjs --clear [--dry-run]` | Deletes only `demo-history`-tagged resources (counts per type and the date range first), patient by patient in reference order, then checks again and repeats until none are left (~75 s). Refuses, deleting nothing, if anything found lacks the tag or also carries `demo`/`demo-cast`. Cast patients are never deleted | — |
+
 Photos must be published to production **before** `seed-photos.mjs --apply` (their URLs point at the live site).
 
 ## 4. Demo-day runbook (2026-12-03, demo 20:30 IST)
@@ -56,7 +60,8 @@ Photos must be published to production **before** `seed-photos.mjs --apply` (the
 - **T-1 (Dec 1):** record the demo video; README and docs final; clean the tenant (no `ZZTest`, no stale demo
   days); no publishing after this until after the demo.
 - **Dec 2 evening:** submit the form (hard deadline Dec 3, 10:29 IST).
-- **Demo day, morning:** check the cast is there (`seed-demo-patients.mjs` reports all `unchanged`);
+- **Demo day, morning:** history: `seed-demo-history.mjs --clear`, then `seed-demo-history.mjs`, so the 30 days
+  end yesterday (or do it on Dec 2); check the cast is there (`seed-demo-patients.mjs` reports all `unchanged`);
   `seed-demo-day.mjs <day> --clear --dry-run` for any stale day, read the list, then `--clear`; then `seed-demo-day.mjs` for today; open the
   live app on two devices, signed in as the doctor and the front desk; check the queue and three patient pages.
 - **T-3h:** re-check the live URL, console and request counts; have the video ready as a fallback.

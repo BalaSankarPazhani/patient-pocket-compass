@@ -94,6 +94,19 @@ render. All query keys sit under `["patients", …]` or the visit/day keys so sa
   PUT Provenance). A failure leaves the visit finished ("Not signed — tap to retry"). The doctor's Today's note
   shows the signature state (one `/api/slip` request, only for a visit finished today).
 - **Verifying** (`/verify`, public): one `GET /api/verify` (the server: one GET Provenance, one batch).
+- **Practice dashboard** (`/practice`, doctor only; D-036): analytics read straight from the operational FHIR
+  server and counted in the browser (`practice-stats.ts`), no warehouse. For a range (7/30/90 days, plus the period
+  before for comparisons) it sends, in parallel and only once the role is known: the period's visits and the
+  previous period's (`Encounter?appointment.date=…`, statusHistory + subject), the diagnoses of both periods
+  (`Condition?…&_elements=code,recordedDate`), one `batch` of four `_summary=count` searches (no-show rates), every
+  follow-up (`Appointment?appointment-type=FOLLOWUP`), who was seen before (`Patient?_has:…`) and, unless payment
+  recording is Off, the period's Invoices (amounts only in amounts mode). Visits are anchored on the Appointment's
+  date through a chained search — not `Encounter?date` (period overlap) and not `_revinclude` (HAPI drops the
+  first page's includes when a search pages). Pages of 1000 (HAPI's maximum); the 90-day view shows "Loading
+  visits… N" while it pages. Cached 5 minutes (`["practice", …]`), no refetch on focus; each section renders when
+  its own query arrives, so one failing search doesn't blank the page. Measured (production build on CT110 against
+  the seeded tenant): 30 days 8 searches, 3.6 MB JSON / 276 KB gzipped, first chart 1.5–2.1 s; 7 days 7 searches,
+  94 KB gzipped; 90 days 11 searches, 340 KB gzipped, everything in ~3.5 s.
 - **Registering**: the duplicate check runs up to three small searches in parallel (given-name prefix, mobile, email),
   debounced 300 ms and cached per term, then one search for the matches' last visits.
 - **Perceived speed**: details (all eight queries) prefetched on row hover (150 ms dwell) or keyboard focus; optimistic status changes

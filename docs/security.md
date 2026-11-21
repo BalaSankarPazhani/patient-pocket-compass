@@ -98,6 +98,13 @@ and what is knowingly not — so nobody mistakes the prototype for a production 
   the mobile is **masked** except its last four digits; the full number shows only on the patient's own page and
   the printed slip. Demo emails use the reserved `example.com` domain and the demo cast has no mobile numbers.
 
+- **Practice dashboard (Stage 9) is the doctor's.** The front desk gets no nav item, `/practice` sends it to the
+  queue, and it sends none of the dashboard's searches (the proxy would refuse its Conditions, `_has` and chained
+  searches anyway). The page shows aggregates only; the one place it names patients is the overdue follow-up list
+  (name and link, the doctor's own records, so the desk can be asked to call). Money appears only as far as the
+  payment setting records it, and only here and in the desk's "Collected today" (D-023 unchanged): the doctor's
+  clinical screens never show it.
+
 ## 3. Known gaps (accepted for the challenge)
 
 | Gap | Risk | Why accepted / mitigation | Production fix |

@@ -5,6 +5,38 @@ Versions are per stage (0.x while in the challenge). Dates are IST.
 
 ## [Unreleased]
 
+Stage 9 — the practice dashboard (spec 09).
+
+### Added
+- **Practice dashboard** (`/practice`, doctor only; nav **Practice** after Appointments): Last 7 / 30 (default) /
+  90 days, each compared with the period of the same length before it; clinic days only, today left to the queue.
+  Six tiles — Visits, New patients (% of visits), Median wait (arrived → called in), Median consult, No-show rate,
+  Follow-ups kept — each with ▲/▼ coloured by better/worse and "based on N". Five sections, each with a takeaway
+  written from the data and **Show as table**: visits per day (new vs returning, Saturdays marked, closed days
+  absent), when the clinic is busiest (weekday × hour arrivals over open hours), waiting time (daily median and 90th
+  percentile, 30-minute line), what you treated most (top 10 diagnoses with change), follow-ups (kept · missed ·
+  overdue · still due, with the overdue patients linked so the desk can call them). Each section has its own
+  loading, empty and error state. The front desk gets no nav item, is sent to the queue and sends none of its
+  searches.
+- **Money by the payment setting** (D-023): Off — no money section, one footer line; Mark as paid only — visits
+  marked paid and unpaid per day, no amounts; Record amounts — collections per day, total, per visit, Cash vs UPI,
+  waived visits; "Amounts recorded from …" when the setting changed in the period. Switching the setting changes
+  the page without a reload.
+- **Analytics on the operational server** (D-036): 8 searches for the 30-day view, counted in the browser, cached
+  5 minutes. Visits come from `Encounter?appointment.date=…` (anchored on the Appointment's date); no-shows are one
+  batch of `_summary=count` searches; new vs returning uses `Patient?_has:Appointment:patient:date=lt…`.
+- **`scripts/seed-demo-history.mjs`** (D-037): 60 clinic days of past visits tagged `demo-history` — ~450
+  generated Swasthya patients (`SWC-0111` on) and past visits for six of the cast, finished Encounters with
+  status times, diagnoses (27 SNOMED codes checked active), Invoices, follow-ups kept / missed / never booked,
+  no-shows. `--dry-run`, `--clear [--dry-run]` (only the `demo-history` tag).
+
+### Found
+- On this HAPI server a search with `_revinclude` that needs **more than one page sends its first page without the
+  included resources** — the dashboard would have silently lost a page of visits; the queue's one-day search fits
+  one page and is not affected (fhir-api.md §2).
+- HAPI answered 204 to batch DELETEs that had not happened (722 of 7,767 on one run); `--clear` re-checks with
+  `Cache-Control: no-cache` and repeats until the tag is gone.
+
 ## [0.11.1] — 2026-11-21 — One sign-in form
 
 ### Changed

@@ -79,12 +79,14 @@ accessible · visual design and UX · business use case. Submission includes a d
 | CL-37 | Signature image uploaded by the doctor in Settings, stored restricted and never served to the front desk | Done (unreleased) | 08 |
 | CL-38 | Every opening of a slip for printing is recorded (AuditEvent); later openings print "Copy · reprinted … by …" | Done (unreleased) | 08 |
 | CL-39 | Anyone can check a printed prescription's code at `/verify` (valid / changed / unknown) without seeing anything clinical | Done (unreleased) | 08 |
+| CL-40 | Practice dashboard for the doctor: last 7 / 30 / 90 days against the period before — visits, new patients, median wait and consult, no-show rate, follow-ups kept; visits per day, busiest hours, waiting time, top diagnoses, follow-ups with the overdue patients linked; every chart also as a table; aggregates only (names only in the overdue list) | Done (unreleased) | 09 |
+| CL-41 | The dashboard shows money exactly as far as the payment setting records it: nothing when Off, visits marked paid for "Mark as paid only", collections, Cash vs UPI and waived visits for "Record amounts"; doctor only | Done (unreleased) | 09 |
 
 ## 5. Non-functional requirements
 
 | ID | Requirement |
 |---|---|
-| NF-1 | Performance: each screen loads with the fewest FHIR requests (queue: 1 per refresh, as lanes or list — the first load adds the clinic profile (once per session) and, front desk in "Record amounts" mode, today's Invoices; the counter screen: 0; patient details: 8, in parallel, plus the shared queue query; checkout and the prescription slip: 1 request to the slip endpoint, which runs one batch server-side; every page load adds one small `GET /api/session`; the front desk's patient page: the Patient and vitals only); no duplicate requests; perceived instant navigation (prefetch, caching, optimistic updates) |
+| NF-1 | Performance: each screen loads with the fewest FHIR requests (queue: 1 per refresh, as lanes or list — the first load adds the clinic profile (once per session) and, front desk in "Record amounts" mode, today's Invoices; the counter screen: 0; patient details: 8, in parallel, plus the shared queue query; checkout and the prescription slip: 1 request to the slip endpoint, which runs one batch server-side; every page load adds one small `GET /api/session`; the front desk's patient page: the Patient and vitals only; the practice dashboard: 8 searches for the 30-day view (≈ 280 KB gzipped), first chart ≈ 2 s, cached 5 minutes); no duplicate requests; perceived instant navigation (prefetch, caching, optimistic updates) |
 | NF-2 | Usability: body text ≥ 16 px, touch targets ≥ 44 px, contrast ≥ 4.5:1, works at 375 px wide with no sideways scroll |
 | NF-3 | Availability: the judged app (Lovable) never depends on the homelab |
 | NF-4 | Data integrity: no blind overwrites (`If-Match`), never save partial resources, server-side filtering |
@@ -108,6 +110,10 @@ the patient page says so under Recent visits, and architecture.md §8 describes 
 - **No household linking.** Families often share one mobile or email; the duplicate check shows such matches as
   hints only. Phoenix does not link family members (`RelatedPerson`) or run a master patient index, so the desk
   decides. (Backlog: roadmap.md.)
+- **"New patient" means first Appointment at Swasthya.** Visits recorded without an Appointment (the cast's
+  authored history, Synthea records) don't count, so a long-standing cast patient's first Phoenix visit counts as new.
+- **Analytics in the browser** (D-036) suit one clinic; the 90-day view loads ~4.5 MB of JSON (≈ 340 KB gzipped)
+  and grows with the clinic. Past ~20k visits a quarter, or many clinics, it needs a store built for analytics.
 - **Approximate ages** are stored as a year (`birthDate` YYYY, flagged estimated); the age shown can be a year off
   around the birthday.
 
