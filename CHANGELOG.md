@@ -5,6 +5,8 @@ Versions are per stage (0.x while in the challenge). Dates are IST.
 
 ## [Unreleased]
 
+## [0.11.0] — 2026-11-21 — Sign-in, roles and signed prescriptions
+
 Stage 8 — login, roles the server enforces, signed prescriptions (spec 08 Parts 1–3; D1–D3 pulled into Part 1).
 
 ### Added
