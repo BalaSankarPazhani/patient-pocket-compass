@@ -34,7 +34,9 @@ describe("vitals query", () => {
 
   it("builds the Observation search for the patient", () => {
     const url = buildVitalsUrl("abc", ["8867-4", "8310-5"]);
-    expect(url).toContain("/api/fhir/Observation?subject=Patient/abc&code=8867-4,8310-5");
+    expect(url).toContain(
+      "/api/fhir/Observation?subject=Patient/abc&category=vital-signs&code=8867-4,8310-5",
+    );
   });
 });
 

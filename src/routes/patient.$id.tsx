@@ -85,7 +85,7 @@ function PatientDetailsPage() {
   const { view = "chart", from, visit: visitParam, finish: finishParam } = Route.useSearch();
   const back = BACK_LINKS[from ?? "queue"];
   const navigate = useNavigate({ from: Route.fullPath });
-  const [role] = useRole();
+  const role = useRole();
   const [finishing, setFinishing] = useState(false);
   const [sendingOut, setSendingOut] = useState(false);
   const actions = useVisitActions();
@@ -102,7 +102,8 @@ function PatientDetailsPage() {
   }, [displayName, clinicName]);
 
   const { visit, now } = useTodaysVisit(id, visitParam);
-  const withDoctor = role === "doctor" && visit?.stage === "with-doctor";
+  const doctor = role === "doctor";
+  const withDoctor = doctor && visit?.stage === "with-doctor";
   const finishedEncounterId =
     visit?.stage === "done" || visit?.stage === "checkout" ? visit.encounter?.id : undefined;
 
@@ -160,27 +161,35 @@ function PatientDetailsPage() {
           <div className="[grid-area:header]">
             <PatientHeader patientId={id} visit={visit} now={now} />
           </div>
-          <div className="self-start [grid-area:reminders]">
-            <RemindersPanel patientId={id} now={now} />
-          </div>
+          {/* Clinical sections: the doctor only. The front desk sees the header, today's
+              vitals and the charts, and never sends the clinical searches (spec 08 B4). */}
+          {doctor && (
+            <div className="self-start [grid-area:reminders]">
+              <RemindersPanel patientId={id} now={now} />
+            </div>
+          )}
           <div className="[grid-area:tiles]">
             <TodayTiles patientId={id} now={now} />
           </div>
-          {finishedEncounterId && (
+          {doctor && finishedEncounterId && (
             <div className="[grid-area:note]">
               <TodaysNote patientId={id} encounterId={finishedEncounterId} />
             </div>
           )}
-          <div className="grid items-start gap-6 [grid-area:problems] md:grid-cols-2">
-            <ConditionsTable patientId={id} />
-            <MedicationsTable patientId={id} />
-          </div>
-          <div className="[grid-area:labs]">
-            <LabsPanel patientId={id} now={now} />
-          </div>
-          <div className="self-start [grid-area:visits]">
-            <RecentVisits patientId={id} />
-          </div>
+          {doctor && (
+            <>
+              <div className="grid items-start gap-6 [grid-area:problems] md:grid-cols-2">
+                <ConditionsTable patientId={id} />
+                <MedicationsTable patientId={id} />
+              </div>
+              <div className="[grid-area:labs]">
+                <LabsPanel patientId={id} now={now} />
+              </div>
+              <div className="self-start [grid-area:visits]">
+                <RecentVisits patientId={id} />
+              </div>
+            </>
+          )}
           <div className="[grid-area:charts]">
             <VitalsSection
               patientId={id}

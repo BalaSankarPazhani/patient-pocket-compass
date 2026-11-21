@@ -116,13 +116,14 @@ interface HeaderProps {
  * allergies line.
  */
 export function PatientHeader({ patientId, visit, now }: HeaderProps) {
-  const [role] = useRole();
+  const role = useRole();
   const actions = useVisitActions();
   const query = useQuery(patientQueryOptions(patientId));
   const patient = query.data;
   // Start the allergies search with the rest of the page, not after the Patient arrives (the
-  // allergies line only mounts then); the line's own useQuery shares this request.
-  useQuery(allergiesQuery(patientId));
+  // allergies line only mounts then); the line's own useQuery shares this request. Doctor only:
+  // the front desk can't read allergies (spec 08 B2).
+  useQuery({ ...allergiesQuery(patientId), enabled: role === "doctor" });
 
   if (query.error) {
     return (
@@ -269,7 +270,7 @@ export function PatientHeader({ patientId, visit, now }: HeaderProps) {
         </dl>
       )}
 
-      <AllergiesLine patientId={patientId} />
+      {role === "doctor" && <AllergiesLine patientId={patientId} />}
     </section>
   );
 }

@@ -12,8 +12,11 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AppointmentsRouteImport } from './routes/appointments'
 import { Route as CounterRouteImport } from './routes/counter'
+import { Route as LoginRouteImport } from './routes/login'
 import { Route as PatientsRouteImport } from './routes/patients'
 import { Route as SettingsRouteImport } from './routes/settings'
+import { Route as ApiLoginInfoRouteImport } from './routes/api/login-info'
+import { Route as ApiSessionRouteImport } from './routes/api/session'
 import { Route as PatientIdRouteImport } from './routes/patient.$id'
 import { Route as ApiFhirIndexRouteImport } from './routes/api/fhir/index'
 import { Route as ApiFhirSplatRouteImport } from './routes/api/fhir/$'
@@ -34,6 +37,11 @@ const CounterRoute = CounterRouteImport.update({
   path: '/counter',
   getParentRoute: () => rootRouteImport,
 } as any)
+const LoginRoute = LoginRouteImport.update({
+  id: '/login',
+  path: '/login',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const PatientsRoute = PatientsRouteImport.update({
   id: '/patients',
   path: '/patients',
@@ -42,6 +50,16 @@ const PatientsRoute = PatientsRouteImport.update({
 const SettingsRoute = SettingsRouteImport.update({
   id: '/settings',
   path: '/settings',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiLoginInfoRoute = ApiLoginInfoRouteImport.update({
+  id: '/api/login-info',
+  path: '/api/login-info',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiSessionRoute = ApiSessionRouteImport.update({
+  id: '/api/session',
+  path: '/api/session',
   getParentRoute: () => rootRouteImport,
 } as any)
 const PatientIdRoute = PatientIdRouteImport.update({
@@ -69,8 +87,11 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/appointments': typeof AppointmentsRoute
   '/counter': typeof CounterRoute
+  '/login': typeof LoginRoute
   '/patients': typeof PatientsRoute
   '/settings': typeof SettingsRoute
+  '/api/login-info': typeof ApiLoginInfoRoute
+  '/api/session': typeof ApiSessionRoute
   '/patient/$id': typeof PatientIdRoute
   '/api/fhir/$': typeof ApiFhirSplatRoute
   '/visit/$encounterId/print': typeof VisitEncounterIdPrintRoute
@@ -80,8 +101,11 @@ export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/appointments': typeof AppointmentsRoute
   '/counter': typeof CounterRoute
+  '/login': typeof LoginRoute
   '/patients': typeof PatientsRoute
   '/settings': typeof SettingsRoute
+  '/api/login-info': typeof ApiLoginInfoRoute
+  '/api/session': typeof ApiSessionRoute
   '/patient/$id': typeof PatientIdRoute
   '/api/fhir/$': typeof ApiFhirSplatRoute
   '/visit/$encounterId/print': typeof VisitEncounterIdPrintRoute
@@ -92,8 +116,11 @@ export interface FileRoutesById {
   '/': typeof IndexRoute
   '/appointments': typeof AppointmentsRoute
   '/counter': typeof CounterRoute
+  '/login': typeof LoginRoute
   '/patients': typeof PatientsRoute
   '/settings': typeof SettingsRoute
+  '/api/login-info': typeof ApiLoginInfoRoute
+  '/api/session': typeof ApiSessionRoute
   '/patient/$id': typeof PatientIdRoute
   '/api/fhir/$': typeof ApiFhirSplatRoute
   '/visit/$encounterId/print': typeof VisitEncounterIdPrintRoute
@@ -105,8 +132,11 @@ export interface FileRouteTypes {
     | '/'
     | '/appointments'
     | '/counter'
+    | '/login'
     | '/patients'
     | '/settings'
+    | '/api/login-info'
+    | '/api/session'
     | '/patient/$id'
     | '/api/fhir/$'
     | '/visit/$encounterId/print'
@@ -116,8 +146,11 @@ export interface FileRouteTypes {
     | '/'
     | '/appointments'
     | '/counter'
+    | '/login'
     | '/patients'
     | '/settings'
+    | '/api/login-info'
+    | '/api/session'
     | '/patient/$id'
     | '/api/fhir/$'
     | '/visit/$encounterId/print'
@@ -127,8 +160,11 @@ export interface FileRouteTypes {
     | '/'
     | '/appointments'
     | '/counter'
+    | '/login'
     | '/patients'
     | '/settings'
+    | '/api/login-info'
+    | '/api/session'
     | '/patient/$id'
     | '/api/fhir/$'
     | '/visit/$encounterId/print'
@@ -139,8 +175,11 @@ export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AppointmentsRoute: typeof AppointmentsRoute
   CounterRoute: typeof CounterRoute
+  LoginRoute: typeof LoginRoute
   PatientsRoute: typeof PatientsRoute
   SettingsRoute: typeof SettingsRoute
+  ApiLoginInfoRoute: typeof ApiLoginInfoRoute
+  ApiSessionRoute: typeof ApiSessionRoute
   PatientIdRoute: typeof PatientIdRoute
   ApiFhirSplatRoute: typeof ApiFhirSplatRoute
   VisitEncounterIdPrintRoute: typeof VisitEncounterIdPrintRoute
@@ -170,6 +209,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof CounterRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/login': {
+      id: '/login'
+      path: '/login'
+      fullPath: '/login'
+      preLoaderRoute: typeof LoginRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/patients': {
       id: '/patients'
       path: '/patients'
@@ -182,6 +228,20 @@ declare module '@tanstack/react-router' {
       path: '/settings'
       fullPath: '/settings'
       preLoaderRoute: typeof SettingsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/login-info': {
+      id: '/api/login-info'
+      path: '/api/login-info'
+      fullPath: '/api/login-info'
+      preLoaderRoute: typeof ApiLoginInfoRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/session': {
+      id: '/api/session'
+      path: '/api/session'
+      fullPath: '/api/session'
+      preLoaderRoute: typeof ApiSessionRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/patient/$id': {
@@ -219,8 +279,11 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AppointmentsRoute: AppointmentsRoute,
   CounterRoute: CounterRoute,
+  LoginRoute: LoginRoute,
   PatientsRoute: PatientsRoute,
   SettingsRoute: SettingsRoute,
+  ApiLoginInfoRoute: ApiLoginInfoRoute,
+  ApiSessionRoute: ApiSessionRoute,
   PatientIdRoute: PatientIdRoute,
   ApiFhirSplatRoute: ApiFhirSplatRoute,
   VisitEncounterIdPrintRoute: VisitEncounterIdPrintRoute,

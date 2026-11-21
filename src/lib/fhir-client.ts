@@ -41,13 +41,21 @@ function outcomeMessage(body: unknown): string | null {
 }
 
 function statusMessage(status: number): string {
-  if (status === 401 || status === 403)
-    return "The FHIR server rejected the access token. Check that FHIR_AUTH_TOKEN is valid.";
+  if (status === 401) return "Your session has ended. Sign in again.";
+  if (status === 403) return "Your role can't do this.";
+  if (status === 503) return "Sign-in is not configured on this server — ask the administrator.";
   if (status === 404) return "The FHIR server couldn't find that resource.";
   if (status === 400 || status === 422) return "The FHIR server rejected the request.";
   if (status === 409 || status === 412) return "The patient was changed by someone else. Reload and try again.";
   if (status >= 500) return "The FHIR server had a problem handling the request.";
   return `The request failed (HTTP ${status}).`;
+}
+
+/** The session ended (expired or signed out elsewhere): back to the login page, then here. */
+function signInAgain(): void {
+  if (typeof window === "undefined") return;
+  const here = `${window.location.pathname}${window.location.search}`;
+  window.location.assign(`/login?next=${encodeURIComponent(here)}`);
 }
 
 async function fhirFetch<T>(url: string, init: RequestInit = {}, allowEmpty = false): Promise<T> {
@@ -80,6 +88,7 @@ async function fhirRequest<T>(
     }
   }
 
+  if (response.status === 401) signInAgain();
   if (!response.ok) {
     const detail = outcomeMessage(body);
     const base = statusMessage(response.status);
@@ -262,13 +271,17 @@ export async function searchAll<T extends { resourceType?: string }>(url: string
   return { resources, truncated: Boolean(next) };
 }
 
-/** The patient's latest Observation with this LOINC code (e.g. height, to prefill the form). */
+/**
+ * The patient's latest vital sign with this LOINC code (e.g. height, to prefill the form). The
+ * category lets the front desk's proxy policy allow it (spec 08 B2).
+ */
 export function buildLatestObservationUrl(patientId: string, code: string): string {
-  return `${PROXY}/Observation?subject=Patient/${encodeURIComponent(patientId)}&code=${code}&_sort=-date&_count=1`;
+  return `${PROXY}/Observation?subject=Patient/${encodeURIComponent(patientId)}&category=vital-signs&code=${code}&_sort=-date&_count=1`;
 }
 
+/** Every vital sign with these codes; `category=vital-signs` as for the latest one above. */
 export function buildVitalsUrl(patientId: string, codes: string[]): string {
-  return `${PROXY}/Observation?subject=Patient/${encodeURIComponent(patientId)}&code=${codes.join(",")}&_count=${BULK_PAGE_SIZE}`;
+  return `${PROXY}/Observation?subject=Patient/${encodeURIComponent(patientId)}&category=vital-signs&code=${codes.join(",")}&_count=${BULK_PAGE_SIZE}`;
 }
 
 interface ClinicalSearchOptions {

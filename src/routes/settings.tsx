@@ -1,9 +1,10 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { AlertCircle, Loader2, ShieldCheck } from "lucide-react";
 
 import { AppShell } from "@/components/app-shell";
 import { SectionError } from "@/components/patient-details/section-state";
+import { useRole } from "@/hooks/use-role";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -38,10 +39,15 @@ export const Route = createFileRoute("/settings")({
 });
 
 /**
- * Clinic settings (spec 05 E), stored on the clinic's Organization. Both roles can open it: there
- * is no authentication in the demo (security.md).
+ * Clinic settings (spec 05 E), stored on the clinic's Organization. The doctor's: the front desk
+ * is sent to the queue, and the proxy refuses the desk's saves anyway (spec 08 B4).
  */
 function SettingsPage() {
+  const role = useRole();
+  const navigate = useNavigate();
+  useEffect(() => {
+    if (role === "front-desk") void navigate({ to: "/", replace: true });
+  }, [role, navigate]);
   const { query, letterhead, hours, alsoClosed, paymentQr, banner } = useClinicProfile();
   const { name } = useClinicName();
   const saveIdentity = useSaveClinicIdentity();

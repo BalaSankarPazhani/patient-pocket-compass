@@ -1,8 +1,9 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
 import {
   Outlet,
   Link,
   createRootRouteWithContext,
+  useLocation,
   useRouter,
   HeadContent,
   Scripts,
@@ -13,6 +14,7 @@ import { useEffect, type ReactNode } from "react";
 import appCss from "../styles.css?url";
 import { reportLovableError } from "../lib/lovable-error-reporting";
 import { AppShell } from "@/components/app-shell";
+import { SessionError, isPublicPath, sessionQuery } from "@/lib/login";
 import { Toaster } from "@/components/ui/sonner";
 
 function NotFoundComponent() {
@@ -133,11 +135,29 @@ function RootShell({ children }: { children: ReactNode }) {
   );
 }
 
+/**
+ * Sends anyone not signed in to /login?next=… (spec 08 A7). The page renders at once and its
+ * role-free requests start alongside the session check; the proxy refuses them (401) without a
+ * session anyway. /login, /counter and /verify are public.
+ */
+function SessionGate() {
+  const pathname = useLocation({ select: (l) => l.pathname });
+  const href = useLocation({ select: (l) => l.href });
+  const isPublic = isPublicPath(pathname);
+  const session = useQuery({ ...sessionQuery, enabled: !isPublic });
+  const signedOut = !isPublic && (session.data === null || session.error instanceof SessionError);
+  useEffect(() => {
+    if (signedOut) window.location.replace(`/login?next=${encodeURIComponent(href)}`);
+  }, [signedOut, href]);
+  return null;
+}
+
 function RootComponent() {
   const { queryClient } = Route.useRouteContext();
 
   return (
     <QueryClientProvider client={queryClient}>
+      <SessionGate />
       {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
       <Outlet />
       <Toaster position="bottom-right" />
