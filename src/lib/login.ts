@@ -5,7 +5,7 @@
 import { queryOptions } from "@tanstack/react-query";
 
 import { TAGLINE_URL } from "./clinic-settings";
-import type { SessionRole } from "./session";
+import type { DemoAccount, SessionRole } from "./session";
 
 export interface LoginInfo {
   /** False when the server lacks SESSION_SECRET or a password: nobody can sign in. */
@@ -13,7 +13,7 @@ export interface LoginInfo {
   /** The clinic's name and letterhead line; null when the server couldn't read it. */
   clinic: { name: string; tagline: string; city: string } | null;
   /** Only with DEMO_SHOW_PASSWORDS=true. */
-  demoPasswords: Record<SessionRole, string> | null;
+  demoAccounts: DemoAccount[] | null;
 }
 
 export interface SessionInfo {
@@ -109,13 +109,18 @@ export const loginInfoQuery = queryOptions({
   },
 });
 
-export async function signIn(role: SessionRole, password: string): Promise<SessionInfo> {
+/** The body of POST /api/session (spec 08b): the account decides the role. */
+export function signInBody(username: string, password: string): string {
+  return JSON.stringify({ username: username.trim(), password });
+}
+
+export async function signIn(username: string, password: string): Promise<SessionInfo> {
   let response: Response;
   try {
     response = await fetch("/api/session", {
       method: "POST",
       headers: { "content-type": "application/json", accept: "application/json" },
-      body: JSON.stringify({ role, password }),
+      body: signInBody(username, password),
     });
   } catch {
     throw new SessionError(0, "Couldn't reach the server. Check your connection and try again.");

@@ -1,15 +1,18 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   allowsInsecureCookie,
+  authenticate,
   base64UrlDecode,
   base64UrlEncode,
   clearSessionCookie,
   constantTimeEqual,
+  demoAccounts,
   isSameOrigin,
   newSession,
   passwordMatches,
   readCookie,
+  roleForUsername,
   sessionCookie,
   signSession,
   verifySession,
@@ -147,5 +150,60 @@ describe("helpers", () => {
     expect(isSameOrigin(req("https://example.com"))).toBe(false);
     expect(isSameOrigin(req())).toBe(false);
     expect(isSameOrigin(req("http://phoenix-clinic.lovable.app"))).toBe(false);
+  });
+});
+
+describe("accounts (spec 08b)", () => {
+  const passwords = { doctor: "doc-pass", frontdesk: "desk-pass" };
+
+  afterEach(() => vi.restoreAllMocks());
+
+  it("finds the role by username, trimmed and case-insensitive", () => {
+    expect(roleForUsername("anu")).toBe("doctor");
+    expect(roleForUsername("  ANU ")).toBe("doctor");
+    expect(roleForUsername("Sheikh")).toBe("frontdesk");
+    expect(roleForUsername("doctor")).toBeNull();
+    expect(roleForUsername("anu darshini")).toBeNull();
+    expect(roleForUsername("")).toBeNull();
+    expect(roleForUsername(undefined)).toBeNull();
+    expect(roleForUsername(42)).toBeNull();
+  });
+
+  it("signs in each account only with its own password", async () => {
+    expect(await authenticate("anu", "doc-pass", passwords)).toBe("doctor");
+    expect(await authenticate(" Sheikh", "desk-pass", passwords)).toBe("frontdesk");
+    expect(await authenticate("anu", "desk-pass", passwords)).toBeNull();
+    expect(await authenticate("sheikh", "doc-pass", passwords)).toBeNull();
+    expect(await authenticate("anu", "", passwords)).toBeNull();
+    expect(await authenticate("anu", undefined, passwords)).toBeNull();
+  });
+
+  it("does the same digest work for an unknown user as for a wrong password", async () => {
+    const digest = vi.spyOn(crypto.subtle, "digest");
+    expect(await authenticate("anu", "wrong", passwords)).toBeNull();
+    const wrongPassword = digest.mock.calls.length;
+    digest.mockClear();
+    expect(await authenticate("nobody", "doc-pass", passwords)).toBeNull();
+    expect(wrongPassword).toBe(2);
+    expect(digest.mock.calls.length).toBe(wrongPassword);
+  });
+
+  it("lists the demo accounts with names, usernames and passwords", () => {
+    expect(demoAccounts(passwords)).toEqual([
+      {
+        role: "doctor",
+        name: "Dr. Anu Darshini",
+        title: "Doctor",
+        username: "anu",
+        password: "doc-pass",
+      },
+      {
+        role: "frontdesk",
+        name: "Mr. Sheikh Rahman",
+        title: "Front desk",
+        username: "sheikh",
+        password: "desk-pass",
+      },
+    ]);
   });
 });

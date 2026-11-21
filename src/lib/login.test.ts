@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { TAGLINE_URL } from "./clinic-settings";
-import { isPublicPath, loginClinic, safeNext } from "./login";
+import { isPublicPath, loginClinic, safeNext, signInBody } from "./login";
 
 describe("safeNext", () => {
   it("keeps paths on this site", () => {
@@ -62,5 +62,14 @@ describe("loginClinic", () => {
     expect(loginClinic([])).toBeNull();
     expect(loginClinic([{ resourceType: "Organization" }])).toBeNull();
     expect(loginClinic([null, undefined])).toBeNull();
+  });
+});
+
+describe("signInBody", () => {
+  it("sends username and password, no role (spec 08b)", () => {
+    expect(JSON.parse(signInBody("  anu ", " pass "))).toEqual({
+      username: "anu",
+      password: " pass ",
+    });
   });
 });

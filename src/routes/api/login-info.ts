@@ -3,6 +3,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { readAuthConfig } from "@/lib/auth-server";
 import { readFhirConfig, fhirServerJson, jsonResponse } from "@/lib/fhir-server";
 import { loginClinic, type LoginInfo } from "@/lib/login";
+import { demoAccounts } from "@/lib/session";
 import { ID_SYSTEM } from "@/lib/visits";
 
 /** The clinic line changes rarely (Settings); one lookup per isolate per 5 minutes. */
@@ -33,7 +34,7 @@ async function clinicLine(): Promise<LoginInfo["clinic"]> {
 /**
  * What the login page may show before anyone signs in (spec 08 A1): the clinic's name and
  * letterhead line, whether sign-in is configured, and — only with DEMO_SHOW_PASSWORDS=true —
- * the two demo passwords. Nothing else.
+ * the two demo accounts (name, username, password). Nothing else.
  */
 export const Route = createFileRoute("/api/login-info")({
   server: {
@@ -43,7 +44,7 @@ export const Route = createFileRoute("/api/login-info")({
         const info: LoginInfo = {
           configured: Boolean(auth),
           clinic: await clinicLine(),
-          demoPasswords: auth?.showPasswords ? auth.passwords : null,
+          demoAccounts: auth?.showPasswords ? demoAccounts(auth.passwords) : null,
         };
         return jsonResponse(200, info);
       },
