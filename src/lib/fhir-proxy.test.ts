@@ -1,8 +1,27 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { proxyFhirRequest, rewriteBaseUrls, sanitizeFhirPath } from "./fhir-proxy";
+import { newSession, signSession, type SessionRole } from "./session";
+
+const SECRET = "proxy-test-secret";
+const cookies: Record<SessionRole, string> = { doctor: "", frontdesk: "" };
+
+/** Sign-in configured, and a session cookie for `role` on the request (spec 08). */
+function signedIn(role: SessionRole, url: string, init: RequestInit = {}): Request {
+  vi.stubEnv("SESSION_SECRET", SECRET);
+  vi.stubEnv("DOCTOR_PASSWORD", "d");
+  vi.stubEnv("FRONTDESK_PASSWORD", "f");
+  const headers = new Headers(init.headers);
+  headers.set("cookie", `phoenix_session=${cookies[role]}`);
+  return new Request(url, { ...init, headers });
+}
 
 describe("FHIR proxy", () => {
+  beforeAll(async () => {
+    cookies.doctor = await signSession(newSession("doctor"), SECRET);
+    cookies.frontdesk = await signSession(newSession("frontdesk"), SECRET);
+  });
+
   afterEach(() => {
     vi.unstubAllGlobals();
     vi.unstubAllEnvs();
@@ -16,9 +35,9 @@ describe("FHIR proxy", () => {
   });
 
   it("points paging links at the proxy", () => {
-    expect(rewriteBaseUrls('{"url":"https://fhir.example/r4?_getpages=x"}', "https://fhir.example/r4")).toBe(
-      '{"url":"/api/fhir?_getpages=x"}',
-    );
+    expect(
+      rewriteBaseUrls('{"url":"https://fhir.example/r4?_getpages=x"}', "https://fhir.example/r4"),
+    ).toBe('{"url":"/api/fhir?_getpages=x"}');
   });
 
   it("forwards the request with search params and the bearer token", async () => {
@@ -27,7 +46,10 @@ describe("FHIR proxy", () => {
     const fetchMock = vi.fn(async () => new Response('{"resourceType":"Bundle"}', { status: 200 }));
     vi.stubGlobal("fetch", fetchMock);
 
-    const res = await proxyFhirRequest(new Request("http://app/api/fhir/Patient?name=jo&_count=50"), "Patient");
+    const res = await proxyFhirRequest(
+      signedIn("doctor", "http://app/api/fhir/Patient?name=jo&_count=50"),
+      "Patient",
+    );
 
     expect(res.status).toBe(200);
     const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
@@ -45,7 +67,9 @@ describe("FHIR proxy", () => {
       return fetchMock;
     };
     const imgRequest = (path: string) =>
-      new Request(`http://app/api/fhir/${path}`, { headers: { accept: "image/webp,image/*" } });
+      signedIn("doctor", `http://app/api/fhir/${path}`, {
+        headers: { accept: "image/webp,image/*" },
+      });
     // Bytes that are not valid UTF-8 and contain the base URL: must come back untouched.
     const url = new TextEncoder().encode("https://fhir.example/r4");
     const bytes = new Uint8Array([...new TextEncoder().encode("RIFF"), 0xff, 0xfe, 0x00, ...url]);
@@ -81,6 +105,158 @@ describe("FHIR proxy", () => {
       setup(bytes, "image/png");
       const search = await proxyFhirRequest(imgRequest("Binary"), "Binary");
       expect(search.headers.get("cache-control")).toBe("no-store");
+    });
+  });
+  describe("sign-in and roles (spec 08 B)", () => {
+    const upstream = (body: unknown, status = 200) => {
+      vi.stubEnv("FHIR_BASE_URL", "https://fhir.example/r4");
+      vi.stubEnv("FHIR_AUTH_TOKEN", "tok");
+      const fetchMock = vi.fn(
+        async () =>
+          new Response(JSON.stringify(body), {
+            status,
+            headers: { "content-type": "application/fhir+json" },
+          }),
+      );
+      vi.stubGlobal("fetch", fetchMock);
+      return fetchMock;
+    };
+    const outcome = async (res: Response) =>
+      ((await res.json()) as { issue: { diagnostics: string }[] }).issue[0]!.diagnostics;
+
+    it("answers 401 without a session and forwards nothing", async () => {
+      const fetchMock = upstream({ resourceType: "Bundle" });
+      vi.stubEnv("SESSION_SECRET", SECRET);
+      vi.stubEnv("DOCTOR_PASSWORD", "d");
+      vi.stubEnv("FRONTDESK_PASSWORD", "f");
+      const res = await proxyFhirRequest(new Request("http://app/api/fhir/Patient"), "Patient");
+      expect(res.status).toBe(401);
+      const forged = new Request("http://app/api/fhir/Patient", {
+        headers: { cookie: "phoenix_session=e30.AAAA" },
+      });
+      expect((await proxyFhirRequest(forged, "Patient")).status).toBe(401);
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it("fails closed with 503 when a secret is missing", async () => {
+      const fetchMock = upstream({ resourceType: "Bundle" });
+      const req = signedIn("doctor", "http://app/api/fhir/Patient");
+      vi.stubEnv("FRONTDESK_PASSWORD", "");
+      const res = await proxyFhirRequest(req, "Patient");
+      expect(res.status).toBe(503);
+      expect(await outcome(res)).toMatch(/not configured/);
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it("refuses a state-changing request from another site (403), or with no Origin", async () => {
+      const fetchMock = upstream({ resourceType: "Patient", id: "p1" });
+      const body = JSON.stringify({ resourceType: "Patient" });
+      const cross = signedIn("doctor", "https://app.example/api/fhir/Patient", {
+        method: "POST",
+        body,
+        headers: { origin: "https://example.com" },
+      });
+      expect((await proxyFhirRequest(cross, "Patient")).status).toBe(403);
+      const none = signedIn("doctor", "https://app.example/api/fhir/Patient", {
+        method: "POST",
+        body,
+      });
+      expect((await proxyFhirRequest(none, "Patient")).status).toBe(403);
+      expect(fetchMock).not.toHaveBeenCalled();
+      const same = signedIn("doctor", "https://app.example/api/fhir/Patient", {
+        method: "POST",
+        body,
+        headers: { origin: "https://app.example" },
+      });
+      expect((await proxyFhirRequest(same, "Patient")).status).toBe(200);
+    });
+
+    it("refuses the desk's clinical reads and DELETE before forwarding", async () => {
+      const fetchMock = upstream({ resourceType: "Bundle" });
+      const read = signedIn("frontdesk", "http://app/api/fhir/Condition?patient=p1");
+      const res = await proxyFhirRequest(read, "Condition");
+      expect(res.status).toBe(403);
+      expect(await outcome(res)).toMatch(/front desk can't access Condition/);
+      const del = signedIn("frontdesk", "https://app.example/api/fhir/Patient/p1", {
+        method: "DELETE",
+        headers: { origin: "https://app.example" },
+      });
+      expect((await proxyFhirRequest(del, "Patient/p1")).status).toBe(405);
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it("filters the desk's responses and forbids a single unreadable record", async () => {
+      upstream({
+        resourceType: "Bundle",
+        total: 2,
+        entry: [
+          {
+            resource: {
+              resourceType: "Observation",
+              id: "v1",
+              category: [{ coding: [{ code: "vital-signs" }] }],
+            },
+            search: { mode: "match" },
+          },
+          {
+            resource: {
+              resourceType: "Observation",
+              id: "l1",
+              category: [{ coding: [{ code: "laboratory" }] }],
+            },
+            search: { mode: "match" },
+          },
+        ],
+      });
+      const res = await proxyFhirRequest(
+        signedIn("frontdesk", "http://app/api/fhir/Observation?category=vital-signs&patient=p1"),
+        "Observation",
+      );
+      const body = (await res.json()) as { total: number; entry: { resource: { id: string } }[] };
+      expect(body.entry.map((e) => e.resource.id)).toEqual(["v1"]);
+      expect(body.total).toBe(1);
+
+      upstream({
+        resourceType: "Observation",
+        id: "l1",
+        category: [{ coding: [{ code: "laboratory" }] }],
+      });
+      const one = await proxyFhirRequest(
+        signedIn("frontdesk", "http://app/api/fhir/Observation/l1"),
+        "Observation/l1",
+      );
+      expect(one.status).toBe(403);
+      // The doctor's copy is untouched.
+      const doc = await proxyFhirRequest(
+        signedIn("doctor", "http://app/api/fhir/Observation/l1"),
+        "Observation/l1",
+      );
+      expect(doc.status).toBe(200);
+    });
+
+    it("refuses a desk transaction containing a Condition, naming the entry", async () => {
+      const fetchMock = upstream({ resourceType: "Bundle" });
+      const tx = {
+        resourceType: "Bundle",
+        type: "transaction",
+        entry: [
+          {
+            resource: { resourceType: "Condition" },
+            request: { method: "POST", url: "Condition" },
+          },
+        ],
+      };
+      const res = await proxyFhirRequest(
+        signedIn("frontdesk", "https://app.example/api/fhir", {
+          method: "POST",
+          body: JSON.stringify(tx),
+          headers: { origin: "https://app.example" },
+        }),
+        "",
+      );
+      expect(res.status).toBe(403);
+      expect(await outcome(res)).toMatch(/^Entry 1 \(POST Condition\)/);
+      expect(fetchMock).not.toHaveBeenCalled();
     });
   });
 });

@@ -3,7 +3,14 @@
  * configured FHIR R4 server and attaches the Authorization header from the
  * FHIR_AUTH_TOKEN secret, so the token never reaches the browser.
  * Environment variables are read inside the handler only.
+ *
+ * Spec 08: only a signed-in session gets through; state-changing requests must come from this
+ * site (Origin); each role's allow-list (src/lib/access-policy.ts) is checked on the request and,
+ * for the front desk, on the response.
  */
+import { checkRequest, filterResponse } from "./access-policy";
+import { NOT_CONFIGURED, isSameOrigin, readAuthConfig, requestSession } from "./auth-server";
+import { readFhirConfig } from "./fhir-server";
 
 export const PROXY_BASE = "/api/fhir";
 
@@ -68,25 +75,18 @@ export async function proxyFhirRequest(request: Request, splat: string | undefin
     return operationOutcome(405, `The FHIR proxy does not allow ${method} requests.`);
   }
 
-  const rawBase = process.env["FHIR_BASE_URL"]?.trim();
-  const rawToken = process.env["FHIR_AUTH_TOKEN"]?.trim();
-  if (!rawBase) {
-    return operationOutcome(500, "The FHIR server address (FHIR_BASE_URL) is not configured.");
-  }
-  if (!rawToken) {
-    return operationOutcome(500, "The FHIR access token (FHIR_AUTH_TOKEN) is not configured.");
+  // Signed in, or nothing is forwarded (spec 08 B1). Fails closed when sign-in isn't configured.
+  const auth = readAuthConfig();
+  if (!auth) return operationOutcome(503, NOT_CONFIGURED);
+  const session = await requestSession(request, auth);
+  if (!session) return operationOutcome(401, "Sign in to use the clinic's records.");
+  if (method !== "GET" && !isSameOrigin(request)) {
+    return operationOutcome(403, "Cross-site request refused.");
   }
 
-  let base: URL;
-  try {
-    base = new URL(rawBase);
-  } catch {
-    return operationOutcome(500, "FHIR_BASE_URL is not a valid web address.");
-  }
-  if (base.protocol !== "https:" && base.protocol !== "http:") {
-    return operationOutcome(500, "FHIR_BASE_URL must start with http:// or https://.");
-  }
-  const baseUrl = `${base.origin}${base.pathname}`.replace(/\/+$/, "");
+  const fhir = readFhirConfig();
+  if (!fhir.ok) return operationOutcome(500, fhir.message);
+  const { baseUrl, authorization } = fhir.config;
 
   const path = sanitizeFhirPath(splat);
   if (path === null) return operationOutcome(400, "Invalid FHIR resource path.");
@@ -100,16 +100,31 @@ export async function proxyFhirRequest(request: Request, splat: string | undefin
     if (value) headers.set(name, value);
   }
   if (!headers.has("accept")) headers.set("accept", "application/fhir+json");
-  headers.set("authorization", /^bearer\s/i.test(rawToken) ? rawToken : `Bearer ${rawToken}`);
+  headers.set("authorization", authorization);
 
   let body: string | undefined;
+  let parsedBody: unknown;
   if (method === "POST" || method === "PUT") {
     body = await request.text();
     if (new TextEncoder().encode(body).byteLength > MAX_BODY_BYTES) {
       return operationOutcome(413, "The request body is too large.");
     }
+    try {
+      parsedBody = JSON.parse(body);
+    } catch {
+      return operationOutcome(400, "The request body isn't valid FHIR JSON.");
+    }
     if (!headers.has("content-type")) headers.set("content-type", "application/fhir+json");
   }
+
+  // What this role may do (spec 08 B2, B3): every request, every entry of a Bundle.
+  const verdict = checkRequest(session.role, {
+    method,
+    path,
+    params: new URL(request.url).searchParams,
+    ...(parsedBody !== undefined ? { body: parsedBody } : {}),
+  });
+  if (!verdict.allow) return operationOutcome(verdict.status, verdict.reason);
 
   let upstream: Response;
   try {
@@ -170,7 +185,19 @@ export async function proxyFhirRequest(request: Request, splat: string | undefin
       },
     });
   }
-  const text = await upstream.text();
+  let text = await upstream.text();
+  // The front desk never receives what it can't read, even if a request slipped through.
+  if (session.role !== "doctor" && text) {
+    let json: unknown;
+    try {
+      json = JSON.parse(text);
+    } catch {
+      return operationOutcome(502, "The FHIR server sent a response that isn't valid JSON.");
+    }
+    const filtered = filterResponse(session.role, json);
+    if (filtered.forbidden) return operationOutcome(403, "The front desk can't read this record.");
+    if (filtered.body !== json) text = JSON.stringify(filtered.body);
+  }
   return new Response(rewriteBaseUrls(text, baseUrl), {
     status: upstream.status,
     headers: responseHeaders,
