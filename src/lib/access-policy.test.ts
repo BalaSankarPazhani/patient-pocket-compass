@@ -5,6 +5,7 @@ import {
   deskPhotoDeletes,
   filterResponse,
   isPhotoOf,
+  isRestricted,
   type PolicyRequest,
   type Verdict,
 } from "./access-policy";
@@ -431,6 +432,29 @@ describe("filterResponse (defence in depth)", () => {
     });
     expect(filterResponse("frontdesk", { ...vital, id: "v1" }).forbidden).toBe(false);
     expect(filterResponse("frontdesk", { resourceType: "OperationOutcome" }).forbidden).toBe(false);
+  });
+
+  it("never gives the desk a restricted Binary, even inside a Bundle", () => {
+    const sig = {
+      resourceType: "Binary",
+      id: "sig",
+      meta: {
+        security: [
+          { system: "http://terminology.hl7.org/CodeSystem/v3-Confidentiality", code: "R" },
+        ],
+      },
+    };
+    expect(isRestricted(sig)).toBe(true);
+    expect(filterResponse("frontdesk", sig)).toEqual({ forbidden: true });
+    const out = filterResponse("frontdesk", {
+      resourceType: "Bundle",
+      entry: [{ resource: sig }],
+    }) as {
+      forbidden: false;
+      body: { entry: unknown[] };
+    };
+    expect(out.body.entry).toEqual([]);
+    expect(filterResponse("doctor", sig).forbidden).toBe(false);
   });
 
   it("leaves the doctor's responses unchanged", () => {

@@ -8,7 +8,13 @@
  * site (Origin); each role's allow-list (src/lib/access-policy.ts) is checked on the request and,
  * for the front desk, on the response.
  */
-import { checkRequest, deskPhotoDeletes, filterResponse, isPhotoOf } from "./access-policy";
+import {
+  checkRequest,
+  deskPhotoDeletes,
+  filterResponse,
+  isPhotoOf,
+  isRestricted,
+} from "./access-policy";
 import { NOT_CONFIGURED, isSameOrigin, readAuthConfig, requestSession } from "./auth-server";
 import { readFhirConfig } from "./fhir-server";
 
@@ -97,6 +103,14 @@ async function checkDeskPhotoDeletes(
   return stray ? "The front desk can delete only the photo of the patient it is saving." : null;
 }
 
+function decodeBase64(text: string): Uint8Array | null {
+  try {
+    return Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
+  } catch {
+    return null;
+  }
+}
+
 export async function proxyFhirRequest(request: Request, splat: string | undefined) {
   const method = request.method.toUpperCase();
   if (!ALLOWED_METHODS.has(method)) {
@@ -129,6 +143,12 @@ export async function proxyFhirRequest(request: Request, splat: string | undefin
   }
   if (!headers.has("accept")) headers.set("accept", "application/fhir+json");
   headers.set("authorization", authorization);
+  // A Binary is always read as FHIR JSON first: its meta.security says whether it is restricted
+  // (the doctor's signature, spec 08 F3). An <img> (non-JSON Accept) then gets the decoded bytes.
+  const binaryRead = method === "GET" && BINARY_READ.test(path);
+  const accept = request.headers.get("accept") ?? "";
+  const wantsRawImage = binaryRead && accept !== "" && !/json/i.test(accept);
+  if (binaryRead) headers.set("accept", "application/fhir+json");
 
   let body: string | undefined;
   let parsedBody: unknown;
@@ -195,27 +215,38 @@ export async function proxyFhirRequest(request: Request, splat: string | undefin
     return new Response(null, { status: upstream.status, headers: responseHeaders });
   }
 
-  // GET Binary/<id> with a non-FHIR Accept: HAPI answers with the raw bytes (e.g. an <img> asking
-  // for image/*). Pass them through untouched — never as text, never URL-rewritten — and only for
-  // PNG, JPEG or WebP. A Binary is never edited (replacing makes a new id), so it can be cached.
-  const contentType = (upstream.headers.get("content-type") ?? "")
-    .split(";")[0]!
-    .trim()
-    .toLowerCase();
-  if (method === "GET" && upstream.ok && BINARY_READ.test(path) && !contentType.includes("json")) {
-    if (!RAW_IMAGE_TYPES.has(contentType)) {
-      return operationOutcome(415, "Only PNG, JPEG and WebP images are served.");
+  if (binaryRead && upstream.ok) {
+    let binary: { contentType?: string; data?: string; meta?: unknown };
+    try {
+      binary = (await upstream.clone().json()) as typeof binary;
+    } catch {
+      return operationOutcome(502, "The FHIR server sent a response that isn't valid JSON.");
     }
-    const bytes = await upstream.arrayBuffer();
-    return new Response(bytes, {
-      status: 200,
-      headers: {
-        "content-type": contentType,
-        "x-content-type-options": "nosniff",
-        "cache-control": "private, max-age=31536000, immutable",
-        ...(upstream.headers.get("etag") ? { etag: upstream.headers.get("etag")! } : {}),
-      },
-    });
+    const restricted = isRestricted(binary);
+    if (restricted && session.role !== "doctor") {
+      return operationOutcome(403, "The front desk can't read this record.");
+    }
+    if (wantsRawImage) {
+      // Only PNG, JPEG or WebP, never as text, never URL-rewritten. A Binary is never edited
+      // (replacing makes a new id), so it can be cached — except a restricted one.
+      const type = (binary.contentType ?? "").split(";")[0]!.trim().toLowerCase();
+      if (!RAW_IMAGE_TYPES.has(type)) {
+        return operationOutcome(415, "Only PNG, JPEG and WebP images are served.");
+      }
+      const bytes = decodeBase64(binary.data ?? "");
+      if (!bytes) return operationOutcome(502, "The stored image couldn't be read.");
+      return new Response(bytes.buffer as ArrayBuffer, {
+        status: 200,
+        headers: {
+          "content-type": type,
+          "x-content-type-options": "nosniff",
+          "cache-control": restricted
+            ? "private, no-store"
+            : "private, max-age=31536000, immutable",
+          ...(upstream.headers.get("etag") ? { etag: upstream.headers.get("etag")! } : {}),
+        },
+      });
+    }
   }
   let text = await upstream.text();
   // The front desk never receives what it can't read, even if a request slipped through.

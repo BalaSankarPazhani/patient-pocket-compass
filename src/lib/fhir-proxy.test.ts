@@ -57,25 +57,37 @@ describe("FHIR proxy", () => {
     expect(new Headers(init.headers).get("authorization")).toBe("Bearer tok");
   });
 
-  describe("raw Binary images (spec 07 F3)", () => {
-    const setup = (body: BodyInit, type: string, status = 200) => {
+  describe("raw Binary images (spec 07 F3, 08 F3)", () => {
+    const toB64 = (b: Uint8Array) => btoa(String.fromCharCode(...b));
+    /** HAPI's FHIR JSON for a Binary: the proxy always asks for this, then decodes. */
+    const setup = (binary: Record<string, unknown>, status = 200) => {
       vi.stubEnv("FHIR_BASE_URL", "https://fhir.example/r4");
       vi.stubEnv("FHIR_AUTH_TOKEN", "tok");
-      const headers = { "content-type": type, etag: 'W/"1"' };
-      const fetchMock = vi.fn(async () => new Response(body, { status, headers }));
+      const fetchMock = vi.fn(
+        async () =>
+          new Response(JSON.stringify(binary), {
+            status,
+            headers: { "content-type": "application/fhir+json", etag: 'W/"1"' },
+          }),
+      );
       vi.stubGlobal("fetch", fetchMock);
       return fetchMock;
     };
-    const imgRequest = (path: string) =>
-      signedIn("doctor", `http://app/api/fhir/${path}`, {
-        headers: { accept: "image/webp,image/*" },
-      });
+    const imgRequest = (path: string, role: SessionRole = "doctor") =>
+      signedIn(role, `http://app/api/fhir/${path}`, { headers: { accept: "image/webp,image/*" } });
     // Bytes that are not valid UTF-8 and contain the base URL: must come back untouched.
     const url = new TextEncoder().encode("https://fhir.example/r4");
     const bytes = new Uint8Array([...new TextEncoder().encode("RIFF"), 0xff, 0xfe, 0x00, ...url]);
+    const restricted = {
+      security: [{ system: "http://terminology.hl7.org/CodeSystem/v3-Confidentiality", code: "R" }],
+    };
 
-    it("passes a WebP through as bytes, with nosniff and a long private cache", async () => {
-      const fetchMock = setup(bytes, "image/webp");
+    it("reads the Binary as FHIR JSON, then serves its bytes with nosniff and a long cache", async () => {
+      const fetchMock = setup({
+        resourceType: "Binary",
+        contentType: "image/webp",
+        data: toB64(bytes),
+      });
       const res = await proxyFhirRequest(imgRequest("Binary/abc-1"), "Binary/abc-1");
       expect(res.status).toBe(200);
       expect(res.headers.get("content-type")).toBe("image/webp");
@@ -83,30 +95,65 @@ describe("FHIR proxy", () => {
       expect(res.headers.get("cache-control")).toBe("private, max-age=31536000, immutable");
       expect(new Uint8Array(await res.arrayBuffer())).toEqual(bytes);
       const [, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
-      expect(new Headers(init.headers).get("accept")).toBe("image/webp,image/*");
+      expect(new Headers(init.headers).get("accept")).toBe("application/fhir+json");
     });
 
     it("refuses any other type with 415 (SVG above all)", async () => {
-      setup("<svg onload=alert(1)>", "image/svg+xml");
+      setup({
+        resourceType: "Binary",
+        contentType: "image/svg+xml",
+        data: btoa("<svg onload=alert(1)>"),
+      });
       const res = await proxyFhirRequest(imgRequest("Binary/abc"), "Binary/abc");
       expect(res.status).toBe(415);
       expect(res.headers.get("content-type")).toContain("fhir+json");
-      setup("<html>", "text/html");
+      setup({ resourceType: "Binary", contentType: "text/html", data: btoa("<html>") });
       expect((await proxyFhirRequest(imgRequest("Binary/abc"), "Binary/abc")).status).toBe(415);
     });
 
-    it("leaves FHIR JSON, errors and other paths on the normal text path", async () => {
-      setup('{"resourceType":"Binary","id":"abc"}', "application/fhir+json");
-      const json = await proxyFhirRequest(imgRequest("Binary/abc"), "Binary/abc");
+    it("leaves FHIR JSON reads, errors and searches on the normal text path", async () => {
+      setup({ resourceType: "Binary", id: "abc", contentType: "image/png", data: "AA==" });
+      const json = await proxyFhirRequest(
+        signedIn("doctor", "http://app/api/fhir/Binary/abc", {
+          headers: { accept: "application/fhir+json" },
+        }),
+        "Binary/abc",
+      );
       expect(json.headers.get("cache-control")).toBe("no-store");
-      setup('{"resourceType":"OperationOutcome"}', "application/fhir+json", 404);
+      expect(((await json.json()) as { id: string }).id).toBe("abc");
+      setup({ resourceType: "OperationOutcome" }, 404);
       expect((await proxyFhirRequest(imgRequest("Binary/gone"), "Binary/gone")).status).toBe(404);
       // A search is never served raw.
-      setup(bytes, "image/png");
+      setup({ resourceType: "Bundle" });
       const search = await proxyFhirRequest(imgRequest("Binary"), "Binary");
       expect(search.headers.get("cache-control")).toBe("no-store");
     });
+
+    it("never serves the restricted signature to the front desk; the doctor gets it uncached", async () => {
+      setup({
+        resourceType: "Binary",
+        meta: restricted,
+        contentType: "image/png",
+        data: toB64(bytes),
+      });
+      expect(
+        (await proxyFhirRequest(imgRequest("Binary/sig", "frontdesk"), "Binary/sig")).status,
+      ).toBe(403);
+      const asJson = signedIn("frontdesk", "http://app/api/fhir/Binary/sig", {
+        headers: { accept: "application/fhir+json" },
+      });
+      expect((await proxyFhirRequest(asJson, "Binary/sig")).status).toBe(403);
+      const doc = await proxyFhirRequest(imgRequest("Binary/sig"), "Binary/sig");
+      expect(doc.status).toBe(200);
+      expect(doc.headers.get("cache-control")).toBe("private, no-store");
+      // An ordinary image (a patient photo) still reaches the desk.
+      setup({ resourceType: "Binary", contentType: "image/webp", data: toB64(bytes) });
+      expect(
+        (await proxyFhirRequest(imgRequest("Binary/photo", "frontdesk"), "Binary/photo")).status,
+      ).toBe(200);
+    });
   });
+
   describe("sign-in and roles (spec 08 B)", () => {
     const upstream = (body: unknown, status = 200) => {
       vi.stubEnv("FHIR_BASE_URL", "https://fhir.example/r4");

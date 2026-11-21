@@ -15,7 +15,8 @@ import { PAYMENT_MODES, readClinicSettings, type PaymentMode } from "@/lib/clini
 import { isVersionConflict } from "@/lib/fhir-client";
 import { ClinicIdentityForm } from "@/components/settings/clinic-identity-form";
 import { ClinicImageField } from "@/components/settings/clinic-image-field";
-import { LETTERHEAD_BANNER_URL, PAYMENT_QR_URL } from "@/lib/clinic-settings";
+import { SignatureField } from "@/components/settings/signature-field";
+import { LETTERHEAD_BANNER_URL, PAYMENT_QR_URL, readSignature } from "@/lib/clinic-settings";
 import {
   useClinicName,
   useClinicProfile,
@@ -144,6 +145,9 @@ function SettingsPage() {
                   }
                 />
               )}
+            </section>
+            <section className="mt-8 rounded-xl border border-border bg-card p-5 shadow-card sm:p-7">
+              {!data ? loading : <SignatureField image={readSignature(data.doctor)} />}
             </section>
           </>
         )}

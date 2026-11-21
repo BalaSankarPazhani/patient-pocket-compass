@@ -324,11 +324,22 @@ export function isPhotoOf(patient: unknown, binaryId: string): boolean {
   return photos.some((p) => p.url === `Binary/${binaryId}`);
 }
 
-/** Whether the front desk may receive this resource (defence in depth, spec 08 B2). */
+/** Whether a resource is marked restricted (`meta.security` R): the doctor's signature image. */
+export function isRestricted(resource: unknown): boolean {
+  const security = (
+    resource as { meta?: { security?: { system?: string; code?: string }[] } } | null
+  )?.meta?.security;
+  return (security ?? []).some(
+    (s) => s.code === "R" && (!s.system || s.system.endsWith("/v3-Confidentiality")),
+  );
+}
+
+/** Whether the front desk may receive this resource (defence in depth, spec 08 B2, F3). */
 export function deskMayRead(resource: Resource): boolean {
   const type = String(resource.resourceType ?? "");
   if (!DESK_READABLE.has(type)) return false;
   if (type === "Observation") return isVitalSign(resource);
+  if (isRestricted(resource)) return false;
   return true;
 }
 
