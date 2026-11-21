@@ -149,8 +149,10 @@ Conditions, so the slip needs a door that opens only for this purpose.
 1. **`GET /api/slip/<encounterId>`** (server route, any signed-in role) builds the slip with the server's token and
    returns **only** what the slip shows (patient name/age/sex/MRN, letterhead, date, diagnosis line, medicines lines,
    investigations, advice, follow-up, token) — the same data `visit-record.ts` builds today, moved server-side.
-2. **For the front desk**, only visits whose Encounter is `finished` and whose `period.start` is **today** (clinic
-   time) → otherwise 403. The doctor can open any finished visit.
+2. **For the front desk (Bala, 21 Nov):** only the patient's **latest finished visit**, whatever its date → otherwise
+   403, and the page says *"Older prescriptions are available from the doctor — book an appointment."* (Getting an
+   older record is a doctor's job: it usually means a medical history, e.g. for a referral.) A reprint of that latest
+   slip is allowed and clearly labelled (D4). The doctor can open any finished visit.
 3. The print page, the checkout panel's prescription summary and the counter's prescription mode use this endpoint. (The diagnosis stays on the paper slip, as on
    any Indian prescription; the counter still never shows it.)
 4. **Every opening of the slip is recorded** as an `AuditEvent` written by the endpoint: type DICOM `110106` Export,
@@ -227,7 +229,8 @@ Conditions, so the slip needs a door that opens only for this purpose.
   (`/api/session`, `/api/slip`, `/api/sign`, `/api/verify`).
 - **decisions.md**: D-034 prescriptions signed with Provenance + server HMAC; code = Provenance id; D-035 restricted
   Binary for the signature, never served to the desk.
-- **CHANGELOG**, **requirements.md**, **roadmap.md** (Stage 8 row; Stage 9 dashboard next).
+- **CHANGELOG**, **requirements.md**, **roadmap.md** (Stage 8 row; Stage 9 dashboard next; backlog: **referral letter /
+  medical history summary** written by the doctor from past visits — the proper way to hand over older records).
 
 ## Out of scope
 
@@ -246,7 +249,8 @@ On a `ZZTest` patient, demo day 2026-11-26, headless, both roles:
    → valid again with a new code.
 4. Front desk: `GET /api/fhir/Binary/<signature id>` → 403. Doctor → the image. A browser `POST Provenance` → 403.
 5. `/verify`: valid code, changed code, unknown code, malformed input; nothing clinical in the page's DOM (assert).
-6. Front desk opens yesterday's slip → 403. Network: the patient page and queue request counts unchanged from 0.10.1
+6. Front desk opens the patient's latest slip from an earlier day → allowed, labelled as a reprint; an **older** slip → 403
+   with the "available from the doctor" message. Network: the patient page and queue request counts unchanged from 0.10.1
    apart from the session check.
 
 Clean up: the ZZTest patient and everything it created, **including its Provenance and AuditEvents** (with the server
