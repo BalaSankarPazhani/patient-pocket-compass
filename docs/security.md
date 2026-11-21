@@ -11,16 +11,20 @@ and what is knowingly not — so nobody mistakes the prototype for a production 
 | Tenant segment of `FHIR_BASE_URL` | Same places | Medium — identifies the tenant; treated as a secret |
 | `SESSION_SECRET` | Lovable Secrets; CT110 `.env.local` | High — anyone holding it can mint a session for either role |
 | `SIGNING_SECRET` | Same places | High — signs prescriptions (Stage 8 Part 2); separate from the session secret so rotating one doesn't void the other |
-| `DOCTOR_PASSWORD`, `FRONTDESK_PASSWORD` | Same places | Medium — demo passwords, shown on the login page while `DEMO_SHOW_PASSWORDS=true` |
+| `DOCTOR_PASSWORD`, `FRONTDESK_PASSWORD` | Same places | Medium — demo passwords, shown with the usernames in the login page's "Demo accounts" box while `DEMO_SHOW_PASSWORDS=true` |
 | FHIR data | Challenge server tenant | Synthetic (Synthea + invented demo patients); no real patient data, ever |
 | Source code | GitHub (private), Forgejo (LAN) | Low |
 | Homelab credentials (GitHub PAT, Forgejo keys) | VM100 only — **not** on CT110 | High |
 
 ## 2. Controls in place
 
-- **Sign-in, enforced by the server (Stage 8).** Nothing reaches FHIR without a session: two accounts, Dr. Anu
-  (doctor) and Mr. Sheikh (front desk), each with a password from server env. Passwords are compared as SHA-256
-  digests in constant time; a wrong one waits 500 ms and answers only "Wrong password". The session is an
+- **Sign-in, enforced by the server (Stage 8).** Nothing reaches FHIR without a session: two accounts, `anu`
+  (Dr. Anu, doctor) and `sheikh` (Mr. Sheikh, front desk), each with a password from server env. One form takes
+  username and password; the account decides the role (the browser never sends one). Usernames are constants in
+  `src/lib/session.ts`, not secrets (trimmed, case-insensitive). Passwords are compared as SHA-256 digests in
+  constant time, and an unknown username is compared against a placeholder, so it does the same digest work;
+  an unknown user and a wrong password both wait 500 ms and answer the same 401 "Wrong username or password", so
+  neither the answer nor the timing shows which usernames exist. The session is an
   `HttpOnly; Secure; SameSite=Lax` cookie, `base64url(payload).base64url(HMAC-SHA-256)` with `SESSION_SECRET`,
   valid 12 h (`Secure` is dropped only for plain `http://` on localhost, CT110 dev). **Fails closed:** without
   `SESSION_SECRET` or either password the login page says sign-in isn't configured and the proxy answers 503.

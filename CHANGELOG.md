@@ -5,6 +5,17 @@ Versions are per stage (0.x while in the challenge). Dates are IST.
 
 ## [Unreleased]
 
+### Changed
+- **One sign-in form** (spec 08b): `/login` shows a single "Sign in" card — Username, Password, Sign in — under the
+  clinic's name and tagline, instead of one card per person. The account decides the role: `anu` → Dr. Anu
+  Darshini (doctor), `sheikh` → Mr. Sheikh Rahman (front desk); usernames are trimmed and case-insensitive.
+  The inputs carry `autocomplete="username"` / `"current-password"`, so password managers work.
+- `POST /api/session` takes `{ username, password }` (no `role`). An unknown username and a wrong password get the
+  same answer after the same 500 ms — 401 "Wrong username or password" — and do the same SHA-256 digest work.
+- Demo mode (`DEMO_SHOW_PASSWORDS=true`): a small "Demo accounts" box below the form lists both accounts with
+  username / password and a **Use** button that fills the form and focuses Sign in (it doesn't submit).
+  `GET /api/login-info` returns `demoAccounts` instead of `demoPasswords`.
+
 ## [0.11.0] — 2026-11-21 — Sign-in, roles and signed prescriptions
 
 Stage 8 — login, roles the server enforces, signed prescriptions (spec 08 Parts 1–3; D1–D3 pulled into Part 1).
