@@ -61,12 +61,14 @@ And one **non-secret** setting: `DEMO_SHOW_PASSWORDS=true` (judges must be able 
    `{ role: "doctor" | "frontdesk", iat, exp }` with **12 h** expiry. `HttpOnly; Secure; SameSite=Lax; Path=/`.
    (`Secure` is dropped only when the request is plain `http://` on localhost — CT110 dev.)
 4. **`GET /api/session`** → `{ role, name, exp }` or 401. **`DELETE /api/session`** → clears the cookie (Sign out).
-5. Pure functions in **`src/lib/session.ts`** with tests: `signSession`, `verifySession` (bad signature, expired,
+5. **Fail closed.** If `SESSION_SECRET` or a password secret is missing, `/login` says *"Sign-in is not configured
+   on this server — ask the administrator"* and the proxy answers 503 to everything. Never fall back to "open".
+6. Pure functions in **`src/lib/session.ts`** with tests: `signSession`, `verifySession` (bad signature, expired,
    malformed, wrong role all → null), `passwordMatches`. Web Crypto only.
-6. **App shell:** the role switcher is **removed** (D-011 is superseded). The shell shows the signed-in person and
+7. **App shell:** the role switcher is **removed** (D-011 is superseded). The shell shows the signed-in person and
    **Sign out**. The client learns its role from `GET /api/session` (one small request per page load, cached for
    the session; React Query key `["session"]`). No session → redirect to `/login?next=…`.
-7. `/counter` stays reachable without login (it makes no FHIR requests and shows only what a signed-in staff
+8. `/counter` stays reachable without login (it makes no FHIR requests and shows only what a signed-in staff
    screen sends it). `/verify` is public (Task G).
 
 ## Task B — The proxy enforces roles
