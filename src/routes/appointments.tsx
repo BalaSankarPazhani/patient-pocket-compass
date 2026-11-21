@@ -45,7 +45,7 @@ function AppointmentsPage() {
   const today = clinicDate(now);
   const { date = today } = Route.useSearch();
   const navigate = useNavigate({ from: Route.fullPath });
-  const [role] = useRole();
+  const role = useRole();
   const [booking, setBooking] = useState(false);
   const queryClient = useQueryClient();
   const actions = useVisitActions();
@@ -73,7 +73,7 @@ function AppointmentsPage() {
           )}
         </header>
 
-        <FollowUpsToBook role={role} now={now} />
+        {role && <FollowUpsToBook role={role} now={now} />}
 
         <section className="mt-8 overflow-hidden rounded-xl border border-border bg-card shadow-card">
           <div className="flex flex-wrap items-center gap-2 border-b border-border px-4 py-3 sm:px-6">
@@ -122,7 +122,7 @@ function AppointmentsPage() {
                 onRetry={() => void query.refetch()}
               />
             </div>
-          ) : !query.data ? (
+          ) : !query.data || !role ? (
             <div className="space-y-3 p-6" aria-busy="true">
               {Array.from({ length: 4 }).map((_, i) => (
                 <Skeleton key={i} className="h-14 w-full" />

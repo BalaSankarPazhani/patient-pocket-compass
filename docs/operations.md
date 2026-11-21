@@ -6,7 +6,7 @@
 |---|---|---|
 | Host | CT110 `phoenix` (Debian 13 LXC, 192.168.0.110), user `dev`, repo `~/patient-pocket-compass` | Lovable (Cloudflare), `https://phoenix-clinic.lovable.app` |
 | Code | stage branches | GitHub `main` after **Publish** |
-| Secrets | `.env.local` (`FHIR_BASE_URL`, `FHIR_AUTH_TOKEN`) | Lovable Secrets (same names) |
+| Secrets | `.env.local` (`FHIR_BASE_URL`, `FHIR_AUTH_TOKEN`, `SESSION_SECRET`, `SIGNING_SECRET`, `DOCTOR_PASSWORD`, `FRONTDESK_PASSWORD`; non-secret `DEMO_SHOW_PASSWORDS=true`) | Lovable Secrets (same names) |
 | Restore point | `pct snapshot 110 clean-base` (on the Proxmox host) | Lovable version history; `git revert` on `main` |
 
 Remotes on CT110: `github` (source of truth, Lovable syncs `main`) and `forgejo` (LAN mirror, pushed by hand).
@@ -40,6 +40,7 @@ tenant is shared with production: everything they write is live.
 | Script | Does | Idempotent |
 |---|---|---|
 | `node scripts/seed-clinic.mjs --payment-qr` | As below, and uploads `scripts/assets/demo-upi-qr.png` (non-decodable DEMO placeholder) as the payment QR in one transaction, deleting the QR it replaces; `same` when the stored bytes match. Re-run after testing QR uploads | Yes |
+| `node scripts/seed-clinic.mjs --signature` | As below, and uploads `scripts/assets/demo-signature.png` (an invented scribble marked "Demo signature") as Dr. Anu's signature: a **restricted** Binary (never served to the front desk) + the Practitioner extension, deleting the one it replaces; `same` when the stored bytes match. Re-run after testing signature uploads. Never upload a real person's signature | Yes |
 | `node scripts/seed-clinic.mjs` | Creates Swasthya Clinic, OPD, Dr. Anu Darshini, Mr. Sheikh Rahman (+ roles) by conditional create, then sets the demo letterhead (address, short name, tagline, website on `.example`; qualifications, Reg. No. DEMO-0001) and opening hours (Mon–Sat 9–1, 5–8, Sunday closed, "Closed on public holidays") with `If-Match` where they differ. Re-run to restore them after a Settings test | Yes (`exists` / `same` on re-run) |
 | `node scripts/seed-photos.mjs [--apply]` | Points `Patient.photo` at `/photos/<file>` per `public/photos/manifest.json`; dry run without `--apply` | Yes |
 | `node scripts/seed-demo-patients.mjs` | Creates / updates the ten clinic demo patients (`scripts/demo-patients.json`) with history, labs and past visits, tagged `demo-cast`. Two have `@example.com` emails (reserved domain); none has a mobile number (India has no fictional range) | Yes (second run: all `unchanged`) |
@@ -57,7 +58,7 @@ Photos must be published to production **before** `seed-photos.mjs --apply` (the
 - **Dec 2 evening:** submit the form (hard deadline Dec 3, 10:29 IST).
 - **Demo day, morning:** check the cast is there (`seed-demo-patients.mjs` reports all `unchanged`);
   `seed-demo-day.mjs <day> --clear --dry-run` for any stale day, read the list, then `--clear`; then `seed-demo-day.mjs` for today; open the
-  live app on two devices (Doctor and Front desk); check the queue and three patient pages.
+  live app on two devices, signed in as the doctor and the front desk; check the queue and three patient pages.
 - **T-3h:** re-check the live URL, console and request counts; have the video ready as a fallback.
 
 ## 5. Rollback
@@ -68,3 +69,31 @@ Photos must be published to production **before** `seed-photos.mjs --apply` (the
   a `--clear` + re-seed.
 - **CT110 broken:** `pct rollback 110 clean-base` on the Proxmox host (deploy keys and `.env.local` are inside the
   snapshot only if they were created before it).
+
+## 6. Sign-in secrets (Stage 8)
+
+| Name | What | Make one with |
+|---|---|---|
+| `SESSION_SECRET` | Signs the session cookie | `openssl rand -base64 32` |
+| `SIGNING_SECRET` | Signs prescriptions (Part 2); separate, so rotating one doesn't void the other | `openssl rand -base64 32` |
+| `DOCTOR_PASSWORD` | Dr. Anu's password | a short phrase |
+| `FRONTDESK_PASSWORD` | Mr. Sheikh's password | a short phrase |
+| `DEMO_SHOW_PASSWORDS` | Not a secret: `true` shows both passwords on the login page (judges) | — |
+
+Set each in **Lovable → Secrets** and in CT110 `.env.local`; never print them. Without `SESSION_SECRET` or either
+password the app **fails closed**: the login page says sign-in isn't configured and every `/api/fhir` request
+answers 503.
+
+**Rotating.** Change the value in both places and publish (restart the dev server on CT110).
+- `SESSION_SECRET`: every session ends at once (old cookies stop verifying); everyone signs in again.
+- A password: new sign-ins need it; sessions already open stay valid until they expire (12 h) — rotate
+  `SESSION_SECRET` as well to end them now.
+- `SIGNING_SECRET` (Part 2): prescriptions signed with the old one will read as not signed / changed; re-sign the
+  ones still in use.
+
+**Dev sign-in on CT110.** The cookie is `Secure` everywhere except plain `http://` on localhost, so sign in at
+`http://localhost:8080` (on CT110, or through `ssh -L 8080:127.0.0.1:8080 dev@192.168.0.110`); at
+`http://192.168.0.110:8080` the browser drops the cookie and you stay on the login page.
+
+**Seed and cleanup scripts** talk to FHIR directly with the server token: no session needed, and the proxy's
+rules (no DELETE, no Provenance/AuditEvent writes) don't apply to them.

@@ -7,8 +7,11 @@ flowchart LR
   FD[Front desk device] --> APP
   DR[Doctor device] --> APP
   subgraph Lovable["Lovable hosting (Cloudflare Workers)"]
-    APP[Phoenix web app<br/>TanStack Start SSR + React] --> PROXY["/api/fhir/* proxy<br/>adds Authorization"]
+    APP[Phoenix web app<br/>TanStack Start SSR + React] --> SESSION["/api/session<br/>sign in, signed cookie"]
+    APP --> PROXY["/api/fhir/* proxy<br/>session + role policy,<br/>adds Authorization"]
+    APP --> SLIP["/api/slip/:id<br/>the slip, server-built"]
   end
+  SLIP -->|HTTPS + Bearer token| HAPI
   PROXY -->|HTTPS + Bearer token| HAPI[(Medblocks challenge FHIR server<br/>HAPI FHIR 8.8, R4<br/>per-account tenant)]
   subgraph Homelab["Homelab (development only)"]
     CT110[CT110 phoenix<br/>dev server :8080, Codio] -->|same tenant| HAPI
@@ -28,13 +31,15 @@ flowchart LR
 
 | Layer | Where | Responsibility |
 |---|---|---|
-| Routes (pages) | `src/routes/` | `/` Queue (front desk: swimlanes or list; doctor: list) · `/patients` · `/appointments` · `/patient/$id` · `/settings` · `/visit/$encounterId/print` (A5 slip, no shell) · `/counter` (patient-facing second screen, no shell, noindex) · `api/fhir/$` (proxy) |
-| Shell | `src/components/app-shell.tsx` | Top bar with the clinic's name (from its Organization), navigation, "Open counter screen" and the connected chip, role switcher, settings gear, kolam strip; sets tab titles "<Page> · <clinic>" |
+| Routes (pages) | `src/routes/` | `/login` (public, noindex) · `/verify` (public, noindex: check a prescription's code) · `/` Queue (front desk: swimlanes or list; doctor: list) · `/patients` · `/appointments` · `/patient/$id` · `/settings` (doctor) · `/visit/$encounterId/print` (A5 slip, no shell) · `/counter` (patient-facing second screen, no shell, noindex, public) |
+| Server routes | `src/routes/api/` | `fhir/$` (proxy) · `session` (GET who / POST sign in / DELETE sign out) · `login-info` (public: clinic line, configured?, demo passwords only with `DEMO_SHOW_PASSWORDS=true`) · `slip/$encounterId` (the slip, built with the server's token; `?print=1` records the opening) · `sign/$encounterId` (doctor: sign the prescription) · `verify` (public: valid / changed / unknown) |
+| Shell | `src/components/app-shell.tsx` | Top bar with the clinic's name (from its Organization), navigation, "Open counter screen" and the connected chip, the signed-in person and **Sign out**, the settings gear (doctor only), kolam strip; sets tab titles "<Page> · <clinic>". The root's `SessionGate` sends anyone signed out to `/login?next=…` |
 | Components | `src/components/patients`, `patient-details`, … | Render rows prepared by the lib layer |
 | FHIR client | `src/lib/fhir-client.ts` | Every URL the browser builds; fetch wrapper; error mapping (`FhirRequestError`, version conflicts) |
 | Domain logic | `src/lib/patient.ts`, `patient-match.ts`, `clinical.ts`, `visits.ts`, `vitals-entry.ts`, `reminders.ts`, `finish-visit.ts`, `medicines.ts`, `dosage.ts`, `investigations.ts`, `checkout.ts`, `clinic-settings.ts`, `visit-record.ts`, `dictation.ts`, `dictate-medicines.ts`, `clinic-time.ts`, `counter.ts`, `images.ts` | Pure functions with tests: validation (incl. mobile, email, partial and estimated birth dates), resource building, duplicate-check ranking, vitals by LOINC, clinical ranges and flags, problem/finding grouping, labs grouping, today-vs-last tiles, visit transitions and stages, vitals entry and correction (limits, °F→°C, BMI, the transaction Bundles), the "Check during this visit" rules and their Finish-visit actions, medicine catalogue search, structured dosage (FHIR Dosage, plain-words instruction), investigations (ServiceRequest), send out and recall, the finish-visit transaction (with the follow-up), checkout (slots, booking a follow-up, Invoice, the transaction), clinic settings and identity (letterhead, links, opening hours) on the Organization / Practitioner / Location, the visit record for checkout and the slip, clinic-local time and hours-aware slots, swimlane grouping, the patient-facing payloads and their 60 s auto-clear, image size/crop maths and type sniffing (plus the small canvas re-encoder), dictated medicines → draft rows |
 | Query layer | `src/lib/patient-queries.ts`, `visit-queries.ts` | React Query option factories (shared keys), mutations, optimistic updates, prefetch |
-| Proxy | `src/lib/fhir-proxy.ts` | Forwards to `FHIR_BASE_URL`, adds `Authorization`, forwards selected headers (`If-Match`, `ETag`, …), rewrites absolute server URLs in responses to `/api/fhir`; passes `GET Binary/<id>` image bytes through untouched (PNG/JPEG/WebP only) |
+| Proxy | `src/lib/fhir-proxy.ts` | Checks the session (401), the `Origin` of writes (403) and the role policy (`access-policy.ts`), then forwards to `FHIR_BASE_URL`, adds `Authorization`, forwards selected headers (`If-Match`, `ETag`, …), rewrites absolute server URLs in responses to `/api/fhir`, filters the front desk's responses; reads `GET Binary/<id>` as FHIR JSON (restricted → 403 for the desk) and serves an `<img>` the decoded bytes (PNG/JPEG/WebP only) |
+| Sign-in, policy, signature | `src/lib/session.ts`, `access-policy.ts`, `login.ts`, `slip.ts`, `rx-signature.ts`; server-only `auth-server.ts`, `fhir-server.ts`, `slip-server.ts` | Session cookie sign/verify and password digests (Web Crypto); the per-role allow-list and response filter; the browser's session query and safe `next` redirects; the slip cut to what it shows. What is signed (`slipCanonical`), the code, the Provenance and AuditEvent, the public verdict. All pure and tested except the server-only modules, which read env and talk to FHIR |
 | Data | `src/data/medicines.json` | Demo medicine catalogue (generic names, adult default doses), bundled; written by Claudio |
 | Operator scripts | `scripts/*.mjs` | Seeding and demo data; Node built-ins only |
 
@@ -64,7 +69,12 @@ render. All query keys sit under `["patients", …]` or the visit/day keys so sa
 - **Recording vitals**: one `POST /api/fhir` transaction (Observations + Encounter update); the row moves
   optimistically, the day is refetched once, and the patient's vitals query is invalidated (refetched only when the
   details page is shown).
-- **Patient details**: eight parallel requests (Patient, vital-sign Observations, active Conditions, active
+- **Session**: each page load asks `GET /api/session` once (React Query `["session"]`, kept for the session); the
+  role-free requests (the queue, the patient, vitals) start alongside it, and role-dependent ones wait for it, so a
+  screen never sends the other role's requests first.
+- **Patient details (front desk)**: the Patient and its vital signs only, plus the shared queue query; no clinical
+  searches are sent (spec 08 B4).
+- **Patient details (doctor)**: eight parallel requests (Patient, vital-sign Observations, active Conditions, active
   MedicationRequests with `_include`, labs, active allergies, smoking status, the last five Encounters) plus today's
   queue query, shared with the queue, to find today's visit. History views and a finished visit's note load only on
   demand. The reminders panel derives everything from these (no request). Parallel GETs rather than one FHIR `batch`:
@@ -72,9 +82,18 @@ render. All query keys sit under `["patients", …]` or the visit/day keys so sa
 - **Finishing a visit**: one `POST /api/fhir` transaction (note, diagnoses, medicines, the follow-up request,
   Encounter); the saved note goes straight into the cache, and the patient's lists are marked stale (refetched when
   next shown). The visit then waits at **Checkout**.
-- **Checkout**: the panel reads the visit with one FHIR `batch` (seven searches, including the investigations); "Complete checkout" is one
-  transaction (Appointment fulfilled, follow-up booked, Invoice), optimistic. The prescription slip, a one-shot page
-  in its own tab, reads the same batch.
+- **Checkout**: the panel reads the visit with one request to `GET /api/slip/<encounterId>`, which runs the
+  visit-record FHIR `batch` (seven searches, including the investigations) with the server's token and returns only
+  what the slip shows; "Complete checkout" is one transaction (Appointment fulfilled, follow-up booked, Invoice),
+  optimistic. The prescription slip, a one-shot page in its own tab, and the counter's prescription mode read the
+  same endpoint (the print page with `?print=1`, which records the opening). For the front desk it answers only
+  for the patient's latest finished visit (one extra small search, server-side). The server does it all in one
+  FHIR batch: the visit record, the latest signature Provenance, the doctor, the clinic's roles and (print) the
+  openings so far; then the signature image when the signature matches, and the AuditEvent.
+- **Signing**: right after Finish visit, one `POST /api/sign/<encounterId>` (the server: one batch, one GET, one
+  PUT Provenance). A failure leaves the visit finished ("Not signed — tap to retry"). The doctor's Today's note
+  shows the signature state (one `/api/slip` request, only for a visit finished today).
+- **Verifying** (`/verify`, public): one `GET /api/verify` (the server: one GET Provenance, one batch).
 - **Registering**: the duplicate check runs up to three small searches in parallel (given-name prefix, mobile, email),
   debounced 300 ms and cached per term, then one search for the matches' last visits.
 - **Perceived speed**: details (all eight queries) prefetched on row hover (150 ms dwell) or keyboard focus; optimistic status changes
@@ -82,28 +101,59 @@ render. All query keys sit under `["patients", …]` or the visit/day keys so sa
 - **Writes**: PUT with `If-Match: W/"<versionId>"` (or `request.ifMatch` inside a transaction); HAPI returns 409 on a
   stale version (the spec suggests 412 — both are handled).
 
-## 4. Time
+## 4. Sign-in and roles (Stage 8)
+
+```mermaid
+sequenceDiagram
+  participant B as Browser
+  participant S as /api/session
+  participant P as /api/fhir proxy
+  participant H as HAPI
+  B->>S: POST {role, password} (same Origin)
+  S-->>B: Set-Cookie phoenix_session (HttpOnly, Secure, SameSite=Lax, 12 h)
+  B->>S: GET (each page load)
+  S-->>B: {role, name, exp}
+  B->>P: GET /api/fhir/Observation?…&category=vital-signs (cookie)
+  P->>P: verify cookie → role; Origin on writes; access-policy
+  P->>H: forward with Bearer token
+  H-->>P: Bundle
+  P-->>B: Bundle (front desk: filtered)
+```
+
+| | Doctor | Front desk |
+|---|---|---|
+| Patient · Appointment · Encounter · Invoice | read, write | read, write |
+| Observation | read, write | vital signs only (searches say `category=vital-signs`) |
+| Organization · Location · Practitioner · PractitionerRole · Schedule · Slot | read, write | read |
+| Binary | read, write | read by id; write only beside its Patient (photo) |
+| Everything else (Condition, MedicationRequest, AllergyIntolerance, DocumentReference, ServiceRequest, …) | read, write | 403 |
+| The prescription slip (`/api/slip`) | any finished visit | the patient's latest finished visit |
+| Everyone | no DELETE (405; `Binary/<id>` only inside a transaction), no `_history`, no Provenance/AuditEvent writes, writes need a same-site `Origin` | |
+
+Details and reasons: security.md §2, decisions.md D-032, D-033.
+
+## 5. Time
 
 The clinic runs on **Asia/Kolkata**. "Today", day boundaries and displayed times are clinic-local
 (`src/lib/clinic-time.ts`); FHIR instants are compared as instants, never as strings (the server echoes `+05:30`).
 
-## 5. Environments
+## 6. Environments
 
 | | Development (CT110) | Production (Lovable) |
 |---|---|---|
-| URL | `http://192.168.0.110:8080` | `https://phoenix-clinic.lovable.app` |
+| URL | `http://192.168.0.110:8080` (sign-in works on `http://localhost:8080` only — elsewhere the cookie is `Secure`) | `https://phoenix-clinic.lovable.app` |
 | Code | any branch | `main`, after Publish |
-| Secrets | `.env.local` | Lovable Secrets |
+| Secrets | `.env.local` (`FHIR_BASE_URL`, `FHIR_AUTH_TOKEN`, `SESSION_SECRET`, `SIGNING_SECRET`, `DOCTOR_PASSWORD`, `FRONTDESK_PASSWORD`; `DEMO_SHOW_PASSWORDS=true`) | Lovable Secrets (same names) |
 | Transport | HTTP/1.1 dev server | HTTP/2+ (Cloudflare) |
 | FHIR tenant | shared | shared |
 
-## 6. Design system
+## 7. Design system
 
 Tokens in `src/styles.css` (cream `#FBF5EA`, maroon `#7A1F2B`, turmeric `#E9B44C` for fills only, kohl `#2A1A17`;
 radius 14 px); DM Serif Display (headings, numbers) and Mukta Malar (UI; supports Tamil); IBM Plex Mono for FHIR ids
 only. Lovable's `src/components/ui/*` are restyled through tokens, never edited.
 
-## 7. Interoperability and consent (future: ABDM)
+## 8. Interoperability and consent (future: ABDM)
 
 Not connected in this demo; the patient page says so under Recent visits. In India, records move between
 facilities through the **Ayushman Bharat Digital Mission (ABDM)**, and Phoenix's FHIR R4 data model is chosen so

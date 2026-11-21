@@ -9,12 +9,39 @@ and what is knowingly not — so nobody mistakes the prototype for a production 
 |---|---|---|
 | `FHIR_AUTH_TOKEN` | Lovable Secrets; CT110 `.env.local` | High — full read/write on the tenant |
 | Tenant segment of `FHIR_BASE_URL` | Same places | Medium — identifies the tenant; treated as a secret |
+| `SESSION_SECRET` | Lovable Secrets; CT110 `.env.local` | High — anyone holding it can mint a session for either role |
+| `SIGNING_SECRET` | Same places | High — signs prescriptions (Stage 8 Part 2); separate from the session secret so rotating one doesn't void the other |
+| `DOCTOR_PASSWORD`, `FRONTDESK_PASSWORD` | Same places | Medium — demo passwords, shown on the login page while `DEMO_SHOW_PASSWORDS=true` |
 | FHIR data | Challenge server tenant | Synthetic (Synthea + invented demo patients); no real patient data, ever |
 | Source code | GitHub (private), Forgejo (LAN) | Low |
 | Homelab credentials (GitHub PAT, Forgejo keys) | VM100 only — **not** on CT110 | High |
 
 ## 2. Controls in place
 
+- **Sign-in, enforced by the server (Stage 8).** Nothing reaches FHIR without a session: two accounts, Dr. Anu
+  (doctor) and Mr. Sheikh (front desk), each with a password from server env. Passwords are compared as SHA-256
+  digests in constant time; a wrong one waits 500 ms and answers only "Wrong password". The session is an
+  `HttpOnly; Secure; SameSite=Lax` cookie, `base64url(payload).base64url(HMAC-SHA-256)` with `SESSION_SECRET`,
+  valid 12 h (`Secure` is dropped only for plain `http://` on localhost, CT110 dev). **Fails closed:** without
+  `SESSION_SECRET` or either password the login page says sign-in isn't configured and the proxy answers 503.
+- **The proxy enforces each role (allow-list, `access-policy.ts`).** No session → 401. A POST/PUT/DELETE must
+  carry an `Origin` equal to the site's own (else 403; cross-site request forgery, on top of `SameSite=Lax`).
+  Top-level DELETE is refused for everyone (405); `_history` for everyone (403); nobody writes `Provenance` or
+  `AuditEvent` through the proxy (only the server's own endpoints will). The **front desk** may read and write
+  Patient, Appointment, Encounter and Invoice; read the clinic's Organization, Location, Practitioners,
+  PractitionerRoles, Schedules and Slots; read and write **vital-sign** Observations only (searches must say
+  `category=vital-signs`); read images by id and store one only beside its Patient (the photo). Everything else
+  (Conditions, medicines, allergies, notes, orders, labs…) is 403, and so are searches with `_has`, chained
+  parameters, `_filter`, or includes of a type the desk can't read. Transactions and batches are checked entry by
+  entry and refused whole at the first failing entry (named); DELETE entries only for `Binary/<id>`. **Responses
+  are filtered too**: the desk never receives a resource of a type it can't read, or a non-vital Observation, even
+  through an include. The doctor has full read/write except the rules for everyone.
+- **The slip has its own door.** The desk can't read diagnoses or medicines, so the prescription slip (print page,
+  checkout summary, counter) comes from `GET /api/slip/<encounterId>`, which the server builds with its own token
+  and cuts to what the slip shows (never the complaint or findings). The desk may open only the patient's **latest
+  finished** visit (a reprint, whatever its date); an older slip is the doctor's ("available from the doctor").
+- **Settings are the doctor's.** The gear shows for the doctor only, `/settings` sends the desk to the queue, and
+  the proxy refuses the desk's writes to the Organization, Practitioner and Location anyway.
 - **Token never reaches the browser.** The browser calls `/api/fhir/*`; the server-side proxy adds the
   `Authorization` header from environment variables.
 - **Secrets out of git.** `.env.local` only (`.gitignore` covers `*.local` but not `.env` — never create `.env`);
@@ -32,7 +59,7 @@ and what is knowingly not — so nobody mistakes the prototype for a production 
 - **XSS.** React escapes rendered values; no `dangerouslySetInnerHTML` on FHIR content.
 - **Consent and sharing.** Phoenix exchanges nothing with other facilities. Records from elsewhere would arrive
   only through ABHA consent (ABDM HIE-CM): the patient approves each request in their consent manager, for a stated
-  purpose and time window, and Phoenix as HIU would fetch nothing outside it (architecture.md §7). Until then the
+  purpose and time window, and Phoenix as HIU would fetch nothing outside it (architecture.md §8). Until then the
   "No consent model" gap below stands.
 - **Dictated medicines are drafts.** Level-2 dictation turns speech into medicine rows, but every row arrives marked
   "Dictated — check" with what was heard and the words not understood; Finish visit stays disabled, and the finish
@@ -60,7 +87,7 @@ and what is knowingly not — so nobody mistakes the prototype for a production 
   The camera stream is stopped as soon as the dialog closes; nothing is recorded but the one cropped still.
 - **Payment QR swap.** The classic counter fraud is replacing a clinic's QR with someone else's. Settings and the
   checkout panel show "QR last changed <date, time>" (the attachment's `creation`); replacing deletes the old one.
-  Anyone can still change it until Stage 8 makes Settings doctor-only (see "Settings without authentication").
+  Only the doctor can change it (Stage 8: Settings and the Organization are the doctor's).
   The demo QR is a non-decodable placeholder; never upload a real UPI QR to the shared tenant.
 - **Data minimisation.** Payment recording is **off by default** (the clinic chooses "paid" only or amounts); the
   day's total is shown to the front desk only, never on the doctor's view. In "possible existing patients" lists
@@ -71,19 +98,63 @@ and what is knowingly not — so nobody mistakes the prototype for a production 
 
 | Gap | Risk | Why accepted / mitigation | Production fix |
 |---|---|---|---|
-| **No authentication.** The role switcher is a UI convenience | Anyone with the URL can act as either role | Synthetic data; demo app | SMART on FHIR / OIDC login; roles from PractitionerRole |
-| **Open proxy.** `/api/fhir/*` forwards any FHIR request, including writes and deletes, for anyone who can reach the app | Tenant data can be altered or wiped by a stranger | Synthetic data; seed scripts can rebuild the clinic and demo cast | Authenticated sessions; an allow-list of resource types and interactions; rate limiting |
+| **Shared demo passwords**, shown on the login page (`DEMO_SHOW_PASSWORDS=true`) so judges can try both roles | Anyone who opens the site can sign in as either role | Synthetic data; the judges must be able to; a real clinic sets its own and turns the flag off | Per-user accounts with their own passwords |
+| **No per-user accounts**: one doctor and one front-desk account from server env; no password change in the app | A change of staff means changing a secret and redeploying | Single-doctor clinic in the demo | Accounts per person (OIDC / SMART on FHIR), roles from PractitionerRole |
+| **No login rate limit across Workers isolates**: each failed sign-in waits 500 ms, but nothing counts attempts across requests | Online password guessing is slowed, not stopped | Demo passwords are public anyway; `Secure`/`HttpOnly` cookies | A shared counter (KV / Durable Object) or the identity provider's lockout |
+| **No MFA** | A leaked password is enough | Demo | MFA at the identity provider |
+| **Sessions can't be revoked one by one**: a session is valid until it expires (12 h) or the secret is rotated | A stolen cookie works until then | `HttpOnly`, `Secure`, `SameSite=Lax`; synthetic data | Server-side session store, or short tokens with refresh |
 | Shared tenant between dev and prod | Test data visible to judges | `ZZTest` naming, demo tags, cleanup before demo | Separate tenants per environment |
-| No audit trail of who did what | Cannot attribute changes | Single-user demo | `AuditEvent` / `Provenance` on writes |
+| No audit trail of ordinary writes: slip openings (AuditEvent) and signatures (Provenance) are recorded since Stage 8, other writes are not; there is no screen to read the AuditEvents | Most changes can't be attributed | Two shared demo accounts anyway | `AuditEvent` / `Provenance` on every write; an audit-log screen |
+| The signature is the clinic's HMAC, not a legal e-signature (§4) | A copy of a genuine slip verifies; whoever holds `SIGNING_SECRET` can sign | Demo; the slip says "Digitally signed", `/verify` exposes nothing clinical | Aadhaar eSign or a DSC with the doctor's own key |
 | No consent model | — | Synthetic data | `Consent` resources, purpose-of-use |
-| Clinical free text: visit notes, free-text diagnoses and medicines are stored as typed | Real patient details could be typed into a shared, unauthenticated tenant | Synthetic data only — never type real patients' details, in testing or in the demo | Authenticated, audited writes; a real tenant per clinic |
-| Patient photos: the cast's are public files; photos taken in Phoenix are `Binary`s behind the same **open** proxy | Anyone who can reach the app can fetch them (by id) | Cast photos are AI-generated faces of non-existent people; photos taken in the app are of test patients only (`ZZTest`), never real people, and are stored only with the consent box ticked | Authenticated proxy (Stage 8); photos only for logged-in staff |
+| Clinical free text: visit notes, free-text diagnoses and medicines are stored as typed | Real patient details could be typed into a shared demo tenant whose passwords are public | Synthetic data only — never type real patients' details, in testing or in the demo | Authenticated, audited writes; a real tenant per clinic |
+| Patient photos: the cast's are public files; photos taken in Phoenix are `Binary`s, served by the proxy to signed-in staff only (since Stage 8) — but the demo passwords are public | Anyone who signs in with the demo passwords can fetch them (by id) | Cast photos are AI-generated faces of non-existent people; photos taken in the app are of test patients only (`ZZTest`), never real people, and are stored only with the consent box ticked | Per-user accounts; photos only for staff of that clinic |
 | **Dictation audio** (notes, and since 07 G the medicines) goes to the browser vendor's speech service (Chrome/Edge: Google/Microsoft) when the doctor taps the mic | Spoken clinical details leave the clinic, outside Phoenix's control | Demo data only — never dictate real patients; the button says so in its tooltip and is hidden where the browser has no speech recognition | On-device or self-hosted speech recognition under a data-processing agreement |
-| **Settings without authentication**: anyone with the URL can open `/settings` and change payment recording, the letterhead and hours, or **swap the payment QR** | A stranger could turn on payment recording, change the default fee, or replace the QR so payments go elsewhere |  Same as "No authentication"; changes use `If-Match`, Off is the default, and the QR shows when it last changed | Settings restricted to an admin role |
-| Duplicate check reveals that a name, mobile or email is registered (with age, sex, masked mobile, last visit) | Enumeration of patients by anyone using the form | Synthetic data; no authentication anyway | Behind login; rate-limited |
+| Duplicate check reveals that a name, mobile or email is registered (with age, sex, masked mobile, last visit) | Enumeration of patients by anyone signed in | Synthetic data; behind sign-in since Stage 8 | Rate-limited per user |
 
-## 4. If something goes wrong
+### Closed
 
+| Gap | Closed by |
+|---|---|
+| **No authentication** — the role switcher was a UI convenience; anyone with the URL could act as either role | Stage 8 (A): sign-in with a signed session cookie; the role comes from the session, not the device; the switcher is gone (D-011 superseded) |
+| **Open proxy** — `/api/fhir/*` forwarded any FHIR request, including writes and deletes, for anyone who could reach the app | Stage 8 (B): 401 without a session, Origin check on writes, no DELETE (405) or `_history`, no Provenance/AuditEvent writes, the front desk's allow-list with response filtering (D-032, D-033) |
+| **Settings without authentication** — anyone could change payment recording, the letterhead and hours, or swap the payment QR | Stage 8 (B4): Settings and the clinic's Organization/Practitioner/Location writes are the doctor's; the proxy refuses the desk |
+
+## 4. Prescription signature (Stage 8)
+
+**What it guarantees**
+- **Only the doctor's session can produce it.** `POST /api/sign` answers the doctor only; the HMAC key
+  (`SIGNING_SECRET`) never leaves the server; nobody can write a `Provenance` (or `AuditEvent`) through the proxy.
+- **Any change after signing removes it.** Every slip and every `/verify` lookup recomputes the HMAC over the visit
+  as it is now; a changed medicine, diagnosis, advice or patient prints "Changed after signing — re-sign required"
+  with no signature image, and `/verify` says "changed".
+- **The image can't be lifted from Phoenix.** It is a restricted `Binary` the proxy never serves to the front desk,
+  and the slip embeds it only when the signature matches (D-035).
+- **Every opening of a slip for printing is recorded** as an `AuditEvent` (Export, by role); the second and later
+  openings print "Copy · reprinted <time> by <role>". The browser can't tell whether paper came out: we record each
+  time the slip is opened for printing.
+- **Anyone can check a code** at `/verify` without signing in; it shows the issue date, the doctor, the clinic,
+  the patient's initials and the number of medicines — never medicine names, diagnoses or ids. Lookups answer no
+  sooner than 300 ms (a found code takes longer, ~0.5 s, as it loads the visit; the answer says found or not anyway).
+- **Older prescriptions stay with the doctor**: the desk reprints only a patient's latest finished visit.
+
+**What it does not**
+- Anyone holding a printed slip can **photocopy or photograph** it; a copy of a genuine slip checks as valid.
+- The HMAC is **the clinic's own secret**, not the doctor's key: it proves "this clinic's server signed this content
+  for the doctor's session", not a legally recognised electronic signature. Whoever holds `SIGNING_SECRET` (or the
+  FHIR token, to forge a Provenance directly) could sign. Rotating the secret makes every earlier signature read as
+  changed.
+
+**Production answer:** **Aadhaar eSign** or a **DSC** (digital signature certificate) under the IT Act, with the
+doctor's own key (roadmap backlog).
+
+## 5. If something goes wrong
+
+- **`SIGNING_SECRET` exposed:** rotate it (operations.md §6); every earlier prescription then reads as changed —
+  re-sign the ones still in use.
+- **A password or `SESSION_SECRET` exposed:** set a new value in Lovable Secrets and CT110 `.env.local`, publish.
+  A new `SESSION_SECRET` signs everyone out at once (every cookie stops verifying); a new password doesn't end
+  existing sessions — rotate `SESSION_SECRET` too. See operations.md §6.
 - **Token exposed:** rotate it in the Medblocks challenge dashboard, update Lovable Secrets and CT110 `.env.local`,
   publish.
 - **Tenant vandalised:** run `seed-clinic.mjs`, `seed-photos.mjs --apply`, and the demo seeds again; the Synthea

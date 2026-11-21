@@ -1,7 +1,7 @@
 import { useEffect } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
-import { Loader2, Printer } from "lucide-react";
+import { Loader2, PenLine, Printer } from "lucide-react";
 
 import { ShowToPatientButton } from "@/components/counter/show-to-patient";
 import { SectionError } from "@/components/patient-details/section-state";
@@ -24,9 +24,11 @@ import {
   type Letterhead,
 } from "@/lib/clinic-settings";
 import type { OpeningHours } from "@/lib/clinic-time";
-import { binaryImageUrl } from "@/lib/fhir-client";
-import { useClinicProfile, visitRecordQuery } from "@/lib/visit-queries";
-import { medicineLine, slipVitals, type VisitRecord } from "@/lib/visit-record";
+import { FhirRequestError, binaryImageUrl } from "@/lib/fhir-client";
+import { useRole } from "@/hooks/use-role";
+import { VERIFY_HOST } from "@/lib/rx-signature";
+import { printSlipQuery, useClinicProfile, useSignPrescription } from "@/lib/visit-queries";
+import { medicineLine, slipVitals, type SlipSignature, type VisitRecord } from "@/lib/visit-record";
 
 export const Route = createFileRoute("/visit/$encounterId/print")({
   head: () => ({
@@ -66,14 +68,20 @@ function sex(patient: FhirPatient | null): string | null {
 }
 
 /**
- * The prescription slip the front desk prints at checkout (spec 05 D). One FHIR batch request
- * loads the visit: Encounter, Patient, Appointment (token), note, diagnoses, investigations,
- * medicines, vitals and the follow-up. Opens in its own tab; Print uses the browser's dialog.
+ * The prescription slip the front desk prints at checkout (spec 05 D). One request to the slip
+ * endpoint (spec 08 D) loads the visit: patient, date, token, diagnoses, investigations, medicines,
+ * vitals, advice and the follow-up. The front desk may open only the patient's latest finished
+ * visit; an older one shows the endpoint's "available from the doctor" message. Opens in its own
+ * tab; Print uses the browser's dialog.
  */
 function PrintPage() {
   const { encounterId } = Route.useParams();
-  const query = useQuery(visitRecordQuery(encounterId));
+  const query = useQuery(printSlipQuery(encounterId));
   const record = query.data;
+  const role = useRole();
+  const sign = useSignPrescription();
+  const needsSigning =
+    role === "doctor" && record?.signature && record.signature.state !== "signed";
   // The letterhead: one request in parallel with the visit, cached for the session.
   const clinic = useClinicProfile();
   const clinicReady = !clinic.isPending || Boolean(clinic.query.error);
@@ -94,6 +102,16 @@ function PrintPage() {
             getPayload={() => prescriptionPayload(counterClinic(clinic.letterhead), record)}
           />
         )}
+        {needsSigning && (
+          <Button
+            variant="outline"
+            className="h-11 px-5 text-base"
+            disabled={sign.isPending}
+            onClick={() => sign.mutate(encounterId)}
+          >
+            {sign.isPending ? <Loader2 className="animate-spin" /> : <PenLine />} Sign prescription
+          </Button>
+        )}
         <Button
           className="h-11 px-5 text-base"
           onClick={() => window.print()}
@@ -102,7 +120,12 @@ function PrintPage() {
           <Printer /> Print
         </Button>
       </div>
-      {query.error ? (
+      {query.error instanceof FhirRequestError && query.error.status === 403 ? (
+        // A refusal, not a failure: the front desk opened an older slip (spec 08 D2).
+        <p className="mx-auto max-w-[148mm] rounded-xl border border-border bg-card p-5 text-base text-foreground shadow-card">
+          {query.error.message}
+        </p>
+      ) : query.error ? (
         <div className="mx-auto max-w-[148mm]">
           <SectionError
             title="Couldn't load this visit"
@@ -167,6 +190,42 @@ function SlipLetterhead({
         </p>
       )}
     </header>
+  );
+}
+
+/**
+ * The signature (spec 08 E3): the image, who signed and when, and the code to verify — only when
+ * the latest signature matches the slip as it is now. Otherwise the reason and the blank line for
+ * a wet signature.
+ */
+function SignatureBlock({ signature }: { signature: SlipSignature | undefined }) {
+  if (signature?.state === "signed") {
+    return (
+      <div className="ml-auto w-[88mm] max-w-full text-center">
+        {signature.image && (
+          <img
+            src={signature.image}
+            alt="Doctor's signature"
+            className="mx-auto block max-h-[18mm] max-w-full object-contain"
+          />
+        )}
+        <div className="border-t border-black pt-1 text-[9pt]">
+          Digitally signed by {signature.by}, {signature.signedAt}
+        </div>
+        <div className="text-[8.5pt]">
+          Verify: {VERIFY_HOST} ·{" "}
+          <span className="whitespace-nowrap font-mono">{signature.code}</span>
+        </div>
+      </div>
+    );
+  }
+  return (
+    <div className="ml-auto w-[88mm] max-w-full text-center">
+      <p className="mb-6 text-[9pt] font-semibold">
+        {signature?.state === "changed" ? "Changed after signing — re-sign required" : "Not signed"}
+      </p>
+      <div className="border-t border-black pt-1">Doctor's signature</div>
+    </div>
   );
 }
 
@@ -282,17 +341,17 @@ function Slip({
         </section>
       )}
 
-      <footer className="mt-auto pt-12">
-        {/* Blank, for a wet signature (a digital one is Stage 8). */}
-        <div className="ml-auto w-52 border-t border-black pt-1 text-center">
-          Doctor's signature
-        </div>
+      <footer className="mt-auto pt-10">
+        <SignatureBlock signature={record.signature} />
         {links.length > 0 && (
           <p className="mt-5 text-center text-[8.5pt] [overflow-wrap:anywhere]">
             {links.join(" · ")}
           </p>
         )}
         <p className="mt-2 text-center text-[8pt]">Generated by Phoenix — synthetic demo data</p>
+        {record.reprint && (
+          <p className="mt-1 text-center text-[8.5pt] font-semibold">{record.reprint}</p>
+        )}
       </footer>
     </article>
   );

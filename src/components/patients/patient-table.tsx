@@ -22,6 +22,7 @@ import {
   patientDisplayName,
   type FhirPatient,
 } from "@/lib/patient";
+import { useRole } from "@/hooks/use-role";
 import { prefetchPatientDetails } from "@/lib/patient-queries";
 
 /** How long the pointer must rest on a row before its details are prefetched. */
@@ -42,6 +43,7 @@ function isKeyboardFocus(el: EventTarget): boolean {
  */
 function usePrefetchOnIntent() {
   const queryClient = useQueryClient();
+  const role = useRole();
   const pending = useRef<{ id: string; timer: ReturnType<typeof setTimeout> } | null>(null);
 
   const cancel = () => {
@@ -60,7 +62,7 @@ function usePrefetchOnIntent() {
       cancel();
       const timer = setTimeout(() => {
         pending.current = null;
-        prefetchPatientDetails(queryClient, id);
+        prefetchPatientDetails(queryClient, id, role);
       }, PREFETCH_DWELL_MS);
       pending.current = { id, timer };
     },
@@ -70,7 +72,7 @@ function usePrefetchOnIntent() {
     onFocus: (id: string, target: EventTarget) => {
       if (!isKeyboardFocus(target)) return;
       cancel();
-      prefetchPatientDetails(queryClient, id);
+      prefetchPatientDetails(queryClient, id, role);
     },
   };
 }

@@ -6,11 +6,16 @@
 // restores the seeded letterhead and hours after a test edited them in Settings.
 //
 //   set -a; source .env.local; set +a
-//   node scripts/seed-clinic.mjs [--payment-qr]
+//   node scripts/seed-clinic.mjs [--payment-qr] [--signature]
 //
 // --payment-qr also uploads scripts/assets/demo-upi-qr.png as the clinic's payment QR: a
 // non-decodable placeholder with a DEMO band ("not a real payee"). Never upload a real UPI QR to
 // the shared tenant. Skipped when the stored QR already has the same bytes.
+//
+// --signature uploads scripts/assets/demo-signature.png (an invented scribble with "Demo
+// signature" on it) as Dr. Anu's signature (spec 08 F5): a restricted Binary (meta.security R,
+// securityContext → her Practitioner) the proxy never serves to the front desk. Never upload a
+// real person's signature to the shared tenant. Skipped when the stored one has the same bytes.
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
@@ -138,6 +143,80 @@ async function ensureDemoQr(org) {
   console.log("updated payment QR (demo placeholder)");
 }
 
+const SIGNATURE_URL = `${SD}signature`;
+
+/**
+ * The demo signature, in one transaction: POST the restricted Binary + PUT the Practitioner
+ * (+ DELETE the old Binary).
+ */
+async function ensureDemoSignature(doctor) {
+  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+  const png = await readFile(path.join(root, "scripts/assets/demo-signature.png"));
+  const old = doctor.extension?.find((e) => e.url === SIGNATURE_URL)?.valueAttachment?.url;
+  if (old && /^Binary\/[A-Za-z0-9\-.]+$/.test(old)) {
+    const { body } = await fhir("GET", old, { allowStatus: [404, 410] });
+    const restricted = body?.meta?.security?.some((s) => s.code === "R");
+    if (restricted && body?.data && Buffer.from(body.data, "base64").equals(png)) {
+      console.log("same    signature (restricted Binary)");
+      return;
+    }
+  }
+  const placeholder = `urn:uuid:${randomUUID()}`;
+  const next = {
+    ...doctor,
+    extension: [
+      ...(doctor.extension ?? []).filter((e) => e.url !== SIGNATURE_URL),
+      {
+        url: SIGNATURE_URL,
+        valueAttachment: {
+          contentType: "image/png",
+          url: placeholder,
+          title: "Signature",
+          creation: new Date().toISOString(),
+        },
+      },
+    ],
+  };
+  await fhir("POST", "", {
+    body: {
+      resourceType: "Bundle",
+      type: "transaction",
+      entry: [
+        {
+          fullUrl: placeholder,
+          resource: {
+            resourceType: "Binary",
+            meta: {
+              security: [
+                {
+                  system: "http://terminology.hl7.org/CodeSystem/v3-Confidentiality",
+                  code: "R",
+                  display: "restricted",
+                },
+              ],
+            },
+            securityContext: { reference: `Practitioner/${doctor.id}` },
+            contentType: "image/png",
+            data: png.toString("base64"),
+          },
+          request: { method: "POST", url: "Binary" },
+        },
+        {
+          fullUrl: `Practitioner/${doctor.id}`,
+          resource: next,
+          request: {
+            method: "PUT",
+            url: `Practitioner/${doctor.id}`,
+            ifMatch: `W/"${doctor.meta?.versionId}"`,
+          },
+        },
+        ...(old && /^Binary\//.test(old) ? [{ request: { method: "DELETE", url: old } }] : []),
+      ],
+    },
+  });
+  console.log("updated signature (demo, restricted)");
+}
+
 /** JSON with object keys sorted: the server may return keys in another order. */
 const canonical = (v) =>
   Array.isArray(v)
@@ -243,9 +322,14 @@ async function main() {
 
   // Letterhead and opening hours (spec 07 D4).
   const lettered = await update("letterhead (Organization)", org, withDemoLetterhead(org));
-  await update("qualifications and registration (Practitioner)", anu, withDemoDoctor(anu));
+  const doctor = await update(
+    "qualifications and registration (Practitioner)",
+    anu,
+    withDemoDoctor(anu),
+  );
   await update("opening hours (Location)", opd, withDemoHours(opd));
   if (process.argv.includes("--payment-qr")) await ensureDemoQr(lettered);
+  if (process.argv.includes("--signature")) await ensureDemoSignature(doctor);
 }
 
 main().catch((error) => {

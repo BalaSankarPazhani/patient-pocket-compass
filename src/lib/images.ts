@@ -7,7 +7,7 @@
  * The size and crop maths are pure and tested; `reencodeImage` is the small browser part.
  */
 
-export type ImageKind = "qr" | "banner" | "photo";
+export type ImageKind = "qr" | "banner" | "photo" | "signature";
 
 export const ACCEPTED_TYPES = ["image/png", "image/jpeg", "image/webp"] as const;
 export type AcceptedType = (typeof ACCEPTED_TYPES)[number];
@@ -38,7 +38,29 @@ const PROFILES: Record<
   qr: { maxW: 600, maxH: 600, type: "image/png", quality: 1, square: false },
   banner: { maxW: 1600, maxH: 400, type: "image/webp", quality: 0.85, square: false },
   photo: { maxW: 480, maxH: 480, type: "image/webp", quality: 0.8, square: true },
+  // The doctor's signature (spec 08 F): a transparent PNG that sits on the slip's signature line.
+  signature: { maxW: 600, maxH: 200, type: "image/png", quality: 1, square: false },
 };
+
+/** The most a stored image may weigh, by kind. */
+export function maxOutputBytes(kind: ImageKind): number {
+  return kind === "signature" ? 100 * 1024 : MAX_OUTPUT_BYTES;
+}
+
+/**
+ * Makes paper white transparent in RGBA pixel data (in place): a signature photographed on white
+ * paper keeps only its ink, so it sits cleanly on the slip. Near-white pixels become fully
+ * transparent; lighter ink keeps partial alpha, so the strokes' edges stay smooth.
+ */
+export function whiteToTransparent(data: Uint8ClampedArray, white = 235, ink = 120): void {
+  for (let i = 0; i < data.length; i += 4) {
+    const lightness = (data[i]! + data[i + 1]! + data[i + 2]!) / 3;
+    if (lightness >= white) data[i + 3] = 0;
+    else if (lightness > ink) {
+      data[i + 3] = Math.round((data[i + 3]! * (white - lightness)) / (white - ink));
+    }
+  }
+}
 
 /** The largest size within maxW × maxH with the same aspect ratio; never upscales. */
 export function fitWithin(
@@ -173,6 +195,12 @@ export async function reencodeImage(
   }
   ctx.drawImage(bitmap, plan.sx, plan.sy, plan.sw, plan.sh, 0, 0, plan.width, plan.height);
   if (source instanceof Blob) bitmap.close();
+  if (kind === "signature") {
+    const pixels = ctx.getImageData(0, 0, plan.width, plan.height);
+    whiteToTransparent(pixels.data);
+    ctx.putImageData(pixels, 0, 0);
+  }
+  const maxBytes = maxOutputBytes(kind);
 
   const encode = (quality: number) =>
     new Promise<Blob>((resolve, reject) =>
@@ -186,13 +214,13 @@ export async function reencodeImage(
       ),
     );
   let blob = await encode(plan.quality);
-  if (blob.size > MAX_OUTPUT_BYTES) {
+  if (blob.size > maxBytes) {
     const lower = lowerQuality(plan);
     if (lower !== null) blob = await encode(lower);
   }
-  if (blob.size > MAX_OUTPUT_BYTES) {
+  if (blob.size > maxBytes) {
     throw new Error(
-      "That image is too detailed to store (over 300 KB). Try a simpler or smaller one.",
+      `That image is too detailed to store (over ${Math.round(maxBytes / 1024)} KB). Try a simpler or smaller one.`,
     );
   }
   return {

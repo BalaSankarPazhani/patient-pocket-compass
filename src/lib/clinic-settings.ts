@@ -702,6 +702,111 @@ export function buildRemoveClinicImageTransaction(
   return { resourceType: "Bundle" as const, type: "transaction" as const, entry };
 }
 
+// ---------------------------------------------------------------------------------------------
+// The doctor's signature image (spec 08 F): a restricted Binary on the doctor's Practitioner
+
+/** Practitioner extension: valueAttachment → the signature image ("Binary/<id>"). */
+export const SIGNATURE_URL = `${BASE}signature`;
+
+/** The doctor's signature image as stored, or null when none is uploaded. */
+export function readSignature(
+  practitioner: FhirPractitioner | null | undefined,
+): ClinicImage | null {
+  const extensions = (practitioner?.["extension"] ?? []) as {
+    url?: string;
+    valueAttachment?: Partial<ClinicImage>;
+  }[];
+  const att = extensions.find((e) => e.url === SIGNATURE_URL)?.valueAttachment;
+  if (!att?.url || !/^Binary\/[A-Za-z0-9\-.]{1,64}$/.test(att.url)) return null;
+  return {
+    url: att.url,
+    contentType: att.contentType ?? "",
+    title: att.title ?? "",
+    creation: att.creation ?? "",
+  };
+}
+
+function practitionerPut(p: FhirPractitioner): TxEntry {
+  if (!p.id) throw new Error("The doctor's Practitioner has no id.");
+  const version = p.meta?.versionId;
+  return {
+    fullUrl: `Practitioner/${p.id}`,
+    resource: p as Record<string, unknown>,
+    request: {
+      method: "PUT",
+      url: `Practitioner/${p.id}`,
+      ...(version ? { ifMatch: `W/"${version}"` } : {}),
+    },
+  };
+}
+
+/**
+ * Upload (or replace) the doctor's signature in ONE transaction: POST the Binary marked
+ * restricted (`meta.security` R, `securityContext` → the Practitioner) so the proxy never serves
+ * it to the front desk, PUT the Practitioner with the extension (ifMatch), DELETE the old Binary.
+ */
+export function buildSignatureTransaction(
+  practitioner: FhirPractitioner,
+  image: { contentType: string; base64: string },
+  now: string,
+  placeholder: string,
+) {
+  if (!practitioner.id) throw new Error("The doctor's Practitioner has no id.");
+  const old = readSignature(practitioner);
+  const binaryUrl = `urn:uuid:${placeholder}`;
+  const extensions = (practitioner["extension"] ?? []) as { url?: string }[];
+  const entry: TxEntry[] = [
+    {
+      fullUrl: binaryUrl,
+      resource: {
+        resourceType: "Binary",
+        meta: {
+          security: [
+            {
+              system: "http://terminology.hl7.org/CodeSystem/v3-Confidentiality",
+              code: "R",
+              display: "restricted",
+            },
+          ],
+        },
+        securityContext: { reference: `Practitioner/${practitioner.id}` },
+        contentType: image.contentType,
+        data: image.base64,
+      },
+      request: { method: "POST", url: "Binary" },
+    },
+    practitionerPut({
+      ...practitioner,
+      extension: [
+        ...extensions.filter((e) => e.url !== SIGNATURE_URL),
+        {
+          url: SIGNATURE_URL,
+          valueAttachment: {
+            contentType: image.contentType,
+            url: binaryUrl,
+            title: "Signature",
+            creation: now,
+          },
+        },
+      ],
+    }),
+    ...(old ? [{ request: { method: "DELETE" as const, url: old.url } }] : []),
+  ];
+  return { resourceType: "Bundle" as const, type: "transaction" as const, entry };
+}
+
+/** Remove the doctor's signature in ONE transaction: PUT the Practitioner without it, DELETE the Binary. */
+export function buildRemoveSignatureTransaction(practitioner: FhirPractitioner) {
+  const old = readSignature(practitioner);
+  const { extension, ...rest } = practitioner;
+  const kept = ((extension ?? []) as { url?: string }[]).filter((e) => e.url !== SIGNATURE_URL);
+  const entry: TxEntry[] = [
+    practitionerPut({ ...rest, ...(kept.length ? { extension: kept } : {}) } as FhirPractitioner),
+    ...(old ? [{ request: { method: "DELETE" as const, url: old.url } }] : []),
+  ];
+  return { resourceType: "Bundle" as const, type: "transaction" as const, entry };
+}
+
 const MONTHS_SHORT = [
   "Jan",
   "Feb",

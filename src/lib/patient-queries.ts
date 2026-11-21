@@ -100,13 +100,19 @@ export function visitNoteQuery(patientId: string, encounterId: string) {
 }
 
 /**
- * Warms the cache with every query the details page starts with (history views and a finished
- * visit's note load only when needed). Fresh cached queries are not refetched. prefetchQuery
+ * Warms the cache with every query the details page starts with for this role (history views and
+ * a finished visit's note load only when needed). Fresh cached queries are not refetched. prefetchQuery
  * never throws; a failed prefetch leaves the page to fetch again and show the error.
  */
-export function prefetchPatientDetails(queryClient: QueryClient, id: string): void {
+export function prefetchPatientDetails(
+  queryClient: QueryClient,
+  id: string,
+  role: "doctor" | "front-desk" | null,
+): void {
   void queryClient.prefetchQuery(patientQuery(id));
   void queryClient.prefetchQuery(vitalsQuery(id));
+  // The front desk's page shows the patient and vitals only (spec 08 B4).
+  if (role !== "doctor") return;
   void queryClient.prefetchQuery(conditionsQuery(id));
   void queryClient.prefetchQuery(medicationsQuery(id));
   void queryClient.prefetchQuery(labsQuery(id));

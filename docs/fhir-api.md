@@ -4,6 +4,24 @@ All browser calls go to `/api/fhir/<path>` (the proxy), which forwards to `FHIR_
 `Authorization: Bearer <FHIR_AUTH_TOKEN>`. Server: HAPI FHIR 8.8.1, FHIR 4.0.1, per-account tenant on the Medblocks
 challenge server.
 
+Since Stage 8 the proxy forwards only for a signed-in session (401 otherwise; 503 when sign-in isn't configured),
+needs a same-site `Origin` on POST/PUT/DELETE (403), refuses top-level DELETE (405), `_history` and any write of
+`Provenance` or `AuditEvent` (403), and applies the front desk's allow-list to every request and every transaction
+or batch entry, filtering its responses (architecture.md §4, `src/lib/access-policy.ts`). Every request below marked
+**doctor** is refused (403) for the front desk, which never sends it.
+
+### Server endpoints (not FHIR)
+
+| Endpoint | Who | Does |
+|---|---|---|
+| `GET /api/login-info` | anyone | The clinic's name, tagline and city (read with the server token: `PractitionerRole?identifier=…anu-darshini-doctor&_include=PractitionerRole:organization`, cached 5 min per isolate), whether sign-in is configured, and the demo passwords only with `DEMO_SHOW_PASSWORDS=true` |
+| `POST /api/session` `{role, password}` | anyone, same `Origin` | Sets the `phoenix_session` cookie and answers `{role, name}`; a wrong password waits 500 ms and answers 401 "Wrong password" |
+| `GET /api/session` | signed in | `{role, name, exp}`, or 401 |
+| `DELETE /api/session` | same `Origin` | Clears the cookie (Sign out) |
+| `GET /api/slip/{encounterId}[?print=1]` | signed in | One server batch: the visit-record searches (below) + `Provenance?target=Encounter/{id}&_sort=-recorded&_count=1` + `Practitioner?identifier=…|anu-darshini` + `PractitionerRole?identifier=…&_include=PractitionerRole:organization` (+ with `print=1`, `AuditEvent?entity=Encounter/{id}&type=110106&date=lt<now>&_summary=count`), cut to what the slip shows, with the signature block (the image as a `data:` URL only when the signature matches; then one more `GET Binary/{id}`). 404 no such visit, 409 not finished, 403 for the front desk unless it is the patient's latest finished visit (`Encounter?patient={id}&status=finished&_sort=-date&_count=1&_elements=id`). With `print=1` it also writes the opening's AuditEvent (below) and, after the first, returns the reprint label |
+| `POST /api/sign/{encounterId}` | doctor, same `Origin` | Loads the visit (same batch), computes the HMAC, and `PUT Provenance/rx-{code}` (below) unless the latest Provenance already matches (returns its code; 200) — 201 when written; `GET Provenance/rx-{code}` first, a different signature under that id extends the code by two characters. 503 without `SIGNING_SECRET`, 403 for the front desk |
+| `GET /api/verify?code=` | anyone | `GET Provenance/rx-{code}` (404/410 → unknown), then the visit batch to recompute the HMAC: `{result: "valid", issued, doctor, clinic, patient (initials), medicines (count)}`, `{result: "changed"}` or `{result: "unknown"}` — no sooner than 300 ms |
+
 ## 1. Identifier and tag systems (owned by Phoenix)
 
 | System | Used on | Values |
@@ -23,6 +41,7 @@ challenge server.
 | `payment-recording` | the clinic `Organization` | `valueCode`: `off` (default; also when absent) · `paid-flag` · `amounts` |
 | `default-fee` | the clinic `Organization` | `valueMoney` `{value, currency: INR}`; prefilled at checkout in amounts mode |
 | `invoice-encounter` | `Invoice` | `valueReference` → the visit's Encounter (R4 Invoice has no encounter element) |
+| `signature` | Dr. Anu's `Practitioner` | `valueAttachment` `{contentType: image/png, url: "Binary/<id>", title: "Signature", creation}`; the Binary is **restricted** (below) |
 | `payment-qr` | the clinic `Organization` | `valueAttachment` `{contentType: image/png, url: "Binary/<id>", title, creation}`; `creation` is shown as "QR last changed" |
 | `letterhead-banner` | the clinic `Organization` | `valueAttachment` `{contentType: image/webp, url: "Binary/<id>", title, creation}`; printed instead of the text letterhead |
 | `tagline` | the clinic `Organization` | `valueString`, ≤ 60 characters, printed under the clinic's name (FHIR has no element for it) |
@@ -58,27 +77,28 @@ same person.
 |---|---|---|
 | Patients list | `GET Patient?_count=50&_elements=name,gender,birthDate,photo[&name=<q>]` | Paging via `link[relation=next]`; results are SUBSETTED and never saved |
 | Patient (details, edit) | `GET Patient/{id}` | Full resource; edit uses its `meta.versionId` |
-| Vitals | `GET Observation?subject=Patient/{id}&code=<LOINC list>&_count=200` | 85354-9 (BP panel; components 8480-6 / 8462-4) also 55284-4, 8867-4, 8310-5, 9279-1, 59408-5 / 2708-6, 8302-2, 29463-7, 39156-5 |
-| Active conditions | `GET Condition?patient={id}&clinical-status=active&_count=200` | History view drops `clinical-status` |
-| Active medications | `GET MedicationRequest?patient={id}&status=active&_include=MedicationRequest:medication&_count=200` | History view drops `status` |
+| Vitals | `GET Observation?subject=Patient/{id}&category=vital-signs&code=<LOINC list>&_count=200` | 85354-9 (BP panel; components 8480-6 / 8462-4) also 55284-4, 8867-4, 8310-5, 9279-1, 59408-5 / 2708-6, 8302-2, 29463-7, 39156-5 |
+| Active conditions (**doctor**) | `GET Condition?patient={id}&clinical-status=active&_count=200` | History view drops `clinical-status` |
+| Active medications (**doctor**) | `GET MedicationRequest?patient={id}&status=active&_include=MedicationRequest:medication&_count=200` | History view drops `status` |
 | Queue / day view | `GET Appointment?date=ge<dayStart>&date=lt<nextDayStart>&_include=Appointment:patient&_revinclude=Encounter:appointment&_revinclude:iterate=Observation:encounter&_revinclude:iterate=Appointment:supporting-info&_elements=Patient.name,Patient.gender,Patient.birthDate,Patient.photo&_count=200` | One request per refresh (15 s). `:iterate` adds the Observations recorded on the day's Encounters (the queue's vitals line) and the follow-up Appointments requested on them (entries with `search.mode = include`; checkout and "Follow-ups to book"). `_elements` must be type-qualified, or Appointments and Observations come back trimmed; `_birthDate` (the estimate flag) comes with `birthDate` |
 | Clinic profile (shell, Settings, booking hours, checkout, slip letterhead; the references new visits carry) | `GET PractitionerRole?identifier=<system>|anu-darshini-doctor,<system>|sheikh-rahman-frontdesk&_include=PractitionerRole:practitioner&_include=PractitionerRole:location&_include=PractitionerRole:organization` | One request per session (cached 10 min; Settings saves update the cache): the Organization whole (name, letterhead, settings extensions), both Practitioners (told apart by their own identifier `anu-darshini`, `sheikh-rahman`) and the OPD Location (hours). Never created by the app |
-| Latest height (vitals form) | `GET Observation?subject=Patient/{id}&code=8302-2&_sort=-date&_count=1` | Prefills height when the vitals form opens; used only when in `cm` |
-| Labs | `GET Observation?patient={id}&category=laboratory&_sort=-date&_count=100` | One page (the newest 100 results). Grouped by LOINC in `clinical.ts`; HbA1c 4548-4, fasting glucose 1558-6, creatinine 2160-0 / 38483-4 (Synthea), eGFR 33914-3 / 62238-1 / 98979-8, Hb 718-7, ferritin 2276-4, TSH 3016-3, LDL 18262-6 / 13457-7, ALT 1742-6, vitamin D 1989-3, platelets 777-3 first |
-| Allergies | `GET AllergyIntolerance?patient={id}&clinical-status=active` | Empty → "No known allergies recorded" (never "no allergies") |
-| Smoking status | `GET Observation?patient={id}&code=72166-2&_sort=-date&_count=1` | Current smoker from SNOMED (449868002 …) or text; reminder R8 |
-| Recent visits | `GET Encounter?patient={id}&_sort=-date&_count=5` | Any facility; ours (`serviceProvider.display` = the clinic's Organization name) shown bold |
-| Today's note | `GET DocumentReference?encounter={encounterId}&type=34108-1` | Only for a finished visit today; after Finish visit the saved note is put in the cache, so no request |
+| Latest height (vitals form) | `GET Observation?subject=Patient/{id}&category=vital-signs&code=8302-2&_sort=-date&_count=1` | Prefills height when the vitals form opens; used only when in `cm` |
+| Labs (**doctor**) | `GET Observation?patient={id}&category=laboratory&_sort=-date&_count=100` | One page (the newest 100 results). Grouped by LOINC in `clinical.ts`; HbA1c 4548-4, fasting glucose 1558-6, creatinine 2160-0 / 38483-4 (Synthea), eGFR 33914-3 / 62238-1 / 98979-8, Hb 718-7, ferritin 2276-4, TSH 3016-3, LDL 18262-6 / 13457-7, ALT 1742-6, vitamin D 1989-3, platelets 777-3 first |
+| Allergies (**doctor**) | `GET AllergyIntolerance?patient={id}&clinical-status=active` | Empty → "No known allergies recorded" (never "no allergies") |
+| Smoking status (**doctor**) | `GET Observation?patient={id}&code=72166-2&_sort=-date&_count=1` | Current smoker from SNOMED (449868002 …) or text; reminder R8 |
+| Recent visits (**doctor**) | `GET Encounter?patient={id}&_sort=-date&_count=5` | Any facility; ours (`serviceProvider.display` = the clinic's Organization name) shown bold |
+| Today's note (**doctor**) | `GET DocumentReference?encounter={encounterId}&type=34108-1` | Only for a finished visit today; after Finish visit the saved note is put in the cache, so no request |
 | Duplicate check (new patient) | `GET Patient?given=<first 4 letters>&_count=20&_elements=name,gender,birthDate,photo,telecom`, `GET Patient?phone=+91…`, `GET Patient?email=…` | In parallel, 300 ms after typing stops: the given-name prefix once 3 letters are typed (HAPI's `given` is a case-insensitive prefix match); phone/email only once complete and valid. Each search is cached for 30 s per term. Filtered (sex; birth year ±1, ±2 when either side is an estimate) and ranked in `patient-match.ts` |
 | Last visit of the matches | `GET Encounter?patient=<id>,<id>…&_sort=-date&_count=50&_elements=subject,period` | One request for the (up to five) matches; the first Encounter per patient is the latest |
-| Visit record (checkout panel, prescription slip) | `POST /` — one `batch` Bundle of seven GETs: `Encounter?_id={id}&_include=Encounter:patient&_include=Encounter:appointment`, `DocumentReference?encounter={id}&type=34108-1`, `Condition?encounter={id}`, `MedicationRequest?encounter={id}`, `Observation?encounter={id}&category=vital-signs`, `Appointment?supporting-info=Encounter/{id}`, `ServiceRequest?encounter={id}` | One request for a one-shot view (the slip opens in its own tab, cold). The slip prints the investigations between Diagnosis and ℞ |
+| Visit record (checkout panel, prescription slip, counter) — **server-side**, behind `GET /api/slip/{encounterId}` | `POST /` with the server's token — one `batch` Bundle of seven GETs: `Encounter?_id={id}&_include=Encounter:patient&_include=Encounter:appointment`, `DocumentReference?encounter={id}&type=34108-1`, `Condition?encounter={id}`, `MedicationRequest?encounter={id}`, `Observation?encounter={id}&category=vital-signs`, `Appointment?supporting-info=Encounter/{id}`, `ServiceRequest?encounter={id}` | One request from the browser for a one-shot view (the slip opens in its own tab, cold); the browser never reads the visit's Conditions or MedicationRequests itself. The slip prints the investigations between Diagnosis and ℞ |
 | Follow-ups to book (Appointments page) | `GET Appointment?status=proposed&appointment-type=FOLLOWUP&_include=Appointment:patient&_elements=…&_count=100` | The "To book" list |
-| A stored image (payment QR, banner) | `GET Binary/{id}` with the browser's image `Accept` (an `<img src="/api/fhir/Binary/{id}">`) | HAPI returns the raw bytes when `Accept` is not a FHIR type (verified on the tenant). The proxy passes them through untouched, **only** for `image/png`, `image/jpeg`, `image/webp` (else 415), with `nosniff` and `Cache-Control: private, max-age=31536000, immutable` — a Binary is never edited, replacing makes a new id |
+| A stored image (payment QR, banner, photo; the doctor's signature for the doctor) | `<img src="/api/fhir/Binary/{id}">`; the proxy always asks HAPI for `GET Binary/{id}` as FHIR JSON (since Stage 8, to see `meta.security`) | The proxy decodes `data` and serves the bytes **only** for `image/png`, `image/jpeg`, `image/webp` (else 415), with `nosniff` and `Cache-Control: private, max-age=31536000, immutable` — a Binary is never edited, replacing makes a new id. A restricted Binary: 403 for the front desk, `private, no-store` for the doctor |
 | Collected today | `GET Invoice?date=ge<dayStart>&date=lt<nextDayStart>&status=balanced&_elements=status,totalGross&_count=200` | Only in "Record amounts" mode, front desk only; a checkout adds its amount locally (no refetch) |
 
-The patient page starts with eight GETs in parallel (Patient, vitals, conditions, medications, labs, allergies,
+The doctor's patient page starts with eight GETs in parallel (Patient, vitals, conditions, medications, labs, allergies,
 smoking status, recent visits) plus today's queue query (shared with the queue, usually cached) to find the visit.
-Hovering a patient in the list prefetches the eight. A FHIR `batch` of the same eight GETs was measured and not
+The front desk's page sends two (the Patient and its vitals) plus the shared queue query.
+Hovering a patient in the list prefetches the eight (the doctor) or the two (the front desk). A FHIR `batch` of the same eight GETs was measured and not
 adopted (decisions.md D-021). The "Check during this visit" reminders make no request of their own, and neither
 do the same reminders at the top of Finish visit (shared hook over the same query keys). The medicine catalogue
 (`src/data/medicines.json`) and the investigation list are local: searching them makes no request.
@@ -234,6 +254,18 @@ checkout → booked → done. The doctor's **Call next** takes a due recall firs
 
 Names display as `name[0].text` when present, else given + family. Initials are never stored in `prefix` (that is
 for titles); the form reads them back from the part of `name.text` before the given and family names.
+
+## 4a. Signatures and slip openings (Stage 8, server-written only)
+
+| Resource | Written by | Content |
+|---|---|---|
+| `Provenance/rx-{code}` | `POST /api/sign` (client-assigned id; HAPI accepts `rx-…` on this tenant — checked) | `target`: `Encounter/{id}` and the visit's `Condition`s, `MedicationRequest`s, note `DocumentReference`, `ServiceRequest`s · `recorded` · `agent[0]`: type `author` (provenance-participant-type), `who` → Dr. Anu's Practitioner · `signature[0]`: `type` `urn:iso-astm:E1762-95:2013#1.2.840.10065.1.12.1.1` Author's Signature, `when`, `who`, `sigFormat` `text/plain`, `data` = base64 HMAC-SHA-256 (`SIGNING_SECRET`) of `slipCanonical` (`src/lib/rx-signature.ts`). `code` = the first 10 Crockford base32 characters of the HMAC, printed `RX-XXXXX-XXXXX`. A re-sign writes a new Provenance; the old one stays |
+| `AuditEvent` | `GET /api/slip/{id}?print=1` | `type` DICOM `110106` Export · `action` R · `recorded` · `outcome` 0 · `agent[0]`: `who` → the role's PractitionerRole (`anu-darshini-doctor` / `sheikh-rahman-frontdesk`), `requestor` true · `source.observer` → the clinic's Organization · `entity[0].what` → `Encounter/{id}` |
+| `Binary` (the signature image) | Settings → Signature, `seed-clinic.mjs --signature` | `meta.security` = `v3-Confidentiality#R`, `securityContext` → the Practitioner, PNG ≤ 600 × 200, ≤ 100 KB. Written in one transaction with `PUT Practitioner` (ifMatch) and `DELETE` of the one it replaces |
+
+The proxy refuses any `Provenance` or `AuditEvent` write from the browser (403), and reads every `Binary/{id}` as
+FHIR JSON first: a restricted one is 403 for the front desk; the doctor gets its bytes with
+`Cache-Control: private, no-store`. Other images: decoded and served as before.
 
 ## 5. Errors
 

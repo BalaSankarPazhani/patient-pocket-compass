@@ -79,13 +79,16 @@ export const Route = createFileRoute("/patient/$id")({
 const LAYOUT =
   "grid grid-cols-[minmax(0,1fr)] gap-6 [grid-template-areas:'header'_'reminders'_'tiles'_'note'_'problems'_'labs'_'visits'_'charts'] " +
   "lg:grid-cols-[minmax(0,1fr)_22rem] lg:[grid-template-areas:'header_reminders'_'tiles_reminders'_'note_reminders'_'problems_reminders'_'labs_visits'_'charts_visits']";
+/** The front desk's page has no right-hand column (no reminders or recent visits, spec 08 B4). */
+const DESK_LAYOUT =
+  "grid grid-cols-[minmax(0,1fr)] gap-6 [grid-template-areas:'header'_'tiles'_'charts']";
 
 function PatientDetailsPage() {
   const { id } = Route.useParams();
   const { view = "chart", from, visit: visitParam, finish: finishParam } = Route.useSearch();
   const back = BACK_LINKS[from ?? "queue"];
   const navigate = useNavigate({ from: Route.fullPath });
-  const [role] = useRole();
+  const role = useRole();
   const [finishing, setFinishing] = useState(false);
   const [sendingOut, setSendingOut] = useState(false);
   const actions = useVisitActions();
@@ -102,7 +105,8 @@ function PatientDetailsPage() {
   }, [displayName, clinicName]);
 
   const { visit, now } = useTodaysVisit(id, visitParam);
-  const withDoctor = role === "doctor" && visit?.stage === "with-doctor";
+  const doctor = role === "doctor";
+  const withDoctor = doctor && visit?.stage === "with-doctor";
   const finishedEncounterId =
     visit?.stage === "done" || visit?.stage === "checkout" ? visit.encounter?.id : undefined;
 
@@ -156,31 +160,39 @@ function PatientDetailsPage() {
         )}
       >
         {backLink}
-        <div className={cn("mt-3", LAYOUT)}>
+        <div className={cn("mt-3", role === "front-desk" ? DESK_LAYOUT : LAYOUT)}>
           <div className="[grid-area:header]">
             <PatientHeader patientId={id} visit={visit} now={now} />
           </div>
-          <div className="self-start [grid-area:reminders]">
-            <RemindersPanel patientId={id} now={now} />
-          </div>
+          {/* Clinical sections: the doctor only. The front desk sees the header, today's
+              vitals and the charts, and never sends the clinical searches (spec 08 B4). */}
+          {doctor && (
+            <div className="self-start [grid-area:reminders]">
+              <RemindersPanel patientId={id} now={now} />
+            </div>
+          )}
           <div className="[grid-area:tiles]">
             <TodayTiles patientId={id} now={now} />
           </div>
-          {finishedEncounterId && (
+          {doctor && finishedEncounterId && (
             <div className="[grid-area:note]">
               <TodaysNote patientId={id} encounterId={finishedEncounterId} />
             </div>
           )}
-          <div className="grid items-start gap-6 [grid-area:problems] md:grid-cols-2">
-            <ConditionsTable patientId={id} />
-            <MedicationsTable patientId={id} />
-          </div>
-          <div className="[grid-area:labs]">
-            <LabsPanel patientId={id} now={now} />
-          </div>
-          <div className="self-start [grid-area:visits]">
-            <RecentVisits patientId={id} />
-          </div>
+          {doctor && (
+            <>
+              <div className="grid items-start gap-6 [grid-area:problems] md:grid-cols-2">
+                <ConditionsTable patientId={id} />
+                <MedicationsTable patientId={id} />
+              </div>
+              <div className="[grid-area:labs]">
+                <LabsPanel patientId={id} now={now} />
+              </div>
+              <div className="self-start [grid-area:visits]">
+                <RecentVisits patientId={id} />
+              </div>
+            </>
+          )}
           <div className="[grid-area:charts]">
             <VitalsSection
               patientId={id}

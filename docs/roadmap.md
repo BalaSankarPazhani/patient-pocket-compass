@@ -17,8 +17,8 @@ Plan to the Medblocks FHIR challenge: demo-ready **Nov 25 (T-7)**, video **Dec 1
 | 5 | Front-desk loop: no duplicates, checkout, follow-up, A5 Rx slip, payment setting (off by default), dictation | 0.8.0 | ✅ |
 | 6 | Prescribing: medicine catalogue, structured dosage, reminder actions, investigations, send out and recall | 0.9.0 | ✅ |
 | **7** | **Front desk and patient-facing: swimlanes, Show to patient / counter screen, letterhead and hours (Part 1); payment QR and images (2); patient photo (3); dictating medicines (4)** | 0.10.0 | 📝 Parts 1–4 in review |
-| 8 | Login and roles enforced by the proxy; the doctor's digital signature | — | ⏳ planned |
-| 9 | Dashboards | — | ⏳ planned |
+| **8** | **Login and roles the server enforces (Part 1); slip openings audited, prescriptions signed (Provenance + server HMAC), the signature image restricted (2); public verification `/verify` (3)** | 0.11.0 | 📝 Parts 1–3 in review |
+| 9 | Dashboards — next | — | ⏳ planned |
 | 10 | Waiting-room TV; MedGemma "check during this visit" (optional, off by default) — if time | — | ⏳ if time |
 | H | Hardening: accessibility pass, performance audit on the live app, empty/error states, tenant clean, docs final | 1.0.0 | ⏳ Nov 28–30 |
 | V | Demo video (≈3 min, one clinic evening), README final, submission | — | ⏳ Dec 1–2 |
@@ -69,12 +69,17 @@ clinic requirements are done (CL-1…8).
 - Supply chain is a live risk (TanStack worm in May, Microsoft `agent-framework` hijack in Nov): throwaway dev box,
   deploy keys, lockfile-only installs.
 
-**Gaps we have chosen to carry** (see security.md): no authentication, open proxy, shared dev/prod tenant, no
-audit trail.
+**Gaps we have chosen to carry** (see security.md): shared demo passwords and no per-user accounts, shared
+dev/prod tenant, no audit trail of ordinary writes (slip openings and signatures are recorded since Stage 8), a
+clinic-secret signature rather than a legally recognised one. (No authentication and the open proxy were closed in
+Stage 8.)
 
 ## Backlog (not scheduled)
 
 Tamil localisation (font ready); blood glucose at the desk; household linking (`RelatedPerson`) and a master
 patient index for shared mobiles/emails; waiting-room token screen (TV); lab ordering;
 SMS/WhatsApp token updates; offline-tolerant front desk; separate dev tenant; SMART on FHIR login; `AuditEvent` /
-`Provenance` on writes; proxy allow-list.
+`Provenance` on every write; an audit-log screen over the slip AuditEvents; **referral letter / medical history
+summary** written by the doctor from past visits — the proper way to hand over older records (the front desk
+reprints only the latest prescription); **Aadhaar eSign or a DSC** (digital signature certificate, IT Act) with the
+doctor's own key instead of the clinic's HMAC; a QR code on the slip for `/verify` (needs a library).

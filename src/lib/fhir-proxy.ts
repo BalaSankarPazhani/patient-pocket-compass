@@ -3,7 +3,20 @@
  * configured FHIR R4 server and attaches the Authorization header from the
  * FHIR_AUTH_TOKEN secret, so the token never reaches the browser.
  * Environment variables are read inside the handler only.
+ *
+ * Spec 08: only a signed-in session gets through; state-changing requests must come from this
+ * site (Origin); each role's allow-list (src/lib/access-policy.ts) is checked on the request and,
+ * for the front desk, on the response.
  */
+import {
+  checkRequest,
+  deskPhotoDeletes,
+  filterResponse,
+  isPhotoOf,
+  isRestricted,
+} from "./access-policy";
+import { NOT_CONFIGURED, isSameOrigin, readAuthConfig, requestSession } from "./auth-server";
+import { readFhirConfig } from "./fhir-server";
 
 export const PROXY_BASE = "/api/fhir";
 
@@ -62,31 +75,60 @@ function operationOutcome(status: number, diagnostics: string): Response {
   );
 }
 
+/**
+ * The front desk may delete an image only if it is the current photo of a Patient the same Bundle
+ * updates (reads those Patients with the server token). Null when allowed.
+ */
+async function checkDeskPhotoDeletes(
+  body: unknown,
+  baseUrl: string,
+  authorization: string,
+): Promise<string | null> {
+  const { binaryIds, patientIds } = deskPhotoDeletes(body);
+  if (binaryIds.length === 0) return null;
+  const patients = await Promise.all(
+    patientIds.map(async (id) => {
+      try {
+        const response = await fetch(`${baseUrl}/Patient/${encodeURIComponent(id)}`, {
+          headers: { accept: "application/fhir+json", authorization },
+          signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
+        });
+        return response.ok ? ((await response.json()) as unknown) : null;
+      } catch {
+        return null;
+      }
+    }),
+  );
+  const stray = binaryIds.find((id) => !patients.some((p) => isPhotoOf(p, id)));
+  return stray ? "The front desk can delete only the photo of the patient it is saving." : null;
+}
+
+function decodeBase64(text: string): Uint8Array | null {
+  try {
+    return Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
+  } catch {
+    return null;
+  }
+}
+
 export async function proxyFhirRequest(request: Request, splat: string | undefined) {
   const method = request.method.toUpperCase();
   if (!ALLOWED_METHODS.has(method)) {
     return operationOutcome(405, `The FHIR proxy does not allow ${method} requests.`);
   }
 
-  const rawBase = process.env["FHIR_BASE_URL"]?.trim();
-  const rawToken = process.env["FHIR_AUTH_TOKEN"]?.trim();
-  if (!rawBase) {
-    return operationOutcome(500, "The FHIR server address (FHIR_BASE_URL) is not configured.");
-  }
-  if (!rawToken) {
-    return operationOutcome(500, "The FHIR access token (FHIR_AUTH_TOKEN) is not configured.");
+  // Signed in, or nothing is forwarded (spec 08 B1). Fails closed when sign-in isn't configured.
+  const auth = readAuthConfig();
+  if (!auth) return operationOutcome(503, NOT_CONFIGURED);
+  const session = await requestSession(request, auth);
+  if (!session) return operationOutcome(401, "Sign in to use the clinic's records.");
+  if (method !== "GET" && !isSameOrigin(request)) {
+    return operationOutcome(403, "Cross-site request refused.");
   }
 
-  let base: URL;
-  try {
-    base = new URL(rawBase);
-  } catch {
-    return operationOutcome(500, "FHIR_BASE_URL is not a valid web address.");
-  }
-  if (base.protocol !== "https:" && base.protocol !== "http:") {
-    return operationOutcome(500, "FHIR_BASE_URL must start with http:// or https://.");
-  }
-  const baseUrl = `${base.origin}${base.pathname}`.replace(/\/+$/, "");
+  const fhir = readFhirConfig();
+  if (!fhir.ok) return operationOutcome(500, fhir.message);
+  const { baseUrl, authorization } = fhir.config;
 
   const path = sanitizeFhirPath(splat);
   if (path === null) return operationOutcome(400, "Invalid FHIR resource path.");
@@ -100,15 +142,40 @@ export async function proxyFhirRequest(request: Request, splat: string | undefin
     if (value) headers.set(name, value);
   }
   if (!headers.has("accept")) headers.set("accept", "application/fhir+json");
-  headers.set("authorization", /^bearer\s/i.test(rawToken) ? rawToken : `Bearer ${rawToken}`);
+  headers.set("authorization", authorization);
+  // A Binary is always read as FHIR JSON first: its meta.security says whether it is restricted
+  // (the doctor's signature, spec 08 F3). An <img> (non-JSON Accept) then gets the decoded bytes.
+  const binaryRead = method === "GET" && BINARY_READ.test(path);
+  const accept = request.headers.get("accept") ?? "";
+  const wantsRawImage = binaryRead && accept !== "" && !/json/i.test(accept);
+  if (binaryRead) headers.set("accept", "application/fhir+json");
 
   let body: string | undefined;
+  let parsedBody: unknown;
   if (method === "POST" || method === "PUT") {
     body = await request.text();
     if (new TextEncoder().encode(body).byteLength > MAX_BODY_BYTES) {
       return operationOutcome(413, "The request body is too large.");
     }
+    try {
+      parsedBody = JSON.parse(body);
+    } catch {
+      return operationOutcome(400, "The request body isn't valid FHIR JSON.");
+    }
     if (!headers.has("content-type")) headers.set("content-type", "application/fhir+json");
+  }
+
+  // What this role may do (spec 08 B2, B3): every request, every entry of a Bundle.
+  const verdict = checkRequest(session.role, {
+    method,
+    path,
+    params: new URL(request.url).searchParams,
+    ...(parsedBody !== undefined ? { body: parsedBody } : {}),
+  });
+  if (!verdict.allow) return operationOutcome(verdict.status, verdict.reason);
+  if (session.role !== "doctor" && path === "" && method === "POST") {
+    const refusal = await checkDeskPhotoDeletes(parsedBody, baseUrl, authorization);
+    if (refusal) return operationOutcome(403, refusal);
   }
 
   let upstream: Response;
@@ -148,29 +215,52 @@ export async function proxyFhirRequest(request: Request, splat: string | undefin
     return new Response(null, { status: upstream.status, headers: responseHeaders });
   }
 
-  // GET Binary/<id> with a non-FHIR Accept: HAPI answers with the raw bytes (e.g. an <img> asking
-  // for image/*). Pass them through untouched — never as text, never URL-rewritten — and only for
-  // PNG, JPEG or WebP. A Binary is never edited (replacing makes a new id), so it can be cached.
-  const contentType = (upstream.headers.get("content-type") ?? "")
-    .split(";")[0]!
-    .trim()
-    .toLowerCase();
-  if (method === "GET" && upstream.ok && BINARY_READ.test(path) && !contentType.includes("json")) {
-    if (!RAW_IMAGE_TYPES.has(contentType)) {
-      return operationOutcome(415, "Only PNG, JPEG and WebP images are served.");
+  if (binaryRead && upstream.ok) {
+    let binary: { contentType?: string; data?: string; meta?: unknown };
+    try {
+      binary = (await upstream.clone().json()) as typeof binary;
+    } catch {
+      return operationOutcome(502, "The FHIR server sent a response that isn't valid JSON.");
     }
-    const bytes = await upstream.arrayBuffer();
-    return new Response(bytes, {
-      status: 200,
-      headers: {
-        "content-type": contentType,
-        "x-content-type-options": "nosniff",
-        "cache-control": "private, max-age=31536000, immutable",
-        ...(upstream.headers.get("etag") ? { etag: upstream.headers.get("etag")! } : {}),
-      },
-    });
+    const restricted = isRestricted(binary);
+    if (restricted && session.role !== "doctor") {
+      return operationOutcome(403, "The front desk can't read this record.");
+    }
+    if (wantsRawImage) {
+      // Only PNG, JPEG or WebP, never as text, never URL-rewritten. A Binary is never edited
+      // (replacing makes a new id), so it can be cached — except a restricted one.
+      const type = (binary.contentType ?? "").split(";")[0]!.trim().toLowerCase();
+      if (!RAW_IMAGE_TYPES.has(type)) {
+        return operationOutcome(415, "Only PNG, JPEG and WebP images are served.");
+      }
+      const bytes = decodeBase64(binary.data ?? "");
+      if (!bytes) return operationOutcome(502, "The stored image couldn't be read.");
+      return new Response(bytes.buffer as ArrayBuffer, {
+        status: 200,
+        headers: {
+          "content-type": type,
+          "x-content-type-options": "nosniff",
+          "cache-control": restricted
+            ? "private, no-store"
+            : "private, max-age=31536000, immutable",
+          ...(upstream.headers.get("etag") ? { etag: upstream.headers.get("etag")! } : {}),
+        },
+      });
+    }
   }
-  const text = await upstream.text();
+  let text = await upstream.text();
+  // The front desk never receives what it can't read, even if a request slipped through.
+  if (session.role !== "doctor" && text) {
+    let json: unknown;
+    try {
+      json = JSON.parse(text);
+    } catch {
+      return operationOutcome(502, "The FHIR server sent a response that isn't valid JSON.");
+    }
+    const filtered = filterResponse(session.role, json);
+    if (filtered.forbidden) return operationOutcome(403, "The front desk can't read this record.");
+    if (filtered.body !== json) text = JSON.stringify(filtered.body);
+  }
   return new Response(rewriteBaseUrls(text, baseUrl), {
     status: upstream.status,
     headers: responseHeaders,

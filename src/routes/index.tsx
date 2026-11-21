@@ -60,7 +60,7 @@ function QueuePage() {
   // Waiting minutes tick every 30 s on the client; data refetches every 15 s while visible.
   const now = useNow();
   const today = clinicDate(now);
-  const [role] = useRole();
+  const role = useRole();
   const [booking, setBooking] = useState(false);
   const [showClosed, setShowClosed] = useState(false);
   const queryClient = useQueryClient();
@@ -176,7 +176,7 @@ function QueuePage() {
                 onRetry={() => void query.refetch()}
               />
             </div>
-          ) : !query.data ? (
+          ) : !query.data || !role ? (
             <div className="space-y-3 p-6" aria-busy="true">
               {Array.from({ length: 4 }).map((_, i) => (
                 <Skeleton key={i} className="h-14 w-full" />

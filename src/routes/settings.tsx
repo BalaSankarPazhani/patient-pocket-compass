@@ -1,9 +1,10 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { AlertCircle, Loader2, ShieldCheck } from "lucide-react";
 
 import { AppShell } from "@/components/app-shell";
 import { SectionError } from "@/components/patient-details/section-state";
+import { useRole } from "@/hooks/use-role";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -14,7 +15,8 @@ import { PAYMENT_MODES, readClinicSettings, type PaymentMode } from "@/lib/clini
 import { isVersionConflict } from "@/lib/fhir-client";
 import { ClinicIdentityForm } from "@/components/settings/clinic-identity-form";
 import { ClinicImageField } from "@/components/settings/clinic-image-field";
-import { LETTERHEAD_BANNER_URL, PAYMENT_QR_URL } from "@/lib/clinic-settings";
+import { SignatureField } from "@/components/settings/signature-field";
+import { LETTERHEAD_BANNER_URL, PAYMENT_QR_URL, readSignature } from "@/lib/clinic-settings";
 import {
   useClinicName,
   useClinicProfile,
@@ -38,10 +40,15 @@ export const Route = createFileRoute("/settings")({
 });
 
 /**
- * Clinic settings (spec 05 E), stored on the clinic's Organization. Both roles can open it: there
- * is no authentication in the demo (security.md).
+ * Clinic settings (spec 05 E), stored on the clinic's Organization. The doctor's: the front desk
+ * is sent to the queue, and the proxy refuses the desk's saves anyway (spec 08 B4).
  */
 function SettingsPage() {
+  const role = useRole();
+  const navigate = useNavigate();
+  useEffect(() => {
+    if (role === "front-desk") void navigate({ to: "/", replace: true });
+  }, [role, navigate]);
   const { query, letterhead, hours, alsoClosed, paymentQr, banner } = useClinicProfile();
   const { name } = useClinicName();
   const saveIdentity = useSaveClinicIdentity();
@@ -138,6 +145,9 @@ function SettingsPage() {
                   }
                 />
               )}
+            </section>
+            <section className="mt-8 rounded-xl border border-border bg-card p-5 shadow-card sm:p-7">
+              {!data ? loading : <SignatureField image={readSignature(data.doctor)} />}
             </section>
           </>
         )}

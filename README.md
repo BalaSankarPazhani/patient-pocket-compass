@@ -79,6 +79,8 @@ set -a; source .env.local; set +a
 
 ## Roles
 
-The "Dr. Anu Darshini / Front desk" switch in the top bar is a demo convenience, not
-authentication: it only decides which actions this device shows (front desk books and checks in;
-the doctor calls in and finishes visits) and is remembered per device.
+Sign in as Dr. Anu Darshini (doctor) or Mr. Sheikh Rahman (front desk) at `/login`; with
+`DEMO_SHOW_PASSWORDS=true` the demo passwords are shown there. The server enforces the role: the
+front desk registers, books, checks in, takes vitals and checks out, and never reads diagnoses,
+notes or medicines (only the printed slip); the doctor calls in and finishes visits and owns
+Settings. See `docs/security.md`.

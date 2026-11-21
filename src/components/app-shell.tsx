@@ -1,6 +1,7 @@
-import { useEffect, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useLocation } from "@tanstack/react-router";
-import { MonitorUp, Settings } from "lucide-react";
+import { LogOut, MonitorUp, Settings } from "lucide-react";
 
 import {
   clearCounter,
@@ -9,8 +10,9 @@ import {
   useCounterConnected,
   useCounterSupported,
 } from "@/hooks/use-counter";
-import { ROLES, useRole } from "@/hooks/use-role";
+import { useRole } from "@/hooks/use-role";
 import { counterClinic } from "@/lib/counter";
+import { sessionQuery, signOut } from "@/lib/login";
 import { useClinicProfile } from "@/lib/visit-queries";
 import { cn } from "@/lib/utils";
 
@@ -75,28 +77,35 @@ function sectionFor(pathname: string, from: unknown): Section {
   return "queue";
 }
 
-function RoleSwitcher() {
-  const [role, setRole] = useRole();
-
+/** Who is signed in, and Sign out (spec 08 A7; replaces the role switcher, D-011). */
+function SignedIn() {
+  const { data: session } = useQuery(sessionQuery);
+  const queryClient = useQueryClient();
+  const [leaving, setLeaving] = useState(false);
+  if (!session) return null;
+  const out = async () => {
+    setLeaving(true);
+    clearCounter();
+    await signOut();
+    // Nothing of this session stays in memory: a full load of the login page.
+    queryClient.clear();
+    window.location.assign("/login");
+  };
   return (
-    <div role="group" aria-label="Working as" className="inline-flex rounded-full bg-black/20 p-1">
-      {ROLES.map((r) => (
-        <button
-          key={r.value}
-          type="button"
-          aria-pressed={role === r.value}
-          onClick={() => setRole(r.value)}
-          className={cn(
-            "min-h-11 rounded-full px-4 text-base font-medium transition-colors",
-            "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F3E3CF]",
-            role === r.value
-              ? "bg-signal text-foreground"
-              : "text-primary-foreground hover:bg-white/10",
-          )}
-        >
-          {r.label}
-        </button>
-      ))}
+    <div className="flex items-center gap-1 rounded-full bg-black/20 py-1 pl-4 pr-1">
+      <span className="text-base text-[#F3E3CF]">
+        <span className="sr-only">Signed in as </span>
+        {session.name}
+      </span>
+      <button
+        type="button"
+        onClick={() => void out()}
+        disabled={leaving}
+        className="inline-flex min-h-11 items-center gap-2 rounded-full px-3 text-base font-medium text-primary-foreground hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F3E3CF] disabled:opacity-60"
+      >
+        <LogOut className="h-4 w-4" aria-hidden="true" />
+        Sign out
+      </button>
     </div>
   );
 }
@@ -150,6 +159,7 @@ export function AppShell({ children, title }: { children: ReactNode; title?: str
   const section = useLocation({
     select: (l) => sectionFor(l.pathname, (l.search as Record<string, unknown>)["from"]),
   });
+  const role = useRole();
   const { letterhead } = useClinicProfile();
   const name = letterhead.name;
   const shortName = letterhead.shortName || name;
@@ -207,22 +217,25 @@ export function AppShell({ children, title }: { children: ReactNode; title?: str
               </ul>
             </nav>
             <CounterControls />
-            <RoleSwitcher />
-            <Link
-              to="/settings"
-              aria-label="Settings"
-              title="Settings"
-              aria-current={section === "settings" ? "page" : undefined}
-              className={cn(
-                "inline-flex h-11 w-11 items-center justify-center rounded-full",
-                "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F3E3CF]",
-                section === "settings"
-                  ? "bg-background text-primary"
-                  : "text-primary-foreground hover:bg-white/10",
-              )}
-            >
-              <Settings className="h-5 w-5" aria-hidden="true" />
-            </Link>
+            <SignedIn />
+            {/* Settings belong to the doctor (spec 08 B4); the proxy refuses the desk's saves. */}
+            {role === "doctor" && (
+              <Link
+                to="/settings"
+                aria-label="Settings"
+                title="Settings"
+                aria-current={section === "settings" ? "page" : undefined}
+                className={cn(
+                  "inline-flex h-11 w-11 items-center justify-center rounded-full",
+                  "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F3E3CF]",
+                  section === "settings"
+                    ? "bg-background text-primary"
+                    : "text-primary-foreground hover:bg-white/10",
+                )}
+              >
+                <Settings className="h-5 w-5" aria-hidden="true" />
+              </Link>
+            )}
           </div>
         </div>
       </header>

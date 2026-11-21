@@ -5,9 +5,11 @@ import {
   checkImageFile,
   fitWithin,
   lowerQuality,
+  maxOutputBytes,
   planEncode,
   sniffImageType,
   squareCrop,
+  whiteToTransparent,
 } from "./images";
 
 const bytes = (...xs: (number | string)[]) =>
@@ -80,5 +82,41 @@ describe("accepting a file (spec 07 F1)", () => {
     expect(checkImageFile({ type: "image/png", size: 1000 }, SVG)).toMatch(/PNG, JPEG or WebP/);
     expect(checkImageFile({ type: "image/svg+xml", size: 1000 }, PNG)).toMatch(/PNG, JPEG or WebP/);
     expect(checkImageFile({ type: "image/jpeg", size: MAX_INPUT_BYTES + 1 }, JPEG)).toMatch(/5 MB/);
+  });
+});
+
+describe("the doctor's signature (spec 08 F)", () => {
+  it("fits a transparent PNG within 600 × 200, never upscaled", () => {
+    expect(planEncode("signature", 1800, 900)).toMatchObject({
+      width: 400,
+      height: 200,
+      type: "image/png",
+    });
+    expect(planEncode("signature", 3000, 600)).toMatchObject({ width: 600, height: 120 });
+    expect(planEncode("signature", 300, 100)).toMatchObject({ width: 300, height: 100 });
+    expect(maxOutputBytes("signature")).toBe(100 * 1024);
+    expect(maxOutputBytes("photo")).toBe(300 * 1024);
+  });
+
+  it("turns paper white transparent and keeps the ink", () => {
+    const px = new Uint8ClampedArray([
+      255,
+      255,
+      255,
+      255, // paper
+      20,
+      30,
+      90,
+      255, // blue ink
+      200,
+      200,
+      200,
+      255, // a light edge
+    ]);
+    whiteToTransparent(px);
+    expect(px[3]).toBe(0);
+    expect(px[7]).toBe(255);
+    expect(px[11]).toBeGreaterThan(0);
+    expect(px[11]).toBeLessThan(255);
   });
 });

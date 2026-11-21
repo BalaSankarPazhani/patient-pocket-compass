@@ -25,11 +25,11 @@ import {
   buildClinicUrl,
   buildFollowUpsToBookUrl,
   buildInvoicesUrl,
-  buildVisitRecordBatch,
   createResource,
   getDayVisits,
+  getSlip,
+  signPrescription,
   isVersionConflict,
-  postBatch,
   postTransaction,
   searchBundleResources,
   updateResource,
@@ -49,6 +49,8 @@ import {
   buildClinicImageTransaction,
   buildClinicSaveTransaction,
   buildRemoveClinicImageTransaction,
+  buildRemoveSignatureTransaction,
+  buildSignatureTransaction,
   type ClinicImageExtension,
   readClinicSettings,
   readHours,
@@ -65,8 +67,8 @@ import {
   type FhirPractitioner,
   type Letterhead,
 } from "./clinic-settings";
-import { toVisitRecord } from "./visit-record";
 import { buildFinishVisitTransaction, type FinishVisitValues } from "./finish-visit";
+import type { VisitRecord } from "./visit-record";
 import { latestHeightQuery, patientDetailKey, visitNoteQuery, vitalsKey } from "./patient-queries";
 import {
   buildVitalsCorrection,
@@ -727,6 +729,7 @@ export function useFinishVisit() {
       }
       const who = visit.patient ? patientDisplayName(visit.patient) : "Patient";
       toast.success(`Visit finished: ${who}`);
+      if (visit.encounter?.id) signAfterFinish(queryClient, visit.encounter.id);
     },
     onSettled: (_data, _error, { visit }) =>
       queryClient.invalidateQueries({ queryKey: dayVisitsKey(visitDate(visit)) }),
@@ -734,15 +737,68 @@ export function useFinishVisit() {
 }
 
 // ---------------------------------------------------------------------------------------------
-// One finished visit (checkout panel, prescription slip): one batch request (spec 05 C, D)
+// One finished visit (checkout panel, prescription slip, counter): one request to the slip
+// endpoint, which runs the visit-record batch with the server's token (spec 08 D)
 
 export const visitRecordKey = (encounterId: string) => ["visit-record", encounterId] as const;
 
 export function visitRecordQuery(encounterId: string) {
   return queryOptions({
     queryKey: visitRecordKey(encounterId),
-    queryFn: async () => toVisitRecord(await postBatch(buildVisitRecordBatch(encounterId))),
+    queryFn: () => getSlip(encounterId),
   });
+}
+
+/**
+ * The slip opened for printing (the print page): the server records the opening (an AuditEvent)
+ * and labels every opening after the first as a reprint (spec 08 D4). Never cached: each opening
+ * of the page is one opening.
+ */
+export function printSlipQuery(encounterId: string) {
+  return queryOptions({
+    queryKey: [...visitRecordKey(encounterId), "print"] as const,
+    queryFn: () => getSlip(encounterId, { print: true }),
+    staleTime: Infinity,
+    gcTime: 0,
+  });
+}
+
+/**
+ * Signs a visit's prescription (spec 08 E) and refreshes the slip's signature block in place
+ * (without recording another print opening).
+ */
+export function useSignPrescription() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (encounterId: string) => signPrescription(encounterId),
+    onSuccess: async (_signed, encounterId) => {
+      const fresh = await queryClient.fetchQuery({
+        ...visitRecordQuery(encounterId),
+        staleTime: 0,
+      });
+      queryClient.setQueryData<VisitRecord | null>(
+        [...visitRecordKey(encounterId), "print"],
+        (prev) => (prev && fresh ? { ...prev, signature: fresh.signature } : prev),
+      );
+    },
+  });
+}
+
+/**
+ * Right after Finish visit (spec 08 E5): sign the prescription. A failure never undoes the
+ * finished visit; the doctor sees "Not signed — tap to retry".
+ */
+function signAfterFinish(queryClient: QueryClient, encounterId: string): void {
+  const attempt = () =>
+    signPrescription(encounterId)
+      .then(() => queryClient.invalidateQueries({ queryKey: visitRecordKey(encounterId) }))
+      .catch(() => {
+        toast.error("Not signed — tap to retry", {
+          duration: Infinity,
+          action: { label: "Retry", onClick: () => attempt() },
+        });
+      });
+  void attempt();
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -920,6 +976,45 @@ export function useSaveClinicImage(extUrl: ClinicImageExtension) {
     onSuccess: (saved, action) => {
       patchProfile(queryClient, saved);
       toast.success("remove" in action ? "Image removed" : "Image saved");
+    },
+    onError: (error) => {
+      if (isVersionConflict(error)) {
+        void queryClient.invalidateQueries({ queryKey: clinicProfileKey });
+      }
+    },
+  });
+}
+
+/**
+ * Upload, replace or remove the doctor's signature image (spec 08 F): re-encoded in the browser as
+ * a transparent PNG (≤ 600 × 200, ≤ 100 KB), then ONE transaction — POST the restricted Binary +
+ * PUT the doctor's Practitioner (ifMatch) + DELETE the replaced Binary.
+ */
+export function useSaveSignature() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (action: { file: Blob } | { remove: true }) => {
+      const { doctor } =
+        queryClient.getQueryData<ClinicProfile>(clinicProfileKey) ??
+        (await queryClient.fetchQuery(clinicProfileQuery));
+      if (!doctor?.id) throw new Error("The doctor's record isn't on the FHIR server yet.");
+      const bundle =
+        "remove" in action
+          ? buildRemoveSignatureTransaction(doctor)
+          : buildSignatureTransaction(
+              doctor,
+              await reencodeImage(action.file, "signature"),
+              toClinicIso(new Date()),
+              crypto.randomUUID(),
+            );
+      const response = await postTransaction(bundle);
+      return (response.entry ?? []).flatMap((e) =>
+        e.resource?.resourceType === "Practitioner" ? [e.resource] : [],
+      );
+    },
+    onSuccess: (saved, action) => {
+      patchProfile(queryClient, saved);
+      toast.success("remove" in action ? "Signature removed" : "Signature saved");
     },
     onError: (error) => {
       if (isVersionConflict(error)) {
