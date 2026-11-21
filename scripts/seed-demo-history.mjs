@@ -42,7 +42,8 @@ async function call(method, path, opts) {
   return fhir(method, path, opts);
 }
 async function searchEvery(path) {
-  const out = await searchAll(path, 200);
+  // Never from HAPI's search cache: --clear re-checks what is left right after deleting.
+  const out = await searchAll(path, 200, { "cache-control": "no-cache" });
   requests += Math.max(1, Math.ceil(out.length / 500));
   return out;
 }
@@ -56,17 +57,32 @@ function parseArgs() {
 }
 
 async function clear({ dryRun }) {
-  const { problems, units, counts, total, from, to } = await planHistoryClear(searchEvery);
-  if (problems.length) {
-    console.error("refusing to clear history: nothing deleted.");
-    for (const p of problems.slice(0, 20)) console.error(`  ${p}`);
-    process.exit(1);
+  // HAPI has answered 204 to batch DELETEs that did not persist, so search again after each
+  // round and repeat until nothing tagged is left (or a round makes no progress).
+  let before = Infinity;
+  for (let round = 1; ; round++) {
+    const { problems, units, counts, total, from, to } = await planHistoryClear(searchEvery);
+    if (problems.length) {
+      console.error("refusing to clear history: nothing deleted.");
+      for (const p of problems.slice(0, 20)) console.error(`  ${p}`);
+      process.exit(1);
+    }
+    const summary = Object.entries(counts)
+      .map(([t, n]) => `${n} ${t}`)
+      .join(", ");
+    console.log(`demo-history: ${total} resources (${summary}), ${from ?? "-"} to ${to ?? "-"}`);
+    if (dryRun || !total) return;
+    if (total >= before) {
+      console.error(`round ${round}: ${total} still there after deleting; stopping.`);
+      process.exitCode = 1;
+      return;
+    }
+    before = total;
+    await deleteUnits(units, total);
   }
-  const summary = Object.entries(counts)
-    .map(([t, n]) => `${n} ${t}`)
-    .join(", ");
-  console.log(`demo-history: ${total} resources (${summary}), ${from ?? "-"} to ${to ?? "-"}`);
-  if (dryRun || !total) return;
+}
+
+async function deleteUnits(units, total) {
   // A batch runs its entries in order; each patient's resources are already in a safe order.
   const chunks = chunkUnits(units, 100);
   let done = 0;
@@ -94,9 +110,7 @@ async function clear({ dryRun }) {
   if (failed.length) {
     console.error(`${failed.length} not deleted:`);
     for (const f of failed.slice(0, 20)) console.error(`  ${f}`);
-    process.exitCode = 1;
   }
-  console.log("");
 }
 
 async function seed({ dryRun }) {

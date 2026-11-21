@@ -56,13 +56,16 @@ export async function fhir(method, path, { body, headers = {}, allowStatus = [] 
   return { status: response.status, headers: response.headers, body: parsed };
 }
 
-/** Every resource of a search, following next links (capped). */
-export async function searchAll(path, maxPages = 20) {
+/**
+ * Every resource of a search, following next links (capped). `headers` e.g. Cache-Control:
+ * no-cache, so HAPI runs the search again instead of answering from its search cache.
+ */
+export async function searchAll(path, maxPages = 20, headers = {}) {
   const { base } = config();
   const out = [];
   let next = path;
   for (let page = 0; next && page < maxPages; page++) {
-    const { body } = await fhir("GET", next);
+    const { body } = await fhir("GET", next, { headers });
     for (const e of body?.entry ?? []) if (e.resource) out.push(e.resource);
     const link = body?.link?.find((l) => l.relation === "next")?.url;
     next = null;

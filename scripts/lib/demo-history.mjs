@@ -714,10 +714,11 @@ function scheduleDay(r, date, daySessions, todays, missed, morningShare) {
     const list = todays.filter((v) => (session === morning ? inMorning(v) : !inMorning(v)));
     const [s, e] = session;
     for (const v of list) {
-      // Arrivals peak about a third of the way into the session.
-      const u = (r() + r()) / 2;
-      const peak = Math.max(0, Math.min(1, u * 0.95 - 0.05 + (r() < 0.15 ? r() * 0.1 : 0)));
-      const arrive = Math.round(s - 5 + peak * (e - s - 25));
+      // Arrivals peak mid-session.
+      // A quarter arrive at any time of the session (up to 20 minutes before closing).
+      const u = r() < 0.25 ? r() : (r() + r()) / 2;
+      const peak = Math.max(0, Math.min(1, u));
+      const arrive = Math.round(s - 5 + peak * (e - s - 15));
       if (v.type === "WALKIN") {
         v.arrived = arrive;
         v.startMin = arrive;
