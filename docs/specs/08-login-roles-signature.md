@@ -370,10 +370,113 @@ vitals) start at once, role-dependent sections and prefetches wait. Count 4xx in
 **Applies to**: phoenix, global
 ```
 
-### Part 2 (D, E, F)
+#### Part 1 addendum (found while planning Part 2, after the checkpoint push)
 
-_To be filled in._
+`stage8(B): the desk deletes only the photo of the patient it saves` — Part 1 let a front-desk transaction that
+also saved a Patient `DELETE` **any** `Binary/<id>` (the payment QR, later the signature) and `PUT` over one. Now
+the desk may only `POST` a new Binary beside its Patient, and a `DELETE Binary/<id>` needs a `PUT Patient/<pid>` in
+the same Bundle whose **stored** copy has that Binary as its photo (the proxy reads it with the server token; one
+extra GET only when a photo is replaced). Tests in `access-policy.test.ts` and `fhir-proxy.test.ts`. If 0.11.0 was
+released from the checkpoint, this should go with the next release.
+
+### Part 2 (D4, E, F)
+
+#### What changed
+
+| Commit | What |
+|---|---|
+| `stage8(D4,E)` | `src/lib/rx-signature.ts` (+ tests): `slipCanonical`, Crockford base32 code, `formatRxCode`/`parseRxCode`, the Provenance, `signatureState`, the AuditEvent, `reprintLabel`, `initials`, `verifySentence`. `src/lib/slip-server.ts`: one batch per slip (visit record + latest Provenance + doctor + roles + prior print count), `buildSlip`, `recordPrint`, `signVisit`. `/api/slip?print=1`, `POST /api/sign/<id>`. Client: `printSlipQuery`, `useSignPrescription`, sign right after Finish visit with "Not signed — tap to retry"; the slip's signature block and reprint label; **Sign prescription** on the doctor's print page and in Today's note |
+| `stage8(F)` | `images.ts` `signature` kind (transparent PNG ≤ 600 × 200, ≤ 100 KB; `whiteToTransparent` makes paper white transparent); `clinic-settings.ts` signature transactions; Settings → Signature; the proxy's JSON-first Binary reads (restricted → 403 for the desk; `private, no-store` for the doctor); `isRestricted` in the desk's response filter; `seed-clinic.mjs --signature` |
+
+(The two commits belong together: `visit-queries.ts`, committed with D4/E, already holds F's save hook.)
+
+#### Decisions and deviations (please check)
+
+1. **Code format: 10 Crockford base32 characters, printed `RX-XXXXX-XXXXX`** (e.g. `RX-93T99-92V3N`). The spec
+   says "first 10 base32 characters … printed as RX-7K2M-9QXD" — the example shows 8. I kept 10 (50 bits, as the
+   spec says) in groups of five. Crockford (no I, L, O, U; O→0, I/L→1 when typed) rather than RFC 4648, because the
+   spec's example contains a 9, which RFC 4648 base32 doesn't have.
+2. **The follow-up in the signed text is the doctor's request** (when, window, reason), not the booked slot —
+   otherwise booking the follow-up at checkout would void every signature.
+3. **Lists are sorted in the signed text** (diagnoses, medicines, investigations): HAPI returns a visit's records
+   in no guaranteed order, and the medicines of one visit share an `authoredOn`.
+4. **Prints only via the print page count as openings** (`?print=1`): the checkout summary and the counter read
+   the slip too, but nothing is printed from them. After the doctor re-signs on the print page the signature block
+   is refreshed without recording another opening.
+5. **`/verify`'s 300 ms is a floor.** Unknown and malformed answers take ~305 ms; a found code ~526 ms (it loads
+   the visit to recompute the HMAC). So timing still tells found from unknown — which the answer itself also says.
+   A fixed ~700 ms for every answer would hide it, at the cost of a slower page; your call.
+6. **Signature times are real server time.** In the headless runs the browser clock was 26/27 Nov, but Provenance
+   `recorded`/`when` and AuditEvent `recorded` are the server's (21 Nov) — as they will be live.
+7. **E4's re-sign button** is on the doctor's print page and in Today's note. Today's note now asks `/api/slip`
+   once to know the state — one extra request on the doctor's patient page, only for a visit finished today.
+8. `/verify` reads the clinic name from `/api/login-info` (public), which also carries the demo passwords when
+   `DEMO_SHOW_PASSWORDS=true` — no new exposure (the login page shows them), but a dedicated clinic-name endpoint
+   would be tidier if you prefer.
+
+#### How each criterion was verified
+
+Headless Chromium over CDP against the CT110 dev server, browser clock on **26 Nov** (and 27 Nov for the next-day
+checks), a fresh `ZZTest` patient (*Signa Desk ZZTest-Rao*); FHIR state checked with the server token.
+
+| Criterion | Result |
+|---|---|
+| HAPI accepts client ids `rx-…` (checked first) | ✅ `PUT Provenance/rx-zztest9qxd5a` → 201; GET 200; `Provenance?target=…&_sort=-recorded` finds it; DELETE → GET 410 (a deleted code can be reused); throwaway deleted |
+| 1. Doctor finishes → one `/api/sign` → Provenance `rx-…` with the right targets | ✅ one `POST /api/sign` 201; `Provenance/rx-93t9992v3n` targets Encounter, Condition, 2 MedicationRequests, DocumentReference (no investigations ordered); agent author Dr. Anu; ASTM Author's Signature, `text/plain`, base64 HMAC |
+| 2. Desk opens the slip → image, "Digitally signed…", the code; one AuditEvent. Again → "Copy · reprinted … by front desk"; two | ✅ opening 1: image (`data:image/png`), "Digitally signed by Dr. Anu Darshini, 21 Nov 2026 11:59 am", "Verify: phoenix-clinic.lovable.app/verify · RX-93T99-92V3N", no label; opening 2: "Copy · reprinted 21 Nov 11:59 am by front desk"; server: exactly two AuditEvents (110106, action R, Mr. Sheikh Rahman) (`slip-signed-1280.png`) |
+| 3. Change one medicine (direct PUT, server token) → "Changed after signing — re-sign required", no image; `/verify` changed; doctor re-signs → valid with a new code | ✅ Cetirizine 3 → 5 days; desk slip: no image, "Changed after signing — re-sign required", wet line (`slip-changed-after-signing-1280.png`); `/verify RX-93T99-92V3N` → "✗ … changed after it was signed"; doctor's **Sign prescription** on the print page → `POST /api/sign` 201 + one `GET /api/slip` (no print opening) → signed, `RX-EC1P4-PJSB6`; `/verify` new code → valid, old code → changed |
+| 4. Desk `GET /api/fhir/Binary/<signature>` → 403; doctor → the image; browser `POST Provenance` → 403 | ✅ desk 403 (as `<img>` and as JSON); doctor 200 `image/png`, `private, no-store`; `POST Provenance` 403 for desk **and** doctor; desk `POST /api/sign` 403 "Only the doctor signs prescriptions." |
+| F: Settings → Signature | ✅ Replace via the file input → one transaction 200, preview 600 px wide, "Last changed"; stored Binary `image/png`, 11 KB, `meta.security` R, `securityContext` Practitioner; Remove → one transaction, "None uploaded…", old Binary 410; then `seed-clinic.mjs --signature` restored the demo one (`settings-signature-1280.png`) |
+| F3: cost of reading Binaries as JSON | 21 KB QR from HAPI: raw 498 ms vs JSON + decode 524 ms (median of 6) — ~25 ms |
+| 6. Desk opens the patient's latest slip from an earlier day → allowed, reprint; an older one → 403 | ✅ clock 27 Nov: 26 Nov slip opens, signed, "Copy · reprinted … by front desk" (`slip-reprint-next-day-1280.png`); after a second visit on 27 Nov (signed via Retry), the 26 Nov slip → 403 "Older prescriptions are available from the doctor — book an appointment."; 27 Nov slip → 200, signed |
+| E5: signing failure never blocks finishing | ✅ `/api/sign` made to fail (CDP Fetch) → visit finished and at Checkout, toast "Not signed — tap to retry"; **Retry** → 201 (`not-signed-retry-1280.png`) |
+| Network: patient page and queue unchanged apart from the session check | ✅ queue as in Part 1; doctor's patient page: as 0.10.1 + `/api/session`, and `+1 /api/slip` only when today's visit is finished (item 7 above); checkout panel still one `/api/slip` |
+| `test`, `tsc`, `build`, lint | ✅ 527 tests (30 files), tsc, build; no server-only names in `.output/public`; lint 23 errors / 6 warnings (baseline 32 / 6 — `fhir-client.ts` formatted while I was changing it) |
+
+#### Tenant writes, a mistake, and cleanup
+
+- **My mistake:** while testing the signature's **Remove**, the script clicked the first "Remove" on Settings —
+  the **payment QR's** (Organization v21 lost `payment-qr`; its Binary was deleted). I restored it at once with
+  `seed-clinic.mjs --payment-qr` (the same demo placeholder file, new Binary id); its "QR last changed" now reads
+  21 Nov instead of 20 Nov. The re-test was scoped to the Signature section.
+- `seed-clinic.mjs --signature` also printed "updated letterhead": only the **order** of the Organization's
+  extensions differed (my Part 1 fee save moved the tagline); content unchanged (checked against the previous
+  version). Organization and Dr. Anu's Practitioner have a few new versions; content is as seeded.
+- Cleanup: *Signa Desk ZZTest-Rao* and everything created — 3 Provenances, 5 AuditEvents, 2 Encounters,
+  3 Appointments, 2 Observations, 2 MedicationRequests, 1 Condition, 2 DocumentReferences, the Patient: 21
+  resources listed (dry run), deleted by exact id, all verified gone. 0 `ZZTest` patients, 0 `rx-` Provenances, 0
+  AuditEvents on the tenant. The seeded demo signature is in place.
 
 ### Part 3 (G, H)
 
-_To be filled in._
+| Commit | What |
+|---|---|
+| `stage8(G)` | `/verify` (public, noindex): code input + Check, `/verify?code=`; `GET /api/verify` (≥ 300 ms) |
+| `stage8(H)` | security.md §4 Prescription signature (guarantees, limits, Aadhaar eSign / DSC as the production answer); fhir-api.md (Provenance, AuditEvent, restricted Binary, the new routes); decisions D-034, D-035; architecture; requirements CL-36…CL-39; roadmap (Stage 8 row, Stage 9 next, backlog: referral letter / medical history summary, eSign/DSC, slip QR, audit screen); operations (`--signature`); CHANGELOG |
+
+| Criterion (Verification 5) | Result |
+|---|---|
+| Valid code | ✅ "✓ Valid prescription · issued 21 Nov 2026 by Dr. Anu Darshini, Swasthya Clinic · patient S.D.Z. · 2 medicines" (`verify-valid-1280.png`); also typed lower case without dashes |
+| Changed code | ✅ "✗ This prescription was changed after it was signed. Ask the clinic." |
+| Unknown code | ✅ "No prescription with this code." |
+| Malformed input | ✅ "Enter the code as printed on the slip, e.g. RX-7K2M9-QXD5A." (no lookup); the API answers unknown after 300 ms |
+| Nothing clinical in the DOM | ✅ asserted on the whole `outerHTML`: no medicine names, diagnosis, advice, patient name or family name, encounter or patient id; `<meta name="robots" content="noindex">` present |
+
+#### Proposed scar-tissue entries
+
+```
+## 2026-11-21 [global] A headless "click the button named X" hits the first X on the page
+**Context**: Stage 8 verification: removing the doctor's signature in Settings.
+**Pain**: The helper clicked the first visible "Remove" — the payment QR's, two sections above — and the clinic's
+QR was deleted on the shared tenant (restored from the seed).
+**Resolution**: In destructive steps, scope the query to the section (`section` whose heading is "Signature") or
+use a unique aria-label; after any destructive UI test, diff the shared records it could touch.
+**Applies to**: global, phoenix
+
+## 2026-11-21 [phoenix] HAPI takes client-assigned ids like `rx-…`, and a deleted id reads 410 and can be reused
+**Context**: Stage 8: the prescription code is the Provenance id (`PUT Provenance/rx-<code>`).
+**Pain**: The spec required checking first; HAPI's default client-id strategy refuses purely numeric ids.
+**Resolution**: Verified on the tenant: `PUT Provenance/rx-zztest9qxd5a` → 201; after DELETE, GET → 410 and a PUT
+recreates it. Keep client ids non-numeric (a prefix like `rx-`).
+**Applies to**: phoenix
+```

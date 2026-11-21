@@ -241,6 +241,6 @@ Practitioner, referenced from a Practitioner extension (`…/StructureDefinition
 JSON, also inside Bundles), and gives it to the doctor with `Cache-Control: private, no-store`. The slip endpoint
 embeds it as a `data:` URL only when the signature matches (D-034). The demo image is an invented scribble marked
 "Demo signature"; a real person's signature never goes on the shared tenant. **Consequence:** every image read
-decodes base64 in the Worker instead of passing HAPI's raw bytes through — measured ~250 ms for the doctor's
-signature on CT110 (one request, ≤ 100 KB), no browser-visible change otherwise.
+decodes base64 in the Worker instead of passing HAPI's raw bytes through — measured on the tenant from CT110 for
+the 21 KB payment QR: 498 ms raw vs 524 ms as JSON + decode (median of 6), i.e. about 25 ms; no other change.
 
