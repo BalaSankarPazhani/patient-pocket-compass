@@ -274,3 +274,22 @@ have been booked for a day after today are left out (history never writes the fu
 entries, ~65 s. Clearing deletes patient by patient in reference order (HAPI refuses a transaction that deletes a
 chain of visits and follow-ups, 409) as batches, then searches again without HAPI's cache and repeats until the
 tag is gone (HAPI has answered 204 to batch deletes that didn't happen).
+
+## D-038 — FHIR JSON leaves the proxy as `application/json` so the edge gzips it (2026-11-22)
+Measured on the live app (Claudio, 22 Nov): `/api/fhir` responses travel uncompressed — `application/fhir+json`, no
+`Content-Encoding`, `Patient?_count=20` 48.1 KB on the wire for 47.8 KB of JSON, the 30-day practice view 3,460 KB.
+The same Worker's `application/json` answers *are* gzipped by the host's Cloudflare edge (`/api/login-info`, 360 B
+→ `content-encoding: gzip`, 236 B; probed 22 Nov); the edge compresses by type and `application/fhir+json` isn't on
+its list. Compressing in the route instead (CompressionStream + `Content-Encoding: gzip`) is what the spec preferred,
+but the host template forbids it in `src/server.ts` ("the body gets encoded twice and renders garbled": a Worker
+compresses a body whose response names a Content-Encoding unless told `encodeBody: "manual"`), and a garbled answer
+could only be found after publishing. **Decision:** the proxy sends FHIR JSON as `application/json; charset=utf-8`
+(`clientContentType`, `src/lib/fhir-proxy.ts`), including the OperationOutcomes it writes itself; the body is the
+same FHIR JSON and the client never reads the response type. The route never compresses and never sets or forwards
+`Content-Encoding`/`Content-Length`; raw Binary images keep their image type, 204/304 have no body. Upstream,
+`fetch()` asks HAPI for gzip itself (`Patient?_count=20`: 5.9 KB on the wire for 49 KB) and decodes before the
+tenant scrubbing and the front desk's filtering. `/api/slip`, `/api/session`, `/api/verify`, `/api/sign` and
+`/api/login-info` were already `application/json`. **Expected:** the 30-day practice view's 9 requests,
+3,457 KB of JSON, become ≈ 264 KB (gzip -6 of the same bodies, measured on CT110). The edge only offers gzip here
+(a `br`-only request gets no encoding). **If the edge does not compress after publishing:** revisit with
+CompressionStream and `encodeBody: "manual"`, verified on the live host before relying on it.
