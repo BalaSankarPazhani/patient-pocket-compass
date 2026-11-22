@@ -48,6 +48,9 @@ and what is knowingly not — so nobody mistakes the prototype for a production 
   the proxy refuses the desk's writes to the Organization, Practitioner and Location anyway.
 - **Token never reaches the browser.** The browser calls `/api/fhir/*`; the server-side proxy adds the
   `Authorization` header from environment variables.
+- **Nor does the tenant segment.** HAPI names the bare tenant in error text; the proxy replaces it (and the full
+  base URL) in every response body, `Location`/`Content-Location` header and its upstream-error log line
+  (`scrubFhirText`, `src/lib/fhir-proxy.ts`). The scripts' `scrub()` does the same for every line they print.
 - **Secrets out of git.** `.env.local` only (`.gitignore` covers `*.local` but not `.env` — never create `.env`);
   never printed by scripts; never in screenshots, videos or chat.
 - **Data integrity.** Optimistic locking (`If-Match`); refusal to save SUBSETTED resources; server-side filtering;
@@ -129,6 +132,7 @@ and what is knowingly not — so nobody mistakes the prototype for a production 
 |---|---|
 | **No authentication** — the role switcher was a UI convenience; anyone with the URL could act as either role | Stage 8 (A): sign-in with a signed session cookie; the role comes from the session, not the device; the switcher is gone (D-011 superseded) |
 | **Open proxy** — `/api/fhir/*` forwarded any FHIR request, including writes and deletes, for anyone who could reach the app | Stage 8 (B): 401 without a session, Origin check on writes, no DELETE (405) or `_history`, no Provenance/AuditEvent writes, the front desk's allow-list with response filtering (D-032, D-033) |
+| **Tenant segment in HAPI error text** — `Unknown search parameter … in tenant "<id>"` passed through the proxy to the screen | Stage 9: the proxy and the scripts replace the bare segment too (tests assert its absence) |
 | **Settings without authentication** — anyone could change payment recording, the letterhead and hours, or swap the payment QR | Stage 8 (B4): Settings and the clinic's Organization/Practitioner/Location writes are the doctor's; the proxy refuses the desk |
 
 ## 4. Prescription signature (Stage 8)

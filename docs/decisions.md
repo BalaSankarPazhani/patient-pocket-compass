@@ -269,7 +269,8 @@ and ~25% new at 20–40 visits a day needs that many people. Six cast members wh
 past visits with vital signs on the trend between their authored readings and today's, and **no Conditions** (a
 repeat encounter-diagnosis would show twice in their problem list on the demo patient page). Follow-ups that would
 have been booked for a day after today are left out (history never writes the future); the unbooked share stays
-`proposed`, so the desk's "To book" list holds ~60. Seeding: ~7,900 resources in ~80 transactions of ≤ 100
+`proposed` (~60); the desk's "To book" list shows those within 14 days of today and keeps older ones behind
+"Show older (n)". Seeding: ~7,900 resources in ~80 transactions of ≤ 100
 entries, ~65 s. Clearing deletes patient by patient in reference order (HAPI refuses a transaction that deletes a
 chain of visits and follow-ups, 409) as batches, then searches again without HAPI's cache and repeats until the
 tag is gone (HAPI has answered 204 to batch deletes that didn't happen).

@@ -253,3 +253,42 @@ the final push.
   transaction that deletes a reference chain fails 409 — delete in reference order.
 - `[global]` **Scrub the bare tenant segment, not just the base URL.** Server error text names the tenant on its own.
 
+### Addendum (2026-11-22) — before release
+
+Three follow-up items from Bala on this branch: `stage9(scrub)`, `stage9(to-book)` and this docs commit.
+
+**1. Tenant scrubbing.** `src/lib/fhir-proxy.ts` gains `tenantSegments(baseUrl)` (path segments of 8+ characters
+that aren't generic words like `fhir`, `R4`, `baseR4`) and `scrubFhirText`: the base-URL rewrite, then each bare
+segment → `[tenant]`. It runs on every proxied text body (doctor and desk), `Location`/`Content-Location`, and the
+upstream-error log line (now the error's name, message and cause, scrubbed, instead of the raw error object).
+Raw Binary image bytes are not touched. `scripts/lib/fhir.mjs` gets the same rule (`scrubWith`, `<tenant>`), and
+every script's top-level failure line now goes through `scrub()`; `scrub()` no longer exits when the env is
+missing.
+- Unit tests use a made-up tenant and assert only on absence: a HAPI-style 400 (`Unknown search parameter "bogus"
+  … in tenant "<id>"`) through `proxyFhirRequest` for both roles comes back 400 without the segment and with
+  `[tenant]`; an unreachable server logs nothing containing it; generic segments are left alone;
+  `scripts/lib/fhir-scrub.test.mjs` covers `scrubWith`.
+- Live, through the dev server's proxy against the tenant, the check printed only statuses and booleans:
+  `Patient?zzbogus=1` and `Appointment?zzbogus=1` → HTTP 400, segment present **false**, `[tenant]` present true, for
+  the doctor and the front desk; `Patient?_count=1` → 200, segment absent. The dev server log didn't contain it
+  either. The segment was never printed.
+
+**2. "To book".** `toBookList(rows, today)` in `src/lib/checkout.ts` (tested): shown = window ends on or after
+today − 14 and starts on or before today + 14; older = window ended before today − 14. Overdue means the window has
+ended, as on the dashboard. Sorted by window start. Overdue rows say "· overdue"; "Show older (n)" puts the older
+ones above (they are earlier), "Hide older" folds them. Follow-ups whose window starts more than 14 days ahead are
+not listed — the spec didn't ask for them; say if you want a "later (n)" line. Same single search; the dashboard
+is unchanged and keeps its full overdue list.
+- Verified in headless Chromium on 22 Nov: 30 shown (13 overdue), "Show older (20)" → 50 rows; Book buttons for
+  the desk only; no sideways scroll at 1280 or 375; one To-book search per load. Screens:
+  `09-screens/to-book-frontdesk-1280.png`, `09-screens/to-book-doctor-375.png`.
+- A React hydration warning (session-dependent header) shows in **dev mode** on the queue page; it appears the same
+  on `main` (checked side by side), so it isn't from this branch.
+
+**Checks:** 36 files / 590 tests pass; `tsc` clean; build passes; lint 23 errors (baseline); changed files
+prettier-clean. `github/main` merged before the push.
+
+**Proposed scar-tissue entry** (replaces the `[global]` line above): `[global]` **A tenant id in the URL path is a
+secret the server will repeat on its own.** Pain: HAPI quotes the bare tenant in error diagnostics, so replacing
+the base URL isn't enough. Resolution: scrub the base URL *and* the bare segment in every proxied body, header and
+log line; test with a fake tenant and assert absence, never print the real one.

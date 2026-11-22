@@ -30,6 +30,18 @@ Stage 9 — the practice dashboard (spec 09).
   status times, diagnoses (27 SNOMED codes checked active), Invoices, follow-ups kept / missed / never booked,
   no-shows. `--dry-run`, `--clear [--dry-run]` (only the `demo-history` tag).
 
+### Changed
+- **"To book" (Appointments page)** lists follow-ups due within the next 14 days or overdue by up to 14 days,
+  soonest window first, each overdue one marked; older overdue ones sit behind **Show older (n)**. Follow-ups due
+  later than 14 days aren't listed yet. The practice dashboard keeps the full overdue list. Same one search.
+
+### Security
+- **The tenant segment no longer leaves the server.** HAPI names the bare tenant in its error text
+  (`Unknown search parameter … in tenant "<id>"`), which the base-URL rewrite missed, so a 400 could show it on
+  screen. The proxy now replaces it with `[tenant]` in every response body, `Location`/`Content-Location` and its
+  upstream-error log line; the operator scripts' `scrub()` (`<tenant>`) covers it too and every script failure line
+  goes through it. Only non-generic path segments of 8+ characters are replaced.
+
 ### Found
 - On this HAPI server a search with `_revinclude` that needs **more than one page sends its first page without the
   included resources** — the dashboard would have silently lost a page of visits; the queue's one-day search fits
