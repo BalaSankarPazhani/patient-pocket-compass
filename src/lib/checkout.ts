@@ -51,6 +51,36 @@ export function followUpRequest(appointment: FhirAppointment): FollowUpRequest |
   return { start, end, reason: appointment.reasonCode?.[0]?.text ?? "Follow-up", when };
 }
 
+/** How far either side of today the "To book" list looks (days). */
+export const TO_BOOK_DAYS = 14;
+
+export interface ToBookList<T> {
+  /** Overdue by up to 14 days, or due within the next 14 days: soonest window first. */
+  shown: T[];
+  /** Overdue by more than 14 days, behind "Show older (n)". */
+  older: T[];
+}
+
+/**
+ * The "To book" list on the Appointments page. A follow-up is overdue once its window has
+ * ended (as on the practice dashboard); those due further out than 14 days aren't listed yet.
+ */
+export function toBookList<T extends { request: FollowUpRequest }>(
+  rows: T[],
+  today: string,
+): ToBookList<T> {
+  const oldest = addDays(today, -TO_BOOK_DAYS);
+  const latest = addDays(today, TO_BOOK_DAYS);
+  const sorted = [...rows].sort(
+    (x, y) =>
+      x.request.start.localeCompare(y.request.start) || x.request.end.localeCompare(y.request.end),
+  );
+  return {
+    shown: sorted.filter((r) => r.request.end >= oldest && r.request.start <= latest),
+    older: sorted.filter((r) => r.request.end < oldest),
+  };
+}
+
 /** "Wed 2 Dec" for a clinic date. */
 export function shortDay(date: string): string {
   const [weekday, day] = formatClinicDay(date).split(", ");

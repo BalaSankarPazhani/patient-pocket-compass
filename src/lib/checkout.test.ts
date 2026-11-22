@@ -10,6 +10,7 @@ import {
   followUpRequest,
   followUpSlots,
   formatRupees,
+  toBookList,
   windowText,
 } from "./checkout";
 import type { FhirAppointment } from "./visits";
@@ -210,5 +211,29 @@ describe("the checkout transaction", () => {
     expect(() =>
       buildCheckoutTransaction({ appointment: { ...visit, status: "fulfilled" } }),
     ).toThrow();
+  });
+});
+
+describe("toBookList", () => {
+  const row = (id: string, start: string, end = start) => ({
+    id,
+    request: { start, end, reason: "Review", when: "in 2 weeks" },
+  });
+  const today = "2026-11-22";
+
+  it("lists up to 14 days overdue and 14 days ahead, soonest first; older ones apart", () => {
+    const { shown, older } = toBookList(
+      [
+        row("ahead-14", "2026-12-06", "2026-12-10"),
+        row("ahead-15", "2026-12-07", "2026-12-11"),
+        row("today", "2026-11-20", "2026-11-24"),
+        row("overdue-14", "2026-11-04", "2026-11-08"),
+        row("overdue-15", "2026-11-03", "2026-11-07"),
+        row("overdue-40", "2026-10-09", "2026-10-13"),
+      ],
+      today,
+    );
+    expect(shown.map((r) => r.id)).toEqual(["overdue-14", "today", "ahead-14"]);
+    expect(older.map((r) => r.id)).toEqual(["overdue-40", "overdue-15"]);
   });
 });
