@@ -4,6 +4,12 @@ All browser calls go to `/api/fhir/<path>` (the proxy), which forwards to `FHIR_
 `Authorization: Bearer <FHIR_AUTH_TOKEN>`. Server: HAPI FHIR 8.8.1, FHIR 4.0.1, per-account tenant on the Medblocks
 challenge server.
 
+**Content types and compression** (D-038): the browser sends `Accept: application/fhir+json` and the proxy asks HAPI
+for the same, but answers the browser with `Content-Type: application/json; charset=utf-8` (same FHIR JSON body), so
+the host's edge gzips it; `application/fhir+json` went out uncompressed. The proxy never sets or forwards
+`Content-Encoding`. Server → HAPI: `fetch()` sends `Accept-Encoding: gzip` and decodes, so the sizes quoted below as
+"gzipped" are what the browser transfers. Raw `Binary` images keep their image type.
+
 Since Stage 8 the proxy forwards only for a signed-in session (401 otherwise; 503 when sign-in isn't configured),
 needs a same-site `Origin` on POST/PUT/DELETE (403), refuses top-level DELETE (405), `_history` and any write of
 `Provenance` or `AuditEvent` (403), and applies the front desk's allow-list to every request and every transaction

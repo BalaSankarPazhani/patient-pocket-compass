@@ -1,6 +1,7 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 import {
+  clientContentType,
   proxyFhirRequest,
   rewriteBaseUrls,
   sanitizeFhirPath,
@@ -185,7 +186,7 @@ describe("FHIR proxy", () => {
       });
       const res = await proxyFhirRequest(imgRequest("Binary/abc"), "Binary/abc");
       expect(res.status).toBe(415);
-      expect(res.headers.get("content-type")).toContain("fhir+json");
+      expect(res.headers.get("content-type")).toBe("application/json; charset=utf-8");
       setup({ resourceType: "Binary", contentType: "text/html", data: btoa("<html>") });
       expect((await proxyFhirRequest(imgRequest("Binary/abc"), "Binary/abc")).status).toBe(415);
     });
@@ -230,6 +231,91 @@ describe("FHIR proxy", () => {
       expect(
         (await proxyFhirRequest(imgRequest("Binary/photo", "frontdesk"), "Binary/photo")).status,
       ).toBe(200);
+    });
+  });
+
+  describe("compression by the edge (D-038)", () => {
+    const BUNDLE = JSON.stringify({ resourceType: "Bundle", entry: [] });
+    /** HAPI's answer as fetch() hands it over: decoded, but still carrying its encoding headers. */
+    const upstream = (body: BodyInit | null, status = 200, type = "application/fhir+json") => {
+      vi.stubEnv("FHIR_BASE_URL", "https://fhir.example/r4");
+      vi.stubEnv("FHIR_AUTH_TOKEN", "tok");
+      const fetchMock = vi.fn(
+        async () =>
+          new Response(body, {
+            status,
+            headers: {
+              "content-type": `${type};charset=UTF-8`,
+              "content-encoding": "gzip",
+              "content-length": "17",
+            },
+          }),
+      );
+      vi.stubGlobal("fetch", fetchMock);
+      return fetchMock;
+    };
+    const get = (path: string, headers: Record<string, string>) =>
+      proxyFhirRequest(signedIn("doctor", `http://app/api/fhir/${path}`, { headers }), path);
+    const neverEncoded = (res: Response) => {
+      expect(res.headers.get("content-encoding")).toBeNull();
+      expect(res.headers.get("content-length")).toBeNull();
+    };
+
+    it("maps FHIR JSON to application/json and leaves other types alone", () => {
+      expect(clientContentType("application/fhir+json;charset=UTF-8")).toBe(
+        "application/json; charset=utf-8",
+      );
+      expect(clientContentType("application/json+fhir")).toBe("application/json; charset=utf-8");
+      expect(clientContentType("Application/JSON")).toBe("application/json; charset=utf-8");
+      expect(clientContentType("image/png")).toBe("image/png");
+      expect(clientContentType(null)).toBeNull();
+    });
+
+    it("gzip accepted: plain JSON body, application/json, nothing encoded by the route", async () => {
+      const fetchMock = upstream(BUNDLE);
+      const res = await get("Patient", {
+        accept: "application/fhir+json",
+        "accept-encoding": "gzip, deflate, br",
+      });
+      expect(res.headers.get("content-type")).toBe("application/json; charset=utf-8");
+      neverEncoded(res);
+      expect(await res.text()).toBe(BUNDLE);
+      // The browser's Accept-Encoding stays here; fetch() negotiates with the server itself.
+      const [, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+      expect(new Headers(init.headers).get("accept-encoding")).toBeNull();
+    });
+
+    it("gzip not accepted: the same plain response (the edge decides per request)", async () => {
+      upstream(BUNDLE);
+      const res = await get("Patient", { accept: "application/fhir+json" });
+      expect(res.headers.get("content-type")).toBe("application/json; charset=utf-8");
+      neverEncoded(res);
+      expect(await res.text()).toBe(BUNDLE);
+    });
+
+    it("image: raw Binary bytes keep their image type and are never encoded", async () => {
+      upstream(JSON.stringify({ resourceType: "Binary", contentType: "image/png", data: "AA==" }));
+      const res = await get("Binary/abc", { accept: "image/*", "accept-encoding": "gzip" });
+      expect(res.headers.get("content-type")).toBe("image/png");
+      neverEncoded(res);
+      expect(new Uint8Array(await res.arrayBuffer())).toEqual(new Uint8Array([0]));
+    });
+
+    it("empty: 204 and 304 carry no body and no encoding", async () => {
+      for (const status of [204, 304]) {
+        upstream(null, status);
+        const res = await get("Patient/1", { "accept-encoding": "gzip" });
+        expect(res.status).toBe(status);
+        neverEncoded(res);
+        expect(res.body).toBeNull();
+      }
+    });
+
+    it("errors the proxy writes itself are application/json too", async () => {
+      // Not signed in: refused before anything is forwarded.
+      const res = await proxyFhirRequest(new Request("http://app/api/fhir/Patient"), "Patient");
+      expect(res.status).toBe(401);
+      expect(res.headers.get("content-type")).toBe("application/json; charset=utf-8");
     });
   });
 

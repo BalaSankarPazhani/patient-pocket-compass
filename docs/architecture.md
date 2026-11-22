@@ -49,6 +49,10 @@ render. All query keys sit under `["patients", …]` or the visit/day keys so sa
 ## 3. Data flow and performance
 
 - **Client-side fetching** with React Query (the proxy is a relative URL, so pages fetch after hydration).
+- **Compression** (D-038): the host's Cloudflare edge gzips `application/json` (not `application/fhir+json`), so the
+  proxy sends FHIR JSON as `application/json` and every server endpoint answers in that type; no route compresses
+  or sets `Content-Encoding` itself (the host forbids it). Server → HAPI is gzipped too (`fetch()` negotiates and
+  decodes before scrubbing). Raw images go out as they are.
 - **Defaults**: data is fresh for 60 s; no refetch on window focus; no silent retries. Clinic resources are cached
   for the session.
 - **Queue**: one search — today's Appointments with `_include=Appointment:patient`,
@@ -106,7 +110,9 @@ render. All query keys sit under `["patients", …]` or the visit/day keys so sa
   visits… N" while it pages. Cached 5 minutes (`["practice", …]`), no refetch on focus; each section renders when
   its own query arrives, so one failing search doesn't blank the page. Measured (production build on CT110 against
   the seeded tenant): 30 days 8 searches, 3.6 MB JSON / 276 KB gzipped, first chart 1.5–2.1 s; 7 days 7 searches,
-  94 KB gzipped; 90 days 11 searches, 340 KB gzipped, everything in ~3.5 s.
+  94 KB gzipped; 90 days 11 searches, 340 KB gzipped, everything in ~3.5 s. Live before D-038 the JSON travelled
+  uncompressed (3,460 KB for 30 days, first chart 3.3 s); re-measured on CT110 22 Nov: 9 requests, 3,457 KB, gzip
+  -6 264 KB.
 - **Registering**: the duplicate check runs up to three small searches in parallel (given-name prefix, mobile, email),
   debounced 300 ms and cached per term, then one search for the matches' last visits.
 - **Perceived speed**: details (all eight queries) prefetched on row hover (150 ms dwell) or keyboard focus; optimistic status changes

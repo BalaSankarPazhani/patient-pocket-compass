@@ -5,6 +5,12 @@ Versions are per stage (0.x while in the challenge). Dates are IST.
 
 ## [Unreleased]
 
+### Changed
+- **FHIR responses are compressed on the way to the browser** (D-038): the proxy now sends FHIR JSON as
+  `application/json` (same body), which the host's edge gzips; `application/fhir+json` went out uncompressed.
+  Expected on the 30-day practice view: ≈ 3.4 MB → ≈ 260 KB transferred. The route itself never compresses (the
+  host forbids it); upstream, the server still fetches gzip from HAPI and decodes it before tenant scrubbing.
+
 ## [0.12.0] — 2026-11-22 — Practice dashboard
 
 Stage 9 — the practice dashboard (spec 09).
