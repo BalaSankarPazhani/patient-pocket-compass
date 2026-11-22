@@ -45,6 +45,25 @@ const BINARY_READ = /^Binary\/[A-Za-z0-9\-.]{1,64}$/;
 /** The only image types served raw. Never SVG (script inside an image). */
 export const RAW_IMAGE_TYPES = new Set(["image/png", "image/jpeg", "image/webp"]);
 
+export const JSON_CONTENT_TYPE = "application/json; charset=utf-8";
+const FHIR_JSON_TYPES = new Set([
+  "application/fhir+json",
+  "application/json+fhir",
+  "application/json",
+]);
+
+/**
+ * The Content-Type the browser gets (D-038). FHIR JSON goes out as plain `application/json`: the
+ * host's edge gzips `application/json` but passes `application/fhir+json` through uncompressed,
+ * and the host forbids compressing inside a route (src/server.ts: the body gets encoded twice).
+ * The body is the same FHIR JSON. Anything else (raw images) keeps its type.
+ */
+export function clientContentType(upstream: string | null): string | null {
+  if (!upstream) return upstream;
+  const type = upstream.split(";")[0]!.trim().toLowerCase();
+  return FHIR_JSON_TYPES.has(type) ? JSON_CONTENT_TYPE : upstream;
+}
+
 /** Returns a cleaned relative FHIR path, or null when the path is unsafe. */
 export function sanitizeFhirPath(splat: string | undefined): string | null {
   const path = (splat ?? "").replace(/^\/+/, "").replace(/\/+$/, "");
@@ -101,7 +120,7 @@ function operationOutcome(status: number, diagnostics: string): Response {
       resourceType: "OperationOutcome",
       issue: [{ severity: "error", code: "processing", diagnostics }],
     }),
-    { status, headers: { "content-type": "application/fhir+json; charset=utf-8" } },
+    { status, headers: { "content-type": JSON_CONTENT_TYPE } },
   );
 }
 
@@ -208,6 +227,9 @@ export async function proxyFhirRequest(request: Request, splat: string | undefin
     if (refusal) return operationOutcome(403, refusal);
   }
 
+  // fetch() itself asks the FHIR server for gzip and hands back decoded text, so scrubbing and
+  // filtering see plain JSON. The browser's Accept-Encoding is never forwarded, and the upstream
+  // Content-Encoding/Content-Length never come back: the edge compresses for the browser (D-038).
   let upstream: Response;
   try {
     upstream = await fetch(target, {
@@ -236,7 +258,11 @@ export async function proxyFhirRequest(request: Request, splat: string | undefin
     if (value) {
       responseHeaders.set(
         name,
-        name === "location" || name === "content-location" ? scrubFhirText(value, baseUrl) : value,
+        name === "location" || name === "content-location"
+          ? scrubFhirText(value, baseUrl)
+          : name === "content-type"
+            ? clientContentType(value)!
+            : value,
       );
     }
   }
