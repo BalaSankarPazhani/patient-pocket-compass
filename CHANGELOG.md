@@ -5,6 +5,8 @@ Versions are per stage (0.x while in the challenge). Dates are IST.
 
 ## [Unreleased]
 
+## [0.12.1] — 2026-11-22 — Compressed FHIR responses
+
 ### Changed
 - **FHIR responses are compressed on the way to the browser** (D-038): the proxy now sends FHIR JSON as
   `application/json` (same body), which the host's edge gzips; `application/fhir+json` went out uncompressed.
