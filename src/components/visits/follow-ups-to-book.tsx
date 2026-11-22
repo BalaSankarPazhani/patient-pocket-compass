@@ -16,8 +16,8 @@ import {
 } from "@/components/ui/dialog";
 import { FollowUpSlotPicker, type Slot } from "@/components/visits/follow-up-slot-picker";
 import type { Role } from "@/hooks/use-role";
-import { followUpRequest, shortDay, windowText } from "@/lib/checkout";
-import { clinicInstant, formatClinicTime } from "@/lib/clinic-time";
+import { TO_BOOK_DAYS, followUpRequest, shortDay, toBookList, windowText } from "@/lib/checkout";
+import { clinicDate, clinicInstant, formatClinicTime } from "@/lib/clinic-time";
 import { isVersionConflict } from "@/lib/fhir-client";
 import { patientDisplayName, type FhirPatient } from "@/lib/patient";
 import { clinicQuery, followUpsToBookQuery, useBookFollowUp } from "@/lib/visit-queries";
@@ -26,30 +26,37 @@ import { appointmentPatientRef, type FhirAppointment } from "@/lib/visits";
 type Proposed = FhirAppointment & { id: string };
 
 /**
- * Follow-ups the doctor asked for that nobody has booked yet ("To book"), earliest window first,
- * each with Book for the front desk. Hidden when there are none.
+ * Follow-ups the doctor asked for that nobody has booked yet ("To book"): those due within the
+ * next 14 days or overdue by up to 14 days, soonest first, each with Book for the front desk;
+ * older overdue ones behind "Show older (n)". Hidden when there are none of either.
  */
 export function FollowUpsToBook({ role, now }: { role: Role; now: Date }) {
   const query = useQuery(followUpsToBookQuery);
   const [booking, setBooking] = useState<Proposed | null>(null);
+  const [showOlder, setShowOlder] = useState(false);
   const patients = useMemo(
     () => new Map((query.data?.patients ?? []).map((p) => [p.id, p])),
     [query.data],
   );
-  const rows = useMemo(
+  const today = clinicDate(now);
+  const list = useMemo(
     () =>
-      (query.data?.appointments ?? [])
-        .map((a) => ({ a, request: followUpRequest(a) }))
-        .filter((x) => x.request)
-        .sort((x, y) => x.request!.start.localeCompare(y.request!.start)),
-    [query.data],
+      toBookList(
+        (query.data?.appointments ?? []).flatMap((a) => {
+          const request = followUpRequest(a);
+          return request ? [{ a, request }] : [];
+        }),
+        today,
+      ),
+    [query.data, today],
   );
+  const rows = showOlder ? [...list.older, ...list.shown] : list.shown;
   const patientOf = (a: FhirAppointment): FhirPatient | null => {
     const id = appointmentPatientRef(a)?.reference?.split("/").pop();
     return (id && patients.get(id)) || null;
   };
 
-  if (!query.data || rows.length === 0) return null;
+  if (!query.data || list.shown.length + list.older.length === 0) return null;
   return (
     <section
       aria-labelledby="to-book"
@@ -60,9 +67,27 @@ export function FollowUpsToBook({ role, now }: { role: Role; now: Date }) {
           To book
         </h2>
         <span className="text-sm text-muted-foreground">
-          {rows.length} follow-up{rows.length === 1 ? "" : "s"} asked for by Dr. Anu
+          {list.shown.length} follow-up{list.shown.length === 1 ? "" : "s"} due within{" "}
+          {TO_BOOK_DAYS} days or overdue
         </span>
       </div>
+      {list.older.length > 0 && (
+        <div className="border-b border-border px-4 py-2 sm:px-6">
+          <Button
+            variant="ghost"
+            className="h-10 px-2 text-sm"
+            aria-expanded={showOlder}
+            onClick={() => setShowOlder((v) => !v)}
+          >
+            {showOlder ? "Hide older" : `Show older (${list.older.length})`}
+          </Button>
+        </div>
+      )}
+      {list.shown.length === 0 && !showOlder && (
+        <p className="px-4 py-3 text-sm text-muted-foreground sm:px-6">
+          Nothing due in the next {TO_BOOK_DAYS} days.
+        </p>
+      )}
       <ul>
         {rows.map(({ a, request }) => {
           const patient = patientOf(a);
@@ -78,7 +103,10 @@ export function FollowUpsToBook({ role, now }: { role: Role; now: Date }) {
               <div className="min-w-0 flex-1">
                 <p className="truncate text-base font-medium text-foreground">{name}</p>
                 <p className="text-sm text-muted-foreground">
-                  {request!.reason} · {request!.when} · {windowText(request!)}
+                  {request.reason} · {request.when} · {windowText(request)}
+                  {request.end < today && (
+                    <span className="font-medium text-foreground"> · overdue</span>
+                  )}
                 </p>
               </div>
               {role === "front-desk" && (

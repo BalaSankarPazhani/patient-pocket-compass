@@ -1,6 +1,12 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
-import { proxyFhirRequest, rewriteBaseUrls, sanitizeFhirPath } from "./fhir-proxy";
+import {
+  proxyFhirRequest,
+  rewriteBaseUrls,
+  sanitizeFhirPath,
+  scrubFhirText,
+  tenantSegments,
+} from "./fhir-proxy";
 import { newSession, signSession, type SessionRole } from "./session";
 
 const SECRET = "proxy-test-secret";
@@ -38,6 +44,79 @@ describe("FHIR proxy", () => {
     expect(
       rewriteBaseUrls('{"url":"https://fhir.example/r4?_getpages=x"}', "https://fhir.example/r4"),
     ).toBe('{"url":"/api/fhir?_getpages=x"}');
+  });
+
+  describe("tenant scrubbing", () => {
+    // A made-up tenant: the test never names the real one, and asserts only on absence.
+    const TENANT = "Zq7tenantfixture0000000000000001";
+    const BASE = `https://fhir.example/fhir/${TENANT}`;
+
+    it("takes the tenant from the base path, never a generic word or a short segment", () => {
+      expect(tenantSegments(BASE)).toEqual([TENANT]);
+      expect(tenantSegments("https://fhir.example/fhir/R4")).toEqual([]);
+      expect(tenantSegments("https://fhir.example/baseR4")).toEqual([]);
+      expect(scrubFhirText("fhir r4 R4", "https://fhir.example/fhir/R4")).toBe("fhir r4 R4");
+    });
+
+    it("replaces the base URL and the bare segment", () => {
+      const out = scrubFhirText(`{"url":"${BASE}/Patient/1","d":"tenant \\"${TENANT}\\""}`, BASE);
+      expect(out).not.toContain(TENANT);
+      expect(out).toContain('"url":"/api/fhir/Patient/1"');
+      expect(out).toContain("[tenant]");
+    });
+
+    it("keeps a HAPI error naming the tenant from reaching the browser", async () => {
+      vi.stubEnv("FHIR_BASE_URL", BASE);
+      vi.stubEnv("FHIR_AUTH_TOKEN", "tok");
+      const hapi = {
+        resourceType: "OperationOutcome",
+        issue: [
+          {
+            severity: "error",
+            code: "processing",
+            diagnostics: `HAPI-0524: Unknown search parameter "bogus" for resource type "Patient" in tenant "${TENANT}". Valid search parameters for this search are: [_id, name]`,
+          },
+        ],
+      };
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async () => new Response(JSON.stringify(hapi), { status: 400 })),
+      );
+      for (const role of ["doctor", "frontdesk"] as const) {
+        const res = await proxyFhirRequest(
+          signedIn(role, "http://app/api/fhir/Patient?bogus=1"),
+          "Patient",
+        );
+        expect(res.status).toBe(400);
+        const body = await res.text();
+        expect(body.includes(TENANT)).toBe(false);
+        expect(body).toContain('in tenant \\"[tenant]\\"');
+      }
+    });
+
+    it("keeps the tenant out of the log when the server can't be reached", async () => {
+      vi.stubEnv("FHIR_BASE_URL", BASE);
+      vi.stubEnv("FHIR_AUTH_TOKEN", "tok");
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async () => {
+          throw new TypeError("fetch failed", { cause: new Error(`connect refused ${BASE}`) });
+        }),
+      );
+      const logged: string[] = [];
+      const spy = vi
+        .spyOn(console, "error")
+        .mockImplementation((...args: unknown[]) => void logged.push(args.map(String).join(" ")));
+      const res = await proxyFhirRequest(
+        signedIn("doctor", "http://app/api/fhir/Patient"),
+        "Patient",
+      );
+      spy.mockRestore();
+      expect(res.status).toBe(502);
+      expect(logged.length).toBeGreaterThan(0);
+      expect(logged.join("\n").includes(TENANT)).toBe(false);
+      expect((await res.text()).includes(TENANT)).toBe(false);
+    });
   });
 
   it("forwards the request with search params and the bearer token", async () => {

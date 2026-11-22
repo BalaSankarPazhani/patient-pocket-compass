@@ -14,6 +14,7 @@ import { Route as AppointmentsRouteImport } from './routes/appointments'
 import { Route as CounterRouteImport } from './routes/counter'
 import { Route as LoginRouteImport } from './routes/login'
 import { Route as PatientsRouteImport } from './routes/patients'
+import { Route as PracticeRouteImport } from './routes/practice'
 import { Route as SettingsRouteImport } from './routes/settings'
 import { Route as VerifyRouteImport } from './routes/verify'
 import { Route as ApiLoginInfoRouteImport } from './routes/api/login-info'
@@ -49,6 +50,11 @@ const LoginRoute = LoginRouteImport.update({
 const PatientsRoute = PatientsRouteImport.update({
   id: '/patients',
   path: '/patients',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PracticeRoute = PracticeRouteImport.update({
+  id: '/practice',
+  path: '/practice',
   getParentRoute: () => rootRouteImport,
 } as any)
 const SettingsRoute = SettingsRouteImport.update({
@@ -113,6 +119,7 @@ export interface FileRoutesByFullPath {
   '/counter': typeof CounterRoute
   '/login': typeof LoginRoute
   '/patients': typeof PatientsRoute
+  '/practice': typeof PracticeRoute
   '/settings': typeof SettingsRoute
   '/verify': typeof VerifyRoute
   '/api/login-info': typeof ApiLoginInfoRoute
@@ -131,6 +138,7 @@ export interface FileRoutesByTo {
   '/counter': typeof CounterRoute
   '/login': typeof LoginRoute
   '/patients': typeof PatientsRoute
+  '/practice': typeof PracticeRoute
   '/settings': typeof SettingsRoute
   '/verify': typeof VerifyRoute
   '/api/login-info': typeof ApiLoginInfoRoute
@@ -150,6 +158,7 @@ export interface FileRoutesById {
   '/counter': typeof CounterRoute
   '/login': typeof LoginRoute
   '/patients': typeof PatientsRoute
+  '/practice': typeof PracticeRoute
   '/settings': typeof SettingsRoute
   '/verify': typeof VerifyRoute
   '/api/login-info': typeof ApiLoginInfoRoute
@@ -170,6 +179,7 @@ export interface FileRouteTypes {
     | '/counter'
     | '/login'
     | '/patients'
+    | '/practice'
     | '/settings'
     | '/verify'
     | '/api/login-info'
@@ -188,6 +198,7 @@ export interface FileRouteTypes {
     | '/counter'
     | '/login'
     | '/patients'
+    | '/practice'
     | '/settings'
     | '/verify'
     | '/api/login-info'
@@ -206,6 +217,7 @@ export interface FileRouteTypes {
     | '/counter'
     | '/login'
     | '/patients'
+    | '/practice'
     | '/settings'
     | '/verify'
     | '/api/login-info'
@@ -225,6 +237,7 @@ export interface RootRouteChildren {
   CounterRoute: typeof CounterRoute
   LoginRoute: typeof LoginRoute
   PatientsRoute: typeof PatientsRoute
+  PracticeRoute: typeof PracticeRoute
   SettingsRoute: typeof SettingsRoute
   VerifyRoute: typeof VerifyRoute
   ApiLoginInfoRoute: typeof ApiLoginInfoRoute
@@ -273,6 +286,13 @@ declare module '@tanstack/react-router' {
       path: '/patients'
       fullPath: '/patients'
       preLoaderRoute: typeof PatientsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/practice': {
+      id: '/practice'
+      path: '/practice'
+      fullPath: '/practice'
+      preLoaderRoute: typeof PracticeRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/settings': {
@@ -361,6 +381,7 @@ const rootRouteChildren: RootRouteChildren = {
   CounterRoute: CounterRoute,
   LoginRoute: LoginRoute,
   PatientsRoute: PatientsRoute,
+  PracticeRoute: PracticeRoute,
   SettingsRoute: SettingsRoute,
   VerifyRoute: VerifyRoute,
   ApiLoginInfoRoute: ApiLoginInfoRoute,

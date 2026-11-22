@@ -1,0 +1,319 @@
+#!/usr/bin/env node
+// Seeds a believable past for the practice dashboard (spec 09 A): the 60 clinic days before today
+// (never today, never a future date) with ~26 finished visits a day — generated local patients
+// plus a few of the demo cast — each an Appointment (fulfilled, token), an Encounter (finished,
+// with arrived → triaged → in-progress → finished times), its diagnoses (Conditions) and an
+// Invoice; follow-ups the doctor asked for, kept, missed or never booked; and no-shows. The cast's
+// visits get vital signs and no Conditions (their problems are already on record).
+// See lib/demo-history.mjs for the shape of the history.
+//
+// Every resource carries meta.tag https://phoenix-clinic.lovable.app/tag|demo-history.
+//
+//   set -a; source .env.local; set +a
+//   node scripts/seed-demo-history.mjs --dry-run         # plan and count; writes nothing
+//   node scripts/seed-demo-history.mjs                   # write it (refuses if history exists)
+//   node scripts/seed-demo-history.mjs --clear --dry-run # what --clear would delete
+//   node scripts/seed-demo-history.mjs --clear           # delete only demo-history resources
+//
+// Writes go in transaction Bundles of at most 100 entries.
+import { randomUUID } from "node:crypto";
+
+import { clinicRefs } from "./lib/clinic.mjs";
+import { MRN_SYSTEM, findCastPatient, loadCast } from "./lib/demo-cast.mjs";
+import { clinicDateOf } from "./lib/demo-day-clear.mjs";
+import {
+  HISTORY_TAG,
+  chunkUnits,
+  historyEntries,
+  planHistory,
+  planHistoryClear,
+  sessionsByWeekday,
+} from "./lib/demo-history.mjs";
+import { ID_SYSTEM, TOKEN_SYSTEM, fhir, scrub, searchAll } from "./lib/fhir.mjs";
+
+/** Cast members whose authored story allows a past visit or two in the window. */
+const CAST_WITH_HISTORY = ["SWC-0103", "SWC-0104", "SWC-0105", "SWC-0106", "SWC-0107", "SWC-0110"];
+const DEFAULT_FEE = 250;
+const q = encodeURIComponent;
+let requests = 0;
+
+async function call(method, path, opts) {
+  requests += 1;
+  return fhir(method, path, opts);
+}
+async function searchEvery(path) {
+  // Never from HAPI's search cache: --clear re-checks what is left right after deleting.
+  const out = await searchAll(path, 200, { "cache-control": "no-cache" });
+  requests += Math.max(1, Math.ceil(out.length / 500));
+  return out;
+}
+
+function parseArgs() {
+  const args = process.argv.slice(2);
+  const known = ["--clear", "--dry-run"];
+  const unknown = args.filter((a) => !known.includes(a));
+  if (unknown.length) throw new Error(`unknown argument ${unknown[0]}`);
+  return { clear: args.includes("--clear"), dryRun: args.includes("--dry-run") };
+}
+
+async function clear({ dryRun }) {
+  // HAPI has answered 204 to batch DELETEs that did not persist, so search again after each
+  // round and repeat until nothing tagged is left (or a round makes no progress).
+  let before = Infinity;
+  for (let round = 1; ; round++) {
+    const { problems, units, counts, total, from, to } = await planHistoryClear(searchEvery);
+    if (problems.length) {
+      console.error("refusing to clear history: nothing deleted.");
+      for (const p of problems.slice(0, 20)) console.error(`  ${p}`);
+      process.exit(1);
+    }
+    const summary = Object.entries(counts)
+      .map(([t, n]) => `${n} ${t}`)
+      .join(", ");
+    console.log(`demo-history: ${total} resources (${summary}), ${from ?? "-"} to ${to ?? "-"}`);
+    if (dryRun || !total) return;
+    if (total >= before) {
+      console.error(`round ${round}: ${total} still there after deleting; stopping.`);
+      process.exitCode = 1;
+      return;
+    }
+    before = total;
+    await deleteUnits(units, total);
+  }
+}
+
+async function deleteUnits(units, total) {
+  // A batch runs its entries in order; each patient's resources are already in a safe order.
+  const chunks = chunkUnits(units, 100);
+  let done = 0;
+  const failed = [];
+  for (const chunk of chunks) {
+    const { body } = await call("POST", "", {
+      body: {
+        resourceType: "Bundle",
+        type: "batch",
+        entry: chunk.map((r) => ({
+          request: { method: "DELETE", url: `${r.resourceType}/${r.id}` },
+        })),
+      },
+    });
+    body.entry.forEach((res, n) => {
+      if (!/^2\d\d/.test(res.response?.status ?? "")) {
+        const why = res.response?.outcome?.issue?.[0]?.diagnostics ?? res.response?.status;
+        failed.push(`${chunk[n].resourceType}/${chunk[n].id}: ${scrub(String(why)).slice(0, 160)}`);
+      }
+    });
+    done += chunk.length;
+    process.stdout.write(`\rdeleted ${done - failed.length}/${total}`);
+  }
+  console.log("");
+  if (failed.length) {
+    console.error(`${failed.length} not deleted:`);
+    for (const f of failed.slice(0, 20)) console.error(`  ${f}`);
+  }
+}
+
+async function seed({ dryRun }) {
+  const today = clinicDateOf(new Date().toISOString());
+  const existing = await call(
+    "GET",
+    `Appointment?_tag=${q(`${HISTORY_TAG.system}|${HISTORY_TAG.code}`)}&_summary=count`,
+  );
+  if (existing.body?.total && !dryRun) {
+    throw new Error(`history already seeded (${existing.body.total} appointments); --clear first`);
+  }
+
+  const clinic = await clinicRefs();
+  requests += 1;
+  const role = await call(
+    "GET",
+    `PractitionerRole?identifier=${q(`${ID_SYSTEM}|sheikh-rahman-frontdesk`)}&_include=PractitionerRole:practitioner`,
+  );
+  const desk = role.body?.entry?.find((e) => e.resource.resourceType === "Practitioner")?.resource;
+  if (!desk) throw new Error("front desk Practitioner missing: run seed-clinic.mjs first");
+  const frontDesk = { reference: `Practitioner/${desk.id}`, display: "Mr. Sheikh Rahman" };
+  const location = (await call("GET", clinic.location.reference)).body;
+  const org = (await call("GET", clinic.organization.reference)).body;
+  const feeExt = org.extension?.find((e) => e.url.endsWith("/default-fee"));
+  const fee = feeExt?.valueMoney?.value ?? DEFAULT_FEE;
+  const mode = org.extension?.find((e) => e.url.endsWith("/payment-recording"))?.valueCode ?? "off";
+  const sessions = sessionsByWeekday(location.hoursOfOperation);
+
+  // Continue the SWC- MRN series after the highest one on the server.
+  const withMrn = await searchEvery(
+    `Patient?identifier=${q(`${MRN_SYSTEM}|`)}&_elements=identifier&_count=500`,
+  );
+  const highest = Math.max(
+    110,
+    ...withMrn
+      .flatMap((p) => p.identifier ?? [])
+      .filter((i) => i.system === MRN_SYSTEM)
+      .map((i) => Number(/^SWC-(\d+)$/.exec(i.value ?? "")?.[1] ?? 0)),
+  );
+
+  const castFile = await loadCast();
+  const cast = [];
+  for (const mrn of CAST_WITH_HISTORY) {
+    const entry = castFile.patients.find((p) => p.mrn === mrn);
+    const patient = await findCastPatient(mrn);
+    requests += 1;
+    if (!entry || !patient)
+      throw new Error(`cast patient ${mrn} missing: run seed-demo-patients.mjs`);
+    cast.push({ mrn, entry, patient, todays: castFile.todaysVitals?.[mrn], today });
+  }
+
+  const plan = planHistory({ today, sessions, cast, firstMrn: highest + 1 });
+  const { days } = plan;
+
+  // Tokens continue after Phoenix appointments already on a day (e.g. a demo day).
+  const inWindow = await searchEvery(
+    `Appointment?date=ge${q(`${days[0]}T00:00:00+05:30`)}&date=lt${q(`${today}T00:00:00+05:30`)}` +
+      `&_elements=identifier,start&_count=500`,
+  );
+  const tokenOffset = {};
+  for (const a of inWindow) {
+    const t = a.identifier?.find((i) => i.system === TOKEN_SYSTEM)?.value;
+    const m = /^(\d{4}-\d{2}-\d{2})\/(\d+)$/.exec(t ?? "");
+    if (m) tokenOffset[m[1]] = Math.max(tokenOffset[m[1]] ?? 0, Number(m[2]));
+  }
+
+  const { patientUnits, visitUnits } = historyEntries(plan, {
+    clinic,
+    frontDesk,
+    fee,
+    tokenOffset,
+  });
+  report(plan, { today, fee, mode, tokenOffset, patientUnits, visitUnits });
+  if (dryRun) return;
+
+  // Commit: patients, then visits in date order. A reference is the committed id, or the
+  // urn:uuid of an entry in the same transaction.
+  const committed = new Map();
+  const urns = new Map();
+  const urn = (key) => {
+    if (!urns.has(key)) urns.set(key, `urn:uuid:${randomUUID()}`);
+    return urns.get(key);
+  };
+  const total = [...patientUnits, ...visitUnits].reduce((s, u) => s + u.length, 0);
+  let written = 0;
+  const started = Date.now();
+  for (const chunk of [...chunkUnits(patientUnits, 100), ...chunkUnits(visitUnits, 100)]) {
+    const inChunk = new Set(chunk.map((e) => e.key));
+    const ref = (key) => {
+      if (committed.has(key)) return { reference: committed.get(key) };
+      if (inChunk.has(key)) return { reference: urn(key) };
+      throw new Error(`reference to ${key} before it was written`);
+    };
+    const bundle = {
+      resourceType: "Bundle",
+      type: "transaction",
+      entry: chunk.map((e) => ({
+        fullUrl: urn(e.key),
+        resource: e.build(ref),
+        request: { method: "POST", url: e.resourceType },
+      })),
+    };
+    const { body } = await call("POST", "", { body: bundle });
+    body.entry.forEach((res, n) => {
+      const loc = res.response?.location ?? "";
+      const [type, id] = loc.replace(/^.*?\b([A-Z][A-Za-z]+\/[^/]+)\/_history.*$/, "$1").split("/");
+      if (!type || !id) throw new Error(`no location for ${chunk[n].key}`);
+      committed.set(chunk[n].key, `${type}/${id}`);
+    });
+    written += chunk.length;
+    process.stdout.write(`\rwritten ${written}/${total} resources`);
+  }
+  const secs = Math.round((Date.now() - started) / 1000);
+  console.log(`\nseeded history: ${written} resources in ${requests} requests, ${secs} s`);
+}
+
+const pct = (a, b) => (b ? `${Math.round((100 * a) / b)}%` : "-");
+const median = (xs) => {
+  const s = [...xs].sort((a, b) => a - b);
+  return s.length ? s[Math.floor(s.length / 2)] : null;
+};
+
+function report(plan, { today, fee, mode, tokenOffset, patientUnits, visitUnits }) {
+  const { days, patients, visits, proposals } = plan;
+  const done = visits.filter((v) => v.status === "fulfilled");
+  const firstSeen = new Map();
+  for (const v of done) if (!firstSeen.has(v.patientKey)) firstSeen.set(v.patientKey, v.date);
+  const windowStats = (n) => {
+    const from = days[Math.max(0, days.length - n)];
+    const vs = done.filter((v) => v.date >= from);
+    const isNew = vs.filter((v) => firstSeen.get(v.patientKey) === v.date).length;
+    return `${vs.length} visits, ${pct(isNew, vs.length)} new`;
+  };
+  const booked = visits.filter((v) => v.type !== "WALKIN");
+  const weekday = {};
+  for (const v of done) {
+    const wd = new Date(`${v.date}T00:00:00Z`).getUTCDay();
+    weekday[wd] = (weekday[wd] ?? 0) + 1;
+  }
+  const dayCount = {};
+  for (const d of days) {
+    const wd = new Date(`${d}T00:00:00Z`).getUTCDay();
+    dayCount[wd] = (dayCount[wd] ?? 0) + 1;
+  }
+  const perWeekday = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
+    .map((n, i) => (dayCount[i] ? `${n} ${(weekday[i] / dayCount[i]).toFixed(1)}` : null))
+    .filter(Boolean)
+    .join(" · ");
+  const outcome = (o) => proposals.filter((p) => p.outcome === o).length;
+  const passed = proposals.filter((p) => p.end < today);
+  const counts = {};
+  let bytes = 0;
+  for (const e of [...patientUnits, ...visitUnits].flat()) {
+    counts[e.resourceType] = (counts[e.resourceType] ?? 0) + 1;
+    bytes += JSON.stringify(e.build((k) => ({ reference: `urn:uuid:${k}` }))).length;
+  }
+  const resources = Object.values(counts).reduce((a, b) => a + b, 0);
+  console.log(
+    `window: ${days[0]} to ${days[days.length - 1]} (${days.length} clinic days; today ${today} excluded)`,
+  );
+  console.log(
+    `patients: ${patients.length} generated (${patients[0]?.mrn} to ${patients.at(-1)?.mrn}) + ${plan.castPatients.length} cast`,
+  );
+  console.log(
+    `visits: ${done.length} fulfilled, ${visits.length - done.length} no-shows (${pct(visits.length - done.length, booked.length)} of booked), walk-ins ${pct(done.filter((v) => v.type === "WALKIN").length, done.length)}`,
+  );
+  console.log(`per weekday (avg): ${perWeekday}`);
+  console.log(
+    `last 7 days: ${windowStats(6)} · last 30 days: ${windowStats(26)} · whole window: ${windowStats(days.length)}`,
+  );
+  console.log(
+    `median wait ${median(done.map((v) => v.calledIn - v.arrived))} min (p90 ${[...done.map((v) => v.calledIn - v.arrived)].sort((a, b) => a - b)[Math.floor(done.length * 0.9)]}, at 50+ ${done.filter((v) => v.calledIn - v.arrived >= 50).length}), median consult ${median(done.map((v) => v.finished - v.calledIn))} min`,
+  );
+  console.log(
+    `follow-ups: ${proposals.length} asked; window passed: ${passed.length} (kept ${pct(passed.filter((p) => p.outcome === "kept").length, passed.length)}, missed ${pct(passed.filter((p) => p.outcome === "noshow").length, passed.length)}, unbooked ${pct(passed.filter((p) => p.outcome === "proposed").length, passed.length)}); all: kept ${outcome("kept")}, missed ${outcome("noshow")}, proposed ${outcome("proposed")}`,
+  );
+  console.log(
+    `payments: fee ₹${fee} (setting now: ${mode}), waived ${done.filter((v) => v.payment.amount === 0).length}, cash ${done.filter((v) => v.payment.method === "cash").length}, UPI ${done.filter((v) => v.payment.method === "upi").length}`,
+  );
+  const offsets = Object.entries(tokenOffset);
+  if (offsets.length)
+    console.log(
+      `tokens continue after existing ones on: ${offsets.map(([d, n]) => `${d} (${n})`).join(", ")}`,
+    );
+  console.log(
+    `resources: ${resources} (${Object.entries(counts)
+      .map(([t, n]) => `${n} ${t}`)
+      .join(", ")}), ~${(bytes / 1e6).toFixed(1)} MB JSON`,
+  );
+  console.log(
+    `transactions: ${chunkUnits(patientUnits, 100).length + chunkUnits(visitUnits, 100).length}`,
+  );
+}
+
+async function main() {
+  const { clear: wantClear, dryRun } = parseArgs();
+  const started = Date.now();
+  if (wantClear) await clear({ dryRun });
+  else await seed({ dryRun });
+  console.log(`${requests} requests, ${Math.round((Date.now() - started) / 1000)} s`);
+}
+
+main().catch((error) => {
+  console.error(`seed-demo-history failed: ${scrub(error.message)}`);
+  process.exit(1);
+});

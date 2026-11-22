@@ -662,3 +662,147 @@ export async function postBatch(
     );
   });
 }
+
+// ---------------------------------------------------------------------------------------------
+// The practice dashboard (spec 09 B): analytics read straight from the operational server
+
+const PRACTICE_PAGE_SIZE = 1000; // HAPI's largest page
+
+/**
+ * A period's visits: the Encounters whose Appointment starts in [start, end). Anchored on the
+ * Appointment's date through a chained search — never `Encounter?date`, which is period overlap
+ * (an unfinished visit matches every later day) — and not `Appointment?…&_revinclude=Encounter`
+ * either: when a search needs more than one page, HAPI sends the first page without its
+ * revincluded resources, silently dropping up to a page of visits (measured, spec 09).
+ */
+export function buildPracticeVisitsUrl(start: string, end: string): string {
+  const params = new URLSearchParams();
+  params.append("appointment.date", `ge${start}`);
+  params.append("appointment.date", `lt${end}`);
+  params.append("_elements", "status,statusHistory,subject");
+  params.append("_count", String(PRACTICE_PAGE_SIZE));
+  return `${PROXY}/Encounter?${params.toString()}`;
+}
+
+/** Diagnoses recorded at visits in [start, end): the code and when, nothing else. */
+export function buildPracticeDiagnosesUrl(start: string, end: string): string {
+  const params = new URLSearchParams();
+  params.append("category", "encounter-diagnosis");
+  params.append("recorded-date", `ge${start}`);
+  params.append("recorded-date", `lt${end}`);
+  params.append("_elements", "code,recordedDate");
+  params.append("_count", String(PRACTICE_PAGE_SIZE));
+  return `${PROXY}/Condition?${params.toString()}`;
+}
+
+/**
+ * Every follow-up the doctor asked for, with what became of it: the window, the status, the day
+ * it was booked for and the patient (the participant's display is the name the overdue list
+ * shows). Proposed follow-ups have no date, so this is not limited to a period.
+ */
+export function buildPracticeFollowUpsUrl(): string {
+  const params = new URLSearchParams();
+  params.append("appointment-type", "FOLLOWUP");
+  params.append("_elements", "status,start,requestedPeriod,reasonCode,participant");
+  params.append("_count", String(PRACTICE_PAGE_SIZE));
+  return `${PROXY}/Appointment?${params.toString()}`;
+}
+
+/** Patients with any Appointment before `before`: who counts as returning. Ids only. */
+export function buildSeenBeforeUrl(before: string): string {
+  const params = new URLSearchParams();
+  params.append("_has:Appointment:patient:date", `lt${before}`);
+  params.append("_elements", "id");
+  params.append("_count", String(PRACTICE_PAGE_SIZE));
+  return `${PROXY}/Patient?${params.toString()}`;
+}
+
+/**
+ * Payments recorded in [start, end): balanced Invoices with their date, and the amount and
+ * method only when the clinic records amounts (paid-flag mode asks for nothing about money).
+ */
+export function buildPracticeInvoicesUrl(start: string, end: string, amounts: boolean): string {
+  const params = new URLSearchParams();
+  params.append("date", `ge${start}`);
+  params.append("date", `lt${end}`);
+  params.append("status", "balanced");
+  params.append("_elements", amounts ? "date,totalGross,note" : "date");
+  params.append("_count", String(PRACTICE_PAGE_SIZE));
+  return `${PROXY}/Invoice?${params.toString()}`;
+}
+
+/**
+ * No-show rates for periods, as counts only: per period, the booked appointments whose day has
+ * come (fulfilled, no-show or still at the clinic) and the no-shows. One batch, `_summary=count`.
+ */
+export function buildNoShowCountsBatch(
+  periods: { start: string; end: string }[],
+): BatchRequestBundle {
+  const get = (extra: string, p: { start: string; end: string }) => {
+    const params = new URLSearchParams();
+    params.append("date", `ge${p.start}`);
+    params.append("date", `lt${p.end}`);
+    return {
+      request: {
+        method: "GET" as const,
+        url: `Appointment?${params.toString()}&${extra}&_summary=count`,
+      },
+    };
+  };
+  return {
+    resourceType: "Bundle",
+    type: "batch",
+    entry: periods.flatMap((p) => [
+      get("appointment-type=ROUTINE,FOLLOWUP&status=fulfilled,noshow,arrived,checked-in", p),
+      get("status=noshow", p),
+    ]),
+  };
+}
+
+/** Posts a batch of `_summary=count` searches; the totals in order. */
+export async function postCountBatch(bundle: BatchRequestBundle): Promise<number[]> {
+  const response = await fhirFetch<Bundle>(PROXY, {
+    method: "POST",
+    headers: { "Content-Type": "application/fhir+json" },
+    body: JSON.stringify(bundle),
+  });
+  if (response.resourceType !== "Bundle") {
+    throw new FhirRequestError(200, "The FHIR server returned an unexpected response.");
+  }
+  return (response.entry ?? []).map((e) => {
+    const status = Number.parseInt(e.response?.status ?? "200", 10);
+    if (status >= 400) throw new FhirRequestError(status, statusMessage(status));
+    const total = (e.resource as Bundle | undefined)?.total;
+    if (typeof total !== "number") {
+      throw new FhirRequestError(200, "The FHIR server didn't send a count.");
+    }
+    return total;
+  });
+}
+
+/**
+ * Every page of a search, like searchAll, reporting the running count after each page (for
+ * "Loading visits… 1,240" on long ranges).
+ */
+export async function searchPages<T extends { resourceType?: string }>(
+  url: string,
+  onPage?: (loaded: number) => void,
+): Promise<FhirSearchResult<T>> {
+  const resources: T[] = [];
+  let next: string | null = url;
+  let pages = 0;
+  while (next && pages < MAX_PAGES) {
+    const bundle: Bundle = await fhirFetch<Bundle>(next, {
+      headers: { "Cache-Control": "no-cache" },
+    });
+    if (bundle.resourceType !== "Bundle") {
+      throw new FhirRequestError(200, "The FHIR server returned an unexpected response.");
+    }
+    for (const e of bundle.entry ?? []) if (e.resource) resources.push(e.resource as T);
+    const link = bundle.link?.find((l) => l.relation === "next")?.url ?? null;
+    next = link && link.startsWith(PROXY) ? link : null;
+    pages += 1;
+    onPage?.(resources.length);
+  }
+  return { resources, truncated: Boolean(next) };
+}

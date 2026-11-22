@@ -244,3 +244,33 @@ embeds it as a `data:` URL only when the signature matches (D-034). The demo ima
 decodes base64 in the Worker instead of passing HAPI's raw bytes through — measured on the tenant from CT110 for
 the 21 KB payment QR: 498 ms raw vs 524 ms as JSON + decode (median of 6), i.e. about 25 ms; no other change.
 
+## D-036 — Practice analytics in the browser, straight from the operational FHIR server (2026-11-21)
+The doctor wants to know how the practice is doing (visits, waits, busy hours, diagnoses, follow-ups). For one
+clinic — a few thousand visits a quarter — a second database or a warehouse is more moving parts than the question
+needs (Medblocks newsletter, 20 Nov: step one is enough until it isn't). **Decision:** `/practice` queries FHIR
+directly and counts in the browser: ~8 slim searches per range (`_elements` on every one; counts as `_summary=count`
+in one batch; patients seen before as ids via `_has`), cached 5 minutes. Visits are anchored on the Appointment's
+date through a chained search (`Encounter?appointment.date=`), because `Encounter?date` matches period overlap and
+because HAPI sends the first page of a multi-page `_revinclude` search without its includes. **Budget:** spec 09
+asked ≤ 1.5 MB of uncompressed JSON for the 30-day view; with comparisons that isn't reachable on HAPI (each visit's
+Encounter is ~1 KB, a third of it `meta`; GraphQL is off). Bala chose to judge it on transferred (gzipped) bytes:
+≈ 280 KB for 30 days, 8 searches, first chart ≈ 2 s. **When this stops being enough:** many clinics, or more than
+~20k visits a quarter (the 90-day view already moves ~4.5 MB uncompressed), or questions across clinics — then add
+an analytics store fed from FHIR (a lake / `$export` into columnar tables, as Sidharth's article describes) and
+keep the operational server for care.
+
+## D-037 — Demo history from a seed with its own tag (2026-11-21)
+A dashboard over one demo day shows nothing. **Decision:** `scripts/seed-demo-history.mjs` writes 60 clinic days
+before today (never today or later) of finished visits shaped exactly as the app writes them, every resource tagged
+`demo-history` — a tag of its own, so `seed-demo-day.mjs --clear` (which starts from `demo`-tagged Appointments;
+tested) can never touch history, and `--clear` of history deletes only that tag and never a cast Patient.
+Generated patients continue the `SWC-` series; ~450 rather than ~350, because "new" means a patient's first visit
+and ~25% new at 20–40 visits a day needs that many people. Six cast members whose stories allow it get one or two
+past visits with vital signs on the trend between their authored readings and today's, and **no Conditions** (a
+repeat encounter-diagnosis would show twice in their problem list on the demo patient page). Follow-ups that would
+have been booked for a day after today are left out (history never writes the future); the unbooked share stays
+`proposed` (~60); the desk's "To book" list shows those within 14 days of today and keeps older ones behind
+"Show older (n)". Seeding: ~7,900 resources in ~80 transactions of ≤ 100
+entries, ~65 s. Clearing deletes patient by patient in reference order (HAPI refuses a transaction that deletes a
+chain of visits and follow-ups, 409) as batches, then searches again without HAPI's cache and repeats until the
+tag is gone (HAPI has answered 204 to batch deletes that didn't happen).

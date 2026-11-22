@@ -38,7 +38,7 @@ flowchart LR
 | FHIR client | `src/lib/fhir-client.ts` | Every URL the browser builds; fetch wrapper; error mapping (`FhirRequestError`, version conflicts) |
 | Domain logic | `src/lib/patient.ts`, `patient-match.ts`, `clinical.ts`, `visits.ts`, `vitals-entry.ts`, `reminders.ts`, `finish-visit.ts`, `medicines.ts`, `dosage.ts`, `investigations.ts`, `checkout.ts`, `clinic-settings.ts`, `visit-record.ts`, `dictation.ts`, `dictate-medicines.ts`, `clinic-time.ts`, `counter.ts`, `images.ts` | Pure functions with tests: validation (incl. mobile, email, partial and estimated birth dates), resource building, duplicate-check ranking, vitals by LOINC, clinical ranges and flags, problem/finding grouping, labs grouping, today-vs-last tiles, visit transitions and stages, vitals entry and correction (limits, °F→°C, BMI, the transaction Bundles), the "Check during this visit" rules and their Finish-visit actions, medicine catalogue search, structured dosage (FHIR Dosage, plain-words instruction), investigations (ServiceRequest), send out and recall, the finish-visit transaction (with the follow-up), checkout (slots, booking a follow-up, Invoice, the transaction), clinic settings and identity (letterhead, links, opening hours) on the Organization / Practitioner / Location, the visit record for checkout and the slip, clinic-local time and hours-aware slots, swimlane grouping, the patient-facing payloads and their 60 s auto-clear, image size/crop maths and type sniffing (plus the small canvas re-encoder), dictated medicines → draft rows |
 | Query layer | `src/lib/patient-queries.ts`, `visit-queries.ts` | React Query option factories (shared keys), mutations, optimistic updates, prefetch |
-| Proxy | `src/lib/fhir-proxy.ts` | Checks the session (401), the `Origin` of writes (403) and the role policy (`access-policy.ts`), then forwards to `FHIR_BASE_URL`, adds `Authorization`, forwards selected headers (`If-Match`, `ETag`, …), rewrites absolute server URLs in responses to `/api/fhir`, filters the front desk's responses; reads `GET Binary/<id>` as FHIR JSON (restricted → 403 for the desk) and serves an `<img>` the decoded bytes (PNG/JPEG/WebP only) |
+| Proxy | `src/lib/fhir-proxy.ts` | Checks the session (401), the `Origin` of writes (403) and the role policy (`access-policy.ts`), then forwards to `FHIR_BASE_URL`, adds `Authorization`, forwards selected headers (`If-Match`, `ETag`, …), rewrites absolute server URLs in responses to `/api/fhir` and replaces the bare tenant segment (`[tenant]`) in bodies, headers and its log line, filters the front desk's responses; reads `GET Binary/<id>` as FHIR JSON (restricted → 403 for the desk) and serves an `<img>` the decoded bytes (PNG/JPEG/WebP only) |
 | Sign-in, policy, signature | `src/lib/session.ts`, `access-policy.ts`, `login.ts`, `slip.ts`, `rx-signature.ts`; server-only `auth-server.ts`, `fhir-server.ts`, `slip-server.ts` | Session cookie sign/verify and password digests (Web Crypto); the per-role allow-list and response filter; the browser's session query and safe `next` redirects; the slip cut to what it shows. What is signed (`slipCanonical`), the code, the Provenance and AuditEvent, the public verdict. All pure and tested except the server-only modules, which read env and talk to FHIR |
 | Data | `src/data/medicines.json` | Demo medicine catalogue (generic names, adult default doses), bundled; written by Claudio |
 | Operator scripts | `scripts/*.mjs` | Seeding and demo data; Node built-ins only |
@@ -94,6 +94,19 @@ render. All query keys sit under `["patients", …]` or the visit/day keys so sa
   PUT Provenance). A failure leaves the visit finished ("Not signed — tap to retry"). The doctor's Today's note
   shows the signature state (one `/api/slip` request, only for a visit finished today).
 - **Verifying** (`/verify`, public): one `GET /api/verify` (the server: one GET Provenance, one batch).
+- **Practice dashboard** (`/practice`, doctor only; D-036): analytics read straight from the operational FHIR
+  server and counted in the browser (`practice-stats.ts`), no warehouse. For a range (7/30/90 days, plus the period
+  before for comparisons) it sends, in parallel and only once the role is known: the period's visits and the
+  previous period's (`Encounter?appointment.date=…`, statusHistory + subject), the diagnoses of both periods
+  (`Condition?…&_elements=code,recordedDate`), one `batch` of four `_summary=count` searches (no-show rates), every
+  follow-up (`Appointment?appointment-type=FOLLOWUP`), who was seen before (`Patient?_has:…`) and, unless payment
+  recording is Off, the period's Invoices (amounts only in amounts mode). Visits are anchored on the Appointment's
+  date through a chained search — not `Encounter?date` (period overlap) and not `_revinclude` (HAPI drops the
+  first page's includes when a search pages). Pages of 1000 (HAPI's maximum); the 90-day view shows "Loading
+  visits… N" while it pages. Cached 5 minutes (`["practice", …]`), no refetch on focus; each section renders when
+  its own query arrives, so one failing search doesn't blank the page. Measured (production build on CT110 against
+  the seeded tenant): 30 days 8 searches, 3.6 MB JSON / 276 KB gzipped, first chart 1.5–2.1 s; 7 days 7 searches,
+  94 KB gzipped; 90 days 11 searches, 340 KB gzipped, everything in ~3.5 s.
 - **Registering**: the duplicate check runs up to three small searches in parallel (given-name prefix, mobile, email),
   debounced 300 ms and cached per term, then one search for the matches' last visits.
 - **Perceived speed**: details (all eight queries) prefetched on row hover (150 ms dwell) or keyboard focus; optimistic status changes

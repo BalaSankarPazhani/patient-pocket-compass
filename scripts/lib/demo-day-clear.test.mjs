@@ -194,6 +194,32 @@ group("planClear", () => {
   });
 });
 
+group("planClear and the history seed (spec 09 A8)", () => {
+  const HISTORY = [{ system: "https://phoenix-clinic.lovable.app/tag", code: "demo-history" }];
+  const history = (r) => ({ ...r, meta: { tag: HISTORY } });
+
+  it("clearing a demo day never selects history on the same day", async () => {
+    const data = [
+      ...twoDays(),
+      history(appt("h25-1", "2026-11-25T09:30:00+05:30", { status: "fulfilled" })),
+      history(enc("eh25-1", "h25-1", "2026-11-25T09:30:00+05:30", "2026-11-25T09:50:00+05:30")),
+      history(obs("oh25-1", "eh25-1")),
+    ];
+    const { problems, order } = await planClear("2026-11-25", fakeServer(data).search);
+    expect(problems).toEqual([]);
+    expect(order.map((r) => r.id)).toEqual(["o25-1", "e25-1", "a25-1"]);
+  });
+
+  it("a day with only history has nothing to clear", async () => {
+    const data = [
+      history(appt("h24-1", "2026-11-24T09:30:00+05:30", { status: "fulfilled" })),
+      history(enc("eh24-1", "h24-1", "2026-11-24T09:30:00+05:30", "2026-11-24T09:50:00+05:30")),
+    ];
+    const { order } = await planClear("2026-11-24", fakeServer(data).search);
+    expect(order).toEqual([]);
+  });
+});
+
 group("checkDay", () => {
   it("refuses an Encounter whose Appointment is dated another day", () => {
     const a20 = appt("a20-2", "2026-11-20T17:45:00+05:30");

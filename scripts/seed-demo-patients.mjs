@@ -14,7 +14,7 @@
 //   node scripts/seed-demo-patients.mjs --clear   # delete only demo-cast resources
 import { clinicRefs } from "./lib/clinic.mjs";
 import { MRN_SYSTEM, loadCast, vitalSignObservations } from "./lib/demo-cast.mjs";
-import { ID_SYSTEM, TAG_SYSTEM, fhir, searchAll } from "./lib/fhir.mjs";
+import { ID_SYSTEM, TAG_SYSTEM, fhir, scrub, searchAll } from "./lib/fhir.mjs";
 
 const CAST_TAG = { system: TAG_SYSTEM, code: "demo-cast", display: "Phoenix demo cast" };
 const META = { tag: [CAST_TAG] };
@@ -327,7 +327,7 @@ async function seedPatient(p, clinic, counts, droppedCodes) {
         return ["Condition", r.outcome];
       } catch (error) {
         if (hadNoCoding || !/HTTP 4\d\d/.test(error.message)) throw error;
-        droppedCodes.push(`${p.mrn} ${c.code} ${c.text}: ${error.message}`);
+        droppedCodes.push(`${p.mrn} ${c.code} ${c.text}: ${scrub(error.message)}`);
         const r = await upsert(
           conditionResource(p, c, subject, clinic, { withCoding: false }),
           conds,
@@ -432,6 +432,6 @@ async function main() {
 }
 
 main().catch((error) => {
-  console.error(`seed-demo-patients failed: ${error.message}`);
+  console.error(`seed-demo-patients failed: ${scrub(error.message)}`);
   process.exit(1);
 });

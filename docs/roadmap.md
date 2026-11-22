@@ -18,7 +18,7 @@ Plan to the Medblocks FHIR challenge: demo-ready **Nov 25 (T-7)**, video **Dec 1
 | 6 | Prescribing: medicine catalogue, structured dosage, reminder actions, investigations, send out and recall | 0.9.0 | ✅ |
 | **7** | **Front desk and patient-facing: swimlanes, Show to patient / counter screen, letterhead and hours (Part 1); payment QR and images (2); patient photo (3); dictating medicines (4)** | 0.10.0 | 📝 Parts 1–4 in review |
 | **8** | **Login and roles the server enforces (Part 1); slip openings audited, prescriptions signed (Provenance + server HMAC), the signature image restricted (2); public verification `/verify` (3)** | 0.11.0 | 📝 Parts 1–3 in review |
-| 9 | Dashboards — next | — | ⏳ planned |
+| **9** | **Practice dashboard (doctor): visits, waits, busy hours, diagnoses, follow-ups, money by setting; 60-day demo history** | — | 📝 in review |
 | 10 | Waiting-room TV; MedGemma "check during this visit" (optional, off by default) — if time | — | ⏳ if time |
 | H | Hardening: accessibility pass, performance audit on the live app, empty/error states, tenant clean, docs final | 1.0.0 | ⏳ Nov 28–30 |
 | V | Demo video (≈3 min, one clinic evening), README final, submission | — | ⏳ Dec 1–2 |

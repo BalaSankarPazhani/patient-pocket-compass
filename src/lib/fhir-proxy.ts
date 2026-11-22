@@ -65,6 +65,36 @@ export function rewriteBaseUrls(text: string, baseUrl: string, proxyBase = PROXY
   return out;
 }
 
+/** Path words that name a FHIR endpoint, not a tenant, and are safe to leave in text. */
+const GENERIC_SEGMENT = /^(fhir|r[345]|baser[345]|api|v\d+|default)$/i;
+
+/**
+ * The tenant part of the FHIR base: path segments that aren't generic words. HAPI names the
+ * bare tenant in its own error text (`… in tenant "<id>"`), which the base-URL rewrite misses.
+ * Short segments are left alone so ordinary words in records are never touched.
+ */
+export function tenantSegments(baseUrl: string): string[] {
+  let path: string;
+  try {
+    path = new URL(baseUrl).pathname;
+  } catch {
+    return [];
+  }
+  return path.split("/").filter((s) => s.length >= 8 && !GENERIC_SEGMENT.test(s));
+}
+
+export const TENANT_PLACEHOLDER = "[tenant]";
+
+/**
+ * Everything the proxy passes on or logs: absolute FHIR URLs point at the proxy, and the bare
+ * tenant segment never leaves the server.
+ */
+export function scrubFhirText(text: string, baseUrl: string, proxyBase = PROXY_BASE): string {
+  let out = rewriteBaseUrls(text, baseUrl, proxyBase);
+  for (const segment of tenantSegments(baseUrl)) out = out.split(segment).join(TENANT_PLACEHOLDER);
+  return out;
+}
+
 function operationOutcome(status: number, diagnostics: string): Response {
   return new Response(
     JSON.stringify({
@@ -188,7 +218,10 @@ export async function proxyFhirRequest(request: Request, splat: string | undefin
     });
   } catch (error) {
     const timedOut = error instanceof Error && error.name === "TimeoutError";
-    console.error("FHIR proxy upstream error", error);
+    const detail = error instanceof Error ? `${error.name}: ${error.message}` : "failed";
+    const cause =
+      error instanceof Error && error.cause instanceof Error ? ` (${error.cause.message})` : "";
+    console.error("FHIR proxy upstream error", scrubFhirText(detail + cause, baseUrl));
     return operationOutcome(
       timedOut ? 504 : 502,
       timedOut
@@ -203,9 +236,7 @@ export async function proxyFhirRequest(request: Request, splat: string | undefin
     if (value) {
       responseHeaders.set(
         name,
-        name === "location" || name === "content-location"
-          ? rewriteBaseUrls(value, baseUrl)
-          : value,
+        name === "location" || name === "content-location" ? scrubFhirText(value, baseUrl) : value,
       );
     }
   }
@@ -261,7 +292,7 @@ export async function proxyFhirRequest(request: Request, splat: string | undefin
     if (filtered.forbidden) return operationOutcome(403, "The front desk can't read this record.");
     if (filtered.body !== json) text = JSON.stringify(filtered.body);
   }
-  return new Response(rewriteBaseUrls(text, baseUrl), {
+  return new Response(scrubFhirText(text, baseUrl), {
     status: upstream.status,
     headers: responseHeaders,
   });

@@ -58,18 +58,26 @@ function KolamStrip() {
 
 const navItem = "inline-flex min-h-11 items-center gap-2 rounded-full px-3 text-base";
 
-export type Section = "queue" | "patients" | "appointments" | "settings";
+export type Section = "queue" | "patients" | "appointments" | "practice" | "settings";
 
-const SECTIONS: { value: Section; label: string; to: "/" | "/patients" | "/appointments" }[] = [
+const SECTIONS: {
+  value: Section;
+  label: string;
+  to: "/" | "/patients" | "/appointments" | "/practice";
+  doctorOnly?: boolean;
+}[] = [
   { value: "queue", label: "Queue", to: "/" },
   { value: "patients", label: "Patients", to: "/patients" },
   { value: "appointments", label: "Appointments", to: "/appointments" },
+  // The practice dashboard is the doctor's (spec 09 C); the route sends the desk to the queue.
+  { value: "practice", label: "Practice", to: "/practice", doctorOnly: true },
 ];
 
 /** The nav section a path belongs to. A patient page belongs to where it was opened from. */
 function sectionFor(pathname: string, from: unknown): Section {
   if (pathname.startsWith("/patients")) return "patients";
   if (pathname.startsWith("/appointments")) return "appointments";
+  if (pathname.startsWith("/practice")) return "practice";
   if (pathname.startsWith("/settings")) return "settings";
   if (pathname.startsWith("/patient/") && (from === "patients" || from === "appointments")) {
     return from;
@@ -197,7 +205,7 @@ export function AppShell({ children, title }: { children: ReactNode; title?: str
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1 lg:ml-auto">
             <nav aria-label="Main">
               <ul className="flex flex-wrap items-center gap-1">
-                {SECTIONS.map((item) => (
+                {SECTIONS.filter((item) => !item.doctorOnly || role === "doctor").map((item) => (
                   <li key={item.value}>
                     <Link
                       to={item.to}
