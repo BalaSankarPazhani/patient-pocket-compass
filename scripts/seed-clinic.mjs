@@ -21,7 +21,7 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { ID_SYSTEM, ensureByIdentifier, fhir } from "./lib/fhir.mjs";
+import { ID_SYSTEM, ensureByIdentifier, fhir, scrub } from "./lib/fhir.mjs";
 
 const SD = "https://phoenix-clinic.lovable.app/StructureDefinition/";
 const REGISTRATION_SYSTEM = "https://phoenix-clinic.lovable.app/id/registration";
@@ -333,6 +333,6 @@ async function main() {
 }
 
 main().catch((error) => {
-  console.error(`seed-clinic failed: ${error.message}`);
+  console.error(`seed-clinic failed: ${scrub(error.message)}`);
   process.exit(1);
 });

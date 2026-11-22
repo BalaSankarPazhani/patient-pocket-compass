@@ -11,7 +11,7 @@ import { readFile, stat } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { fhir } from "./lib/fhir.mjs";
+import { fhir, scrub } from "./lib/fhir.mjs";
 
 const PHOTO_ORIGIN = "https://phoenix-clinic.lovable.app";
 const MAX_BYTES = 100 * 1024;
@@ -60,7 +60,7 @@ async function main() {
       console.log(`set       ${label} -> ${file}`);
     } catch (error) {
       failures += 1;
-      console.error(`failed    ${patientId}: ${error.message}`);
+      console.error(`failed    ${patientId}: ${scrub(error.message)}`);
     }
   }
   if (!apply) console.log("Dry run. Re-run with --apply to write.");
@@ -68,6 +68,6 @@ async function main() {
 }
 
 main().catch((error) => {
-  console.error(`seed-photos failed: ${error.message}`);
+  console.error(`seed-photos failed: ${scrub(error.message)}`);
   process.exit(1);
 });

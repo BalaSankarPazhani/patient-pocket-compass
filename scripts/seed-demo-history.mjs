@@ -314,6 +314,6 @@ async function main() {
 }
 
 main().catch((error) => {
-  console.error(`seed-demo-history failed: ${error.message}`);
+  console.error(`seed-demo-history failed: ${scrub(error.message)}`);
   process.exit(1);
 });

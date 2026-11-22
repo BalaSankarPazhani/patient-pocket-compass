@@ -27,7 +27,7 @@ import { fileURLToPath } from "node:url";
 import { clinicRefs } from "./lib/clinic.mjs";
 import { displayName, findCastPatient, loadCast, vitalSignObservations } from "./lib/demo-cast.mjs";
 import { dayBounds, describe, planClear } from "./lib/demo-day-clear.mjs";
-import { TAG_SYSTEM, TOKEN_SYSTEM, fhir, searchAll } from "./lib/fhir.mjs";
+import { TAG_SYSTEM, TOKEN_SYSTEM, fhir, scrub, searchAll } from "./lib/fhir.mjs";
 
 const OFFSET_MIN = 330; // Asia/Kolkata, no DST
 const MINUTE = 60_000;
@@ -306,6 +306,6 @@ async function main() {
 }
 
 main().catch((error) => {
-  console.error(`seed-demo-day failed: ${error.message}`);
+  console.error(`seed-demo-day failed: ${scrub(error.message)}`);
   process.exit(1);
 });

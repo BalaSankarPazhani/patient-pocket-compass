@@ -17,13 +17,32 @@ function config() {
   return { base, auth: /^bearer\s/i.test(token) ? token : `Bearer ${token}` };
 }
 
-/** Removes the server address from text so errors can be printed safely. */
-export function scrub(text) {
-  const { base } = config();
+const GENERIC_SEGMENT = /^(fhir|r[345]|baser[345]|api|v\d+|default)$/i;
+
+/** The tenant part of the base path (same rule as tenantSegments in src/lib/fhir-proxy.ts). */
+export function tenantSegments(base) {
+  let path;
+  try {
+    path = new URL(base).pathname;
+  } catch {
+    return [];
+  }
+  return path.split("/").filter((s) => s.length >= 8 && !GENERIC_SEGMENT.test(s));
+}
+
+/** Removes the server address and the bare tenant segment from text, for `base`. */
+export function scrubWith(text, base) {
   const variants = [base, base.replace(/^https:/, "http:"), base.replace(/^http:/, "https:")];
   let out = String(text);
   for (const v of variants) out = out.split(v).join("<FHIR>");
+  for (const segment of tenantSegments(base)) out = out.split(segment).join("<tenant>");
   return out;
+}
+
+/** Removes the server address and the tenant from text so errors can be printed safely. */
+export function scrub(text) {
+  const base = process.env.FHIR_BASE_URL?.trim().replace(/\/+$/, "");
+  return base ? scrubWith(text, base) : String(text);
 }
 
 /**
