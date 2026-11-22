@@ -5,6 +5,8 @@ Versions are per stage (0.x while in the challenge). Dates are IST.
 
 ## [Unreleased]
 
+## [0.12.0] — 2026-11-22 — Practice dashboard
+
 Stage 9 — the practice dashboard (spec 09).
 
 ### Added
