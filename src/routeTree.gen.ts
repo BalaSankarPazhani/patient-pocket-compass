@@ -25,6 +25,7 @@ import { Route as ApiVerifyRouteImport } from './routes/api/verify'
 import { Route as PatientIdRouteImport } from './routes/patient.$id'
 import { Route as ApiFhirIndexRouteImport } from './routes/api/fhir/index'
 import { Route as ApiFhirSplatRouteImport } from './routes/api/fhir/$'
+import { Route as ApiNetworkDiscoverRouteImport } from './routes/api/network/discover'
 import { Route as ApiSignEncounterIdRouteImport } from './routes/api/sign/$encounterId'
 import { Route as ApiSlipEncounterIdRouteImport } from './routes/api/slip/$encounterId'
 import { Route as VisitEncounterIdPrintRouteImport } from './routes/visit.$encounterId.print'
@@ -109,6 +110,11 @@ const ApiFhirSplatRoute = ApiFhirSplatRouteImport.update({
   path: '/api/fhir/$',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiNetworkDiscoverRoute = ApiNetworkDiscoverRouteImport.update({
+  id: '/api/network/discover',
+  path: '/api/network/discover',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiSignEncounterIdRoute = ApiSignEncounterIdRouteImport.update({
   id: '/api/sign/$encounterId',
   path: '/api/sign/$encounterId',
@@ -141,6 +147,7 @@ export interface FileRoutesByFullPath {
   '/api/verify': typeof ApiVerifyRoute
   '/patient/$id': typeof PatientIdRoute
   '/api/fhir/$': typeof ApiFhirSplatRoute
+  '/api/network/discover': typeof ApiNetworkDiscoverRoute
   '/api/sign/$encounterId': typeof ApiSignEncounterIdRoute
   '/api/slip/$encounterId': typeof ApiSlipEncounterIdRoute
   '/visit/$encounterId/print': typeof VisitEncounterIdPrintRoute
@@ -162,6 +169,7 @@ export interface FileRoutesByTo {
   '/api/verify': typeof ApiVerifyRoute
   '/patient/$id': typeof PatientIdRoute
   '/api/fhir/$': typeof ApiFhirSplatRoute
+  '/api/network/discover': typeof ApiNetworkDiscoverRoute
   '/api/sign/$encounterId': typeof ApiSignEncounterIdRoute
   '/api/slip/$encounterId': typeof ApiSlipEncounterIdRoute
   '/visit/$encounterId/print': typeof VisitEncounterIdPrintRoute
@@ -184,6 +192,7 @@ export interface FileRoutesById {
   '/api/verify': typeof ApiVerifyRoute
   '/patient/$id': typeof PatientIdRoute
   '/api/fhir/$': typeof ApiFhirSplatRoute
+  '/api/network/discover': typeof ApiNetworkDiscoverRoute
   '/api/sign/$encounterId': typeof ApiSignEncounterIdRoute
   '/api/slip/$encounterId': typeof ApiSlipEncounterIdRoute
   '/visit/$encounterId/print': typeof VisitEncounterIdPrintRoute
@@ -207,6 +216,7 @@ export interface FileRouteTypes {
     | '/api/verify'
     | '/patient/$id'
     | '/api/fhir/$'
+    | '/api/network/discover'
     | '/api/sign/$encounterId'
     | '/api/slip/$encounterId'
     | '/visit/$encounterId/print'
@@ -228,6 +238,7 @@ export interface FileRouteTypes {
     | '/api/verify'
     | '/patient/$id'
     | '/api/fhir/$'
+    | '/api/network/discover'
     | '/api/sign/$encounterId'
     | '/api/slip/$encounterId'
     | '/visit/$encounterId/print'
@@ -249,6 +260,7 @@ export interface FileRouteTypes {
     | '/api/verify'
     | '/patient/$id'
     | '/api/fhir/$'
+    | '/api/network/discover'
     | '/api/sign/$encounterId'
     | '/api/slip/$encounterId'
     | '/visit/$encounterId/print'
@@ -271,6 +283,7 @@ export interface RootRouteChildren {
   ApiVerifyRoute: typeof ApiVerifyRoute
   PatientIdRoute: typeof PatientIdRoute
   ApiFhirSplatRoute: typeof ApiFhirSplatRoute
+  ApiNetworkDiscoverRoute: typeof ApiNetworkDiscoverRoute
   ApiSignEncounterIdRoute: typeof ApiSignEncounterIdRoute
   ApiSlipEncounterIdRoute: typeof ApiSlipEncounterIdRoute
   VisitEncounterIdPrintRoute: typeof VisitEncounterIdPrintRoute
@@ -391,6 +404,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiFhirSplatRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/network/discover': {
+      id: '/api/network/discover'
+      path: '/api/network/discover'
+      fullPath: '/api/network/discover'
+      preLoaderRoute: typeof ApiNetworkDiscoverRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/sign/$encounterId': {
       id: '/api/sign/$encounterId'
       path: '/api/sign/$encounterId'
@@ -431,6 +451,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiVerifyRoute: ApiVerifyRoute,
   PatientIdRoute: PatientIdRoute,
   ApiFhirSplatRoute: ApiFhirSplatRoute,
+  ApiNetworkDiscoverRoute: ApiNetworkDiscoverRoute,
   ApiSignEncounterIdRoute: ApiSignEncounterIdRoute,
   ApiSlipEncounterIdRoute: ApiSlipEncounterIdRoute,
   VisitEncounterIdPrintRoute: VisitEncounterIdPrintRoute,
