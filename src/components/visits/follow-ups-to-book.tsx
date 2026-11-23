@@ -76,6 +76,7 @@ export function FollowUpsToBook({ now }: { now: Date }) {
         >
           <span className="min-w-0 flex-1 text-base text-foreground">
             <span className="font-display text-2xl">Follow-ups to book</span>
+            <span className="sr-only">: </span>
             <span className="ml-2 inline-block text-sm text-muted-foreground">
               <span className="font-medium text-foreground">{overdue} overdue</span>,{" "}
               {list.shown.length - overdue} due soon

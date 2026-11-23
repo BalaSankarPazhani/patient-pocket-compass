@@ -164,6 +164,9 @@ export function buildPatientSearchUrl(name: string): string {
   const params = new URLSearchParams({
     _count: String(PAGE_SIZE),
     _sort: "given,_id",
+    // HAPI leaves Bundle.total out of a first page unless asked (measured: ~same time with it);
+    // the subtitle, "50 of 474" and the end of paging need it.
+    _total: "accurate",
     _elements: LIST_ELEMENTS,
   });
   const term = patientSearchTerm(name);

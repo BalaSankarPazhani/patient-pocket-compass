@@ -76,6 +76,7 @@ describe("patient search", () => {
     expect(url.searchParams.get("_elements")).toBe("name,gender,birthDate,photo,identifier");
     expect(url.searchParams.get("name")).toBe("ma");
     expect(url.searchParams.get("_sort")).toBe("given,_id");
+    expect(url.searchParams.get("_total")).toBe("accurate");
   });
 
   it("searches the MRN for SWC-…, with or without the dash, and the name otherwise", () => {
