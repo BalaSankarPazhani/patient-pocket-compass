@@ -224,10 +224,15 @@ export interface SlotDay {
   times: string[];
 }
 
+/** An overdue follow-up (its window has passed) is offered this many open days from today. */
+export const OVERDUE_BOOKING_DAYS = 14;
+
 /**
  * The days of the requested window that can still be booked, each with its open slots (the same
  * sessions and steps as booking, from the clinic's opening hours). Days already past, closed days and
- * days with no slot left are left out.
+ * days with no slot left are left out. When the whole window has passed (an overdue follow-up,
+ * spec 09c B), the next 14 open days from today are offered instead, so the follow-up itself is
+ * booked.
  */
 export function followUpSlots(
   request: Pick<FollowUpRequest, "start" | "end">,
@@ -236,6 +241,15 @@ export function followUpSlots(
 ): SlotDay[] {
   const out: SlotDay[] = [];
   const today = clinicDate(now);
+  if (request.end < today) {
+    // Up to 10 weeks ahead, so a clinic open only a few days a week still gets its 14 days.
+    for (let i = 0; i < 70 && out.length < OVERDUE_BOOKING_DAYS; i++) {
+      const date = addDays(today, i);
+      const times = availableSlots(date, hours, now);
+      if (times.length) out.push({ date, times });
+    }
+    return out;
+  }
   let end = request.end;
   // A window that falls only on closed days (e.g. "Sunday") widens to the next open day.
   let anyOpen = false;

@@ -2,7 +2,7 @@ import { useId, useMemo } from "react";
 
 import { Label } from "@/components/ui/label";
 import { followUpSlots, shortDay, type FollowUpRequest } from "@/lib/checkout";
-import { clinicInstant, formatClinicTime } from "@/lib/clinic-time";
+import { clinicDate, clinicInstant, formatClinicTime } from "@/lib/clinic-time";
 import { useClinicProfile } from "@/lib/visit-queries";
 import { cn } from "@/lib/utils";
 
@@ -14,7 +14,8 @@ export interface Slot {
 /**
  * Picks a day inside the doctor's requested window and a time in the clinic's opening hours (the
  * same 15-minute slots as booking). Days already past, closed or with no slot left aren't offered;
- * a window of closed days only widens to the next open day.
+ * a window of closed days only widens to the next open day, and a window wholly past (an overdue
+ * follow-up) offers the next 14 open days from today.
  */
 export function FollowUpSlotPicker({
   request,
@@ -32,16 +33,25 @@ export function FollowUpSlotPicker({
   const days = useMemo(() => followUpSlots(request, now, hours), [request, now, hours]);
   const day = days.find((d) => d.date === value?.date) ?? null;
 
+  const overdue = request.end < clinicDate(now);
+
   if (days.length === 0) {
     return (
       <p className="text-base text-muted-foreground">
-        The requested days have passed. Book a regular appointment instead.
+        {overdue
+          ? "No open slots in the coming weeks. Check the clinic's opening hours in Settings."
+          : "The requested days have passed. Book a regular appointment instead."}
       </p>
     );
   }
 
   return (
     <div className="space-y-3">
+      {overdue && (
+        <p className="text-sm text-muted-foreground">
+          The requested days have passed. Choose one of the next {days.length} open days.
+        </p>
+      )}
       <div role="radiogroup" aria-label="Day" className="flex flex-wrap gap-2">
         {days.map((d) => (
           <button

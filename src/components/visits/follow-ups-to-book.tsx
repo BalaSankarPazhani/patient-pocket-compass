@@ -186,7 +186,11 @@ function BookFollowUpForm({
         </DialogTitle>
         <DialogDescription className="text-base">
           {request
-            ? `${request.reason}, ${request.when}: ${windowText(request)}. The token is given on the day, at check-in.`
+            ? `${request.reason}, ${
+                request.end < clinicDate(now)
+                  ? `was due by ${shortDay(request.end)}`
+                  : `${request.when}: ${windowText(request)}`
+              }. The token is given on the day, at check-in.`
             : "This follow-up has no requested window."}
         </DialogDescription>
       </DialogHeader>

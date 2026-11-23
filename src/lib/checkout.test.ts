@@ -68,6 +68,19 @@ describe("the follow-up request", () => {
     expect(days[1]!.times).not.toContain("13:00");
   });
 
+  it("offers the next 14 open days from today once the whole window has passed", () => {
+    // Mon 23 Nov 2026, 10:00 IST; the clinic is closed on Sundays.
+    const at = new Date("2026-11-23T04:30:00Z");
+    const am = [{ start: "09:00", end: "13:00" }];
+    const hours = { mon: am, tue: am, wed: am, thu: am, fri: am, sat: am, sun: [] };
+    const days = followUpSlots({ start: "2026-11-14", end: "2026-11-18" }, at, hours);
+    expect(days).toHaveLength(14);
+    expect(days[0]).toMatchObject({ date: "2026-11-23" });
+    expect(days[0]!.times[0]).toBe("10:15");
+    expect(days.map((d) => d.date)).not.toContain("2026-11-29");
+    expect(days.at(-1)!.date).toBe("2026-12-08");
+  });
+
   it("skips the clinic's closed days, and widens a closed-days-only window to the next open day", () => {
     const both = [
       { start: "09:00", end: "13:00" },
