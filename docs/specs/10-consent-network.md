@@ -169,8 +169,8 @@ with standard FHIR resources, and makes the server enforce it.
 - **security.md**: the consent model, server enforcement, what the demo simulates (no real ABDM gateway, demo ABHA
   formats, consent captured at the counter instead of the patient's phone/OTP), purpose limitation (not in
   statistics); production steps: ABDM HIU/HIP integration, consent artefacts signed by the consent manager, OTP.
-- **decisions.md**: D-044 network simulated server-side, records linked not merged; D-045 consent as FHIR `Consent`,
-  enforced in the proxy and `/api/shared`; D-046 shared records excluded from statistics and from the clinic's own
+- **decisions.md**: D-045 network simulated server-side, records linked not merged; D-046 consent as FHIR `Consent`,
+  enforced in the proxy and `/api/shared`; D-047 shared records excluded from statistics and from the clinic's own
   record.
 - **fhir-api.md, architecture.md, requirements.md, roadmap.md** (after the challenge: real ABDM; sharing *out* to the
   patient's PHR app; emergency access is not part of ABDM and stays out), **CHANGELOG**.
