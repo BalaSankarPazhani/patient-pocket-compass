@@ -411,6 +411,22 @@ export function buildSmokingStatusUrl(patientId: string): string {
   return `${PROXY}/Observation?patient=${encodeURIComponent(patientId)}&code=${SMOKING_STATUS_LOINC}&_sort=-date&_count=1`;
 }
 
+/**
+ * The patient's newest finished Encounter, with what "Print latest prescription" needs: the same
+ * search /api/slip uses to decide which slip the front desk may open (latestFinishedSearch in
+ * slip.ts; a test keeps the two equal).
+ */
+export function buildLatestPrescriptionUrl(patientId: string): string {
+  const params = new URLSearchParams({
+    patient: patientId,
+    status: "finished",
+    _sort: "-date",
+    _count: "1",
+    _elements: "id,appointment,period",
+  });
+  return `${PROXY}/Encounter?${params.toString()}`;
+}
+
 /** LOINC 34108-1, Outpatient Note: the type of the note saved when a visit is finished. */
 export const OUTPATIENT_NOTE_LOINC = "34108-1";
 

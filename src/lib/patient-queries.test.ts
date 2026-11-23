@@ -10,6 +10,7 @@ import {
   mergePatientPages,
   nextPatientPage,
   patientQuery,
+  latestPrescriptionQuery,
   prefetchPatientDetails,
   recentEncountersQuery,
   smokingStatusQuery,
@@ -89,7 +90,7 @@ describe("patient detail queries", () => {
     expect(urls).toHaveLength(8);
   });
 
-  it("prefetches only the patient and vitals for the front desk (spec 08 B4)", async () => {
+  it("prefetches only the patient, vitals and latest slip for the front desk (08 B4, 10b)", async () => {
     const urls: string[] = [];
     vi.stubGlobal(
       "fetch",
@@ -106,9 +107,13 @@ describe("patient detail queries", () => {
     prefetchPatientDetails(client, "p1", "front-desk");
     await vi.waitFor(() => expect(client.getQueryData(vitalsQuery("p1").queryKey)).toBeDefined());
     await new Promise((r) => setTimeout(r, 20));
-    expect(urls).toHaveLength(2);
+    expect(urls).toHaveLength(3);
     expect(urls[0]).toBe("/api/fhir/Patient/p1");
     expect(urls[1]).toMatch(/^\/api\/fhir\/Observation\?/);
+    expect(urls[2]).toBe(
+      "/api/fhir/Encounter?patient=p1&status=finished&_sort=-date&_count=1&_elements=id%2Cappointment%2Cperiod",
+    );
+    expect(client.getQueryData(latestPrescriptionQuery("p1").queryKey)).toBeNull();
   });
 });
 

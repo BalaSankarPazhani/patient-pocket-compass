@@ -11,6 +11,7 @@ import {
   buildConditionsUrl,
   buildLabsUrl,
   buildLatestObservationUrl,
+  buildLatestPrescriptionUrl,
   buildMedicationsUrl,
   buildRecentEncountersUrl,
   buildSmokingStatusUrl,
@@ -22,6 +23,7 @@ import {
   type PatientPage,
 } from "./fhir-client";
 import type { FhirPatient } from "./patient";
+import { latestPrescription } from "./slip";
 
 export const patientDetailKey = (id: string) => ["patients", "detail", id] as const;
 
@@ -101,6 +103,15 @@ export function visitNoteQuery(patientId: string, encounterId: string) {
   });
 }
 
+/** The visit whose slip the front desk may print from the patient page (spec 10b), or null. */
+export function latestPrescriptionQuery(id: string) {
+  return queryOptions({
+    queryKey: [...patientDetailKey(id), "latest-prescription"],
+    queryFn: async () =>
+      latestPrescription(await searchBundleResources(buildLatestPrescriptionUrl(id))),
+  });
+}
+
 /**
  * Warms the cache with every query the details page starts with for this role (history views and
  * a finished visit's note load only when needed). Fresh cached queries are not refetched. prefetchQuery
@@ -113,7 +124,8 @@ export function prefetchPatientDetails(
 ): void {
   void queryClient.prefetchQuery(patientQuery(id));
   void queryClient.prefetchQuery(vitalsQuery(id));
-  // The front desk's page shows the patient and vitals only (spec 08 B4).
+  // The front desk's page shows the patient and vitals only (spec 08 B4), and its latest slip.
+  if (role === "front-desk") void queryClient.prefetchQuery(latestPrescriptionQuery(id));
   if (role !== "doctor") return;
   void queryClient.prefetchQuery(conditionsQuery(id));
   void queryClient.prefetchQuery(medicationsQuery(id));

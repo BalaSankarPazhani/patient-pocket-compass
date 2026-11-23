@@ -133,6 +133,12 @@ describe("what each role may do (B2)", () => {
     ["GET Observation?encounter=e1,e2&category=vital-signs&_sort=_id&_count=1000", 200, 200],
     ["GET Appointment?supporting-info=Encounter/e1,Encounter/e2&_sort=_id&_count=1000", 200, 200],
     ["GET Patient?_id=p1,p2&_elements=name,gender,birthDate,photo&_count=2", 200, 200],
+    // The desk's "Print latest prescription" asks which visit is the latest (10b).
+    [
+      "GET Encounter?patient=p1&status=finished&_sort=-date&_count=1&_elements=id,appointment,period",
+      200,
+      200,
+    ],
     // Binary: images by id; the desk never stores one outside a patient transaction.
     ["GET Binary/b1", 200, 200],
     ["GET Binary?_id=b1", 200, 403],
