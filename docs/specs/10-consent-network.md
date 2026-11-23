@@ -313,8 +313,119 @@ by id with the Part 3 cleanup.
 
 ### Part 2 (D, E)
 
-_To be filled in._
+**What changed**
+
+- **D1** `patient.ts`: optional **ABHA address or number** (validated by `src/lib/abha.ts`; `@abdm` → "Demo: use
+  name@sbx"; stored normalised as identifier `…/id/abha-demo`) and an optional **Address** line (`address[0].text`;
+  a structured address that reads the same is kept untouched). The form gets both fields.
+- **D2** On the patient page, for a patient with an ABHA (or a link), a **From other facilities** section
+  (`src/components/network/other-facilities.tsx`): **Look for records at other facilities** → not found / the found
+  card ("Records found at Synthea General Hospital — E. Nader, born 1973, male. 26 visits, 27 conditions, …,
+  1991–2025.") → **Confirm it's the patient** / **Not this person** (`POST /api/network/not-this-person`, audited).
+  Shown to both roles (both may call discover).
+- **D3** Demo OTP without server memory (`src/lib/network-token.ts`): `POST /api/network/otp` start → a random
+  6-digit code + an HMAC-signed challenge (local patient, ABHA, challenge id, digest of the code, 5 min); the staff
+  page passes the code straight to the counter window (or the same-screen view on **Show the patient's phone**) and
+  never renders it. Verify counts wrong tries from the OTP AuditEvents (entity name = challenge id), so 3 wrong →
+  429 even if the old challenge is replayed; right → a signed **link proof** (15 min) that `POST /api/consent` needs
+  for a patient who isn't linked yet.
+- **E** The consent screen (`consent-step.tsx`, counter payloads `otp` / `consent` in `counter.ts`, rendered in
+  `patient-view.tsx`): the three presets + **Don't share** + **Choose in detail…** (details, record types, sensitive,
+  from 2 y / 5 y / all, this visit / 30 days / 1 year, the patient or someone for them with relationship and name),
+  a summary line, **Patient agreed** / **Patient declined**. The counter follows the staff screen live and stays up
+  5 minutes for these two screens (others: 1 minute). `POST /api/consent` (`consent-server.ts`) builds one
+  transaction: `RelatedPerson` (guardian), `Consent`, `PUT Patient` with `If-Match` (link + ticked details), the
+  AuditEvent. Declined: AuditEvent only; the card says "Patient declined to share".
+
+**Choices / deviations (please check)**
+
+1. **Address field added to the form** — not in Task D, but the tour and Verification 1 register a walk-in "with an
+   Auroville address" and assert it, and the form had no address. One optional line.
+2. **Pressing a preset selects it and shows a summary**; **Patient agreed** records it. "Don't share" records the
+   decline at once.
+3. **Copying the name replaces the local name** with the network one (e.g. "Eliseo ZZTest-Nader" became "Eliseo
+   Laverne Nader"), as "copied demographics" says. Consequence: a ZZTest name doesn't survive linking, so cleanup
+   goes by id (operations.md T-1 now says how).
+4. The OTP challenge's **code digest, not the code**, is in the token; the token is readable base64 but carries the
+   ABHA, not the network id.
 
 ### Part 3 (F, G, H)
 
-_To be filled in._
+**What changed**
+
+- **F** `GET /api/shared/<localPatientId>` (doctor only, 403 for the desk): batch 1 = the Patient + its Consents;
+  picks the newest Consent in force (active, TREAT, inside its period by the server clock); batch 2 = only the
+  permitted classes for the linked network patient, with `_elements` and the data period; drops denied codes and
+  anything dated before the period, on the server (`src/lib/shared-records.ts`); returns display rows; writes a
+  `shared-read` AuditEvent with purpose TREAT. The doctor's panel: header "Shared by the patient · for treatment ·
+  until 24 Dec 2026", "Not part of Swasthya's record. Copy anything you rely on into your note.", groups with each
+  item's facility and date (newest 8 per group shown, with a count). Placed after Labs, apart from Swasthya's own
+  sections; nothing is merged into problems, medicines, reminders, charts, slip or dashboard (D-047). The query runs
+  once per page opening (`staleTime 0`, no focus refetch, never prefetched).
+- **G** **Withdraw sharing** (both roles, confirmed): `POST /api/consent/<id>/withdraw` → inactive, period ends now,
+  link kept, AuditEvent; the panel goes at once. Expired or withdrawn → "Sharing ended on 24 Nov 2026 — ask the
+  patient to share again" + **Ask to share again** (the consent screen; no new OTP for a linked patient). The desk
+  sees the status line (`GET /api/consent?patient=`), never records. "This visit only" ends at the next clinic
+  midnight.
+- **H** README (assumption + tour link), help (desk "Link an ABHA and ask to share records", doctor "Records from
+  other facilities", privacy, tour step 7 for Eliseo Nader), security.md (controls + the counter-consent gap),
+  decisions D-046, D-047, fhir-api (endpoints, Consent shape, audit subtypes), architecture (routes, data flow, §8),
+  requirements CL-48…50 and out of scope, roadmap (stage 10, after-the-challenge ABDM), operations (T-1 cleanup of
+  linked records), CHANGELOG. Recent visits' "not connected" note replaced.
+
+**⚠ Needs your decision before 0.15.0 goes live — the tour shows an empty panel.** Eliseo Nader's latest Synthea
+record is **18 Sep 2025**, more than 12 months ago, so **Share recent records only** shares nothing: the doctor's
+panel reads "None since 24 Nov 2025" in every group (verified). Same for any network patient whose data stops in
+2025. Options: (a) the tour step uses **Share all my records** (one word in help.md); (b) "recent" = 24 months
+(`PRESETS.recent.from`, the patient-facing hint and help text); (c) keep it and say so in the tour. I built it as
+specified and didn't change either.
+
+**Verified** — tests 741 (was 647 at start), `tsc` clean, build ok, lint 22 (baseline). Headless (one Chromium at a
+time, `--disable-crash-reporter`, orphans checked and killed by PID), dev server on CT110 against the tenant,
+`localhost`:
+
+1. Desk, staff tab + `/counter` tab: registered `ZZTest-Nader` (age only, Auroville, ABHA first `…@abdm` → "Demo: use
+   name@sbx", then `eliseo.nader@sbx`) → discover → found card → confirm → code shown on the counter, **absent from
+   the staff page's DOM** (raw and spaced) → wrong code "2 tries left" → right code → **Share recent records only** →
+   **Patient agreed**: one `POST /api/consent`; on the tenant: Consent active, 30 days, `dataPeriod` 2025-11-24,
+   7 classes, 19 deny codes, the counter verification; `link` seealso; **address still Auroville**; AuditEvents
+   discover, otp (4), otp (0), consent. Second patient `ZZTest-Fay` (ABHA by number) through **Choose in detail…**:
+   visits/allergies/immunizations unticked, all dates, guardian Parent "Mary ZZTest-Fay" → a `RelatedPerson` (PRN)
+   who performs the Consent. Counter shows Thank you after. No console errors.
+2. Doctor: Eunice → groups conditions 8, medicines 4, labs 8 only; Clarinda (seeded) → conditions, medicines, labs;
+   Eliseo (recent) → every group empty (above). Both Eunice's and Clarinda's network records **do** hold sensitive
+   records (contraceptives; Stress, miscarriage, violence) — none appeared. One `/api/shared` per opening, one
+   `shared-read` AuditEvent per opening (counted).
+3. Direct reads 403 for both roles and the mixed-Bundle filtering: Part 1 (live + tests).
+4. Withdraw (doctor, Eunice): panel gone at once, Consent inactive with the end moved to now, link kept. **Expiry:
+   the browser clock can't simulate it** — `/api/shared` checks the server's clock (by design, D-046). I moved
+   Eliseo's Consent end an hour into the past on the tenant instead → "Sharing ended on 24 Nov 2026 — ask the patient
+   to share again"; **Ask to share again** → **Share all my records** → Agreed without an OTP → visits 8, conditions 8,
+   medicines 7, labs 8, immunizations 8 (allergies none).
+5. Register has no Synthea patients; mobile search works (Part 1).
+6. Request counts unchanged: ordinary patient (Fathima, doctor) 10 FHIR requests (8 parallel + today's visit +
+   latest prescription, as architecture.md), queue 2, practice 9 (as measured 22 Nov); no `/api/shared`,
+   `/api/consent` or `/api/network` on any of them. A linked patient adds one request (doctor `/api/shared`, desk
+   `/api/consent`). Withdraw/record refresh only the Patient and those two (first run refetched all eight clinical
+   queries — fixed).
+- OTP server rules also checked directly: 3 wrong → 429, and then the right code → still 429; consent without proof
+  for an unlinked patient → 403; `/api/shared` as the desk → 403.
+
+**Cleanup (by recorded id; none by name, since linking renamed them):** both test patients with their 3 Consents,
+the RelatedPerson and 13 AuditEvents; the API-test patient, its Consent and 8 AuditEvents; Part 1's 4 discover
+probes; my one `shared-read` opening of Clarinda. Checked after: only `SWC-0901` is linked to the network, 0 ZZTest
+patients, 1 Consent (Clarinda's seeded one), 0 RelatedPersons.
+
+**Proposed scar-tissue entries**
+
+> **[2026-11-24] [phoenix] A consent that copies the name erases the ZZTest prefix** — *Context:* verifying spec 10
+> with `ZZTest-…` patients. *Pain:* "Patient agreed" copies the network record's name onto the local Patient, so
+> `ZZTest-Nader` became "Eliseo Laverne Nader"; a family-name cleanup (or a guard that checks for ZZTest) misses or
+> refuses it. *Resolution:* record every id you create and clean up by id; find leftovers with
+> `Patient?link=Patient/<network id>`.
+
+> **[2026-11-24] [phoenix] Server-checked expiry can't be tested with the browser clock** — *Context:* spec 10 G2 asked
+> to simulate consent expiry by shifting the browser clock (the trick from 20 Nov). *Pain:* `/api/shared` decides with
+> the server's clock, so the page stayed "active". *Resolution:* for server-enforced periods, move the stored
+> period's end into the past (test data only) and reload; keep the browser-clock trick for screens that compute from
+> "now" themselves.
