@@ -31,8 +31,11 @@ describe("safeNext", () => {
 });
 
 describe("isPublicPath", () => {
-  it("lets only login, counter and verify through", () => {
+  it("lets only login, the tour, counter and verify through", () => {
     expect(isPublicPath("/login")).toBe(true);
+    expect(isPublicPath("/tour")).toBe(true);
+    expect(isPublicPath("/tours")).toBe(false);
+    expect(isPublicPath("/help")).toBe(false);
     expect(isPublicPath("/counter")).toBe(true);
     expect(isPublicPath("/verify")).toBe(true);
     expect(isPublicPath("/")).toBe(false);

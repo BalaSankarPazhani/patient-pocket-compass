@@ -138,7 +138,7 @@ function RootShell({ children }: { children: ReactNode }) {
 /**
  * Sends anyone not signed in to /login?next=… (spec 08 A7). The page renders at once and its
  * role-free requests start alongside the session check; the proxy refuses them (401) without a
- * session anyway. /login, /counter and /verify are public.
+ * session anyway. /login, /tour, /counter and /verify are public.
  */
 function SessionGate() {
   const pathname = useLocation({ select: (l) => l.pathname });
