@@ -225,7 +225,91 @@ Clarinda consent in place.
 
 ### Part 1 (A, B, C)
 
-_To be filled in by Codio._
+**What changed**
+
+- **A — network.** `src/data/network.json`: facility "Synthea General Hospital", the 10 Synthea patients (ids from
+  the photo manifest, never Claudio Ponti), ABHA `firstname.lastname@sbx` and `91-0000-0000-00NN`, plus the curated
+  sensitive codes (below, used in Part 2). `src/lib/network.ts` (server only — the index never reaches the browser):
+  `networkPatientIds`, `isNetworkPatient`, `findNetworkPatient`, `referencesNetworkPatient` (the network Patient, or
+  any `reference` to one anywhere in a resource; a local Patient's own top-level `link` excepted), the discover batch
+  and profile, `buildNetworkAuditEvent`. Browser-safe `src/lib/abha.ts` (demo formats, `@abdm` refused with "Demo:
+  use name@sbx"). `POST /api/network/discover` in `src/lib/network-server.ts`: session, same `Origin`, one server
+  batch of 9 GETs (Patient with `_elements`, six `_summary=count`, first and latest Encounter), 300 ms floor,
+  AuditEvent `audit-event-type|rest` + subtype `…/audit|discover`, outcome 0/4, agent = the role's PractitionerRole by
+  identifier, entity = the local Patient if given, never the ABHA.
+- **B — seed.** `scripts/seed-network-cast.mjs` (idempotent, `--dry-run`, refuses any write naming a network id):
+  `SWC-0901` Clarinda O'Connell (Heritage Town), `SWC-0902` Ezekiel Walter (Muthialpet), tag `demo-cast`, photo, demo
+  mobile, ABHA identifier on Clarinda only; Clarinda `link` seealso → her Synthea record + Consent (identifier
+  `…/id|consent/SWC-0901/seed`; conditions + medicines + labs + Patient, all dates, 30 days, sensitive deny,
+  verification "approved at the clinic counter (assisted)") + its AuditEvent. Claudio: `managingOrganization` only
+  (he had none). `seed-demo-day.mjs` books `SWC-0901` / `SWC-0902`. The Consent builder (`src/lib/consent.ts`, the
+  one Part 2 uses) came forward into this task because the seed must write the same shape; `scripts/lib/consent.mjs`
+  mirrors it and `consent-seed.test.mjs` asserts both build identical resources for six choices × two times.
+- **C — enforcement and register.** `access-policy.ts`: `networkVerdict` on every request and every Bundle entry
+  (path, every search parameter key and value, written body), both roles; `Consent` writes refused for everyone;
+  `filterResponse` now runs for both roles (network entries dropped, `total` lowered, single record 403 with the
+  network message), and returns the same object when nothing is dropped. The proxy parses the doctor's responses
+  only when the text mentions a network id. Register: `organization.identifier=…/id|swasthya-clinic` (the one
+  chained parameter the desk may use), mobile search, new patients get `managingOrganization` (from the cached
+  clinic profile).
+
+**Deviations / choices (please check)**
+
+1. **`organization.identifier=…` instead of `organization=Organization/<id>`.** Same result (462 → 465 now) and same
+   time on the tenant (3 rounds, ~280 ms each, vs. unfiltered), and the list doesn't have to wait for the clinic
+   profile to learn the Organization id. The front desk may use exactly this one chained parameter on Patient.
+2. **"Last 4+" digits of a mobile** can't be searched on HAPI: `phone` is a token (exact only), `phone:contains`
+   returns 0, `_filter` is disabled, `_content`/`_text` need full-text indexing (off). So 4–9 digits fetch the
+   register's numbers once (`_elements=telecom&_count=1000`: 462 patients, ~22 kB gzipped, ~0.4 s), match in the
+   browser, then fetch those rows by `_id` (≤ 50, no paging) — two requests. 10 digits is one exact server search.
+3. **New patients registered in the app get `managingOrganization`** — not written in the spec, but without it a
+   walk-in registered at the desk would vanish from the register (the app set none before; 11 of 473 patients had
+   none: the 10 Synthea + Claudio).
+4. **F3 (a)**: `Patient/<network id>` is 403 for the doctor as well (C2 "only via F3's decision").
+5. **Task B "clear existing demo days that referenced the Synthea records"**: none to clear — no Appointment on the
+   tenant has a Synthea patient as actor (checked for all 10).
+6. The network `Patient` also drops out of the desk's **duplicate check** (`Patient?given=Eliseo` → 0): discovery
+   by name isn't possible, as the model says.
+
+**Verified**
+
+- `bun run test` 726 passed (was 647); `tsc --noEmit` clean; `bun run build` ok; lint 22 errors = baseline, every
+  file I wrote or changed is prettier-clean except `src/routes/patients.tsx` (Lovable file, already unformatted; I
+  changed two strings and didn't reformat it).
+- Tests: a 31-row allowed/refused table for both roles (incl. `_has`, `link=`, `_type=` on the base, compartments,
+  `$everything`), writes and Bundles reaching the network, Consent writes, and a mixed Bundle with `_include` /
+  `_revinclude` entries filtered for both roles (also nested in a batch-response); proxy end-to-end for the doctor.
+- **Live, dev server on CT110 against the tenant, both roles signed in:** `Condition?patient=<Eliseo>`,
+  `Observation?patient=<Eliseo>&category=vital-signs`, `Patient/<Eliseo>` → 403 with the network message, nothing
+  forwarded; `Patient?given=Eliseo` → 0 entries; doctor `Condition?code=…|73595000` (Stress, which only Synthea
+  patients have) → 0 entries, no network id in the body. Register: total 465, no network patient, Claudio included;
+  `phone=+915000000901` → Clarinda. Discover: Eliseo → 200 in ~575 ms with the profile (26 visits, 27 conditions,
+  7 medicines, 109 labs, 13 immunizations, 1991–2026), no id in the body; unknown ABHA → 404 in 305 ms; both roles.
+- Seed: dry run, real run, second run all `unchanged`.
+
+**Sensitive codes (for Task E's deny list)** — curated in `network.json`; those found in the 10 Synthea patients'
+records (Conditions, MedicationRequests, Encounters, Observations, Procedures, DiagnosticReports, 23 Nov):
+Stress 73595000 (7 patients), Unhealthy alcohol drinking 10939881000119105 (1), Victim of intimate partner abuse
+706893006 (3), Reports of violence in the environment 424393004 (4), Normal pregnancy 72892002 (1), Past
+miscarriage 161744009 (1), Prenatal visit Encounters 424441002 / 424619006 (1–2), oral contraceptives RxNorm 748856,
+748879, 749762, 831533, 978950 (1–2 each). Not present but listed so each category is covered: depressive disorder
+35489007, MDD 370143000, anxiety disorder 197480006, HIV 86406008 / 165816005, AIDS 62479008. Also present but
+outside the shareable classes (so never shown anyway): PHQ-9/GAD-7/AUDIT-C/DAST-10 screenings (surveys and
+Procedures), pregnancy termination and STI-test Procedures. I counted the two violence findings as mental health;
+say if you'd rather share them.
+
+**Tenant state after Part 1:** 2 new `demo-cast` Patients (SWC-0901, SWC-0902), 1 Consent, 1 consent AuditEvent,
+Claudio's `managingOrganization`. Verification wrote 4 discover AuditEvents (no patient entity); I'll delete them
+by id with the Part 3 cleanup.
+
+**Proposed scar-tissue entry**
+
+> **[2026-11-24] [phoenix] HAPI can't search the end of a phone number** — *Context:* the register's "search by the
+> last 4 digits of the mobile". *Pain:* `phone`/`telecom` are tokens (exact match); `phone:contains=0101` silently
+> returns 0 instead of an error; `_filter` is disabled (HAPI-1222) and `_content`/`_text` need full-text indexing
+> (HAPI-1192). *Resolution:* exact `phone=+91…` for 10 digits; for a suffix, fetch the register's `telecom` only
+> (`_elements=telecom&_count=1000`) and match in the browser, then fetch those rows by `_id`. Check that a modifier
+> is supported for the parameter's type before trusting a 0.
 
 ### Part 2 (D, E)
 
