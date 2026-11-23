@@ -5,6 +5,14 @@ Versions are per stage (0.x while in the challenge). Dates are IST.
 
 ## [Unreleased]
 
+### Changed
+- **Counter screen privacy** (spec 10a, Task F): the first time a device opens **Counter screen**, a notice says
+  where it goes — "Place this screen on the desk, facing the patient you're serving — not in the waiting room. It
+  shows one patient's details." — with **Open counter screen** and **Cancel**; the window opens only after
+  acknowledging, which is remembered per device. The counter's idle screen adds "For the patient at the desk" under
+  the clinic name. security.md: the counter is for one patient at the desk, never a waiting-room display (DPDP Act
+  2023, medical confidentiality).
+
 ## [0.13.0] — 2026-11-23 — Feedback round 1
 
 Stage 9c — feedback round 1 (spec 09c).
