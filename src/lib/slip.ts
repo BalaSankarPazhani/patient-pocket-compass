@@ -96,15 +96,39 @@ export function patientIdOf(record: VisitRecord): string | null {
  * The newest finished Encounter of a patient, as one small search: the front desk may open the
  * slip of that visit only, whatever its date.
  */
-export function latestFinishedSearch(patientId: string): string {
+export function latestFinishedSearch(patientId: string, elements = "id"): string {
   const params = new URLSearchParams({
     patient: patientId,
     status: "finished",
     _sort: "-date",
     _count: "1",
-    _elements: "id",
+    _elements: elements,
   });
   return `Encounter?${params.toString()}`;
+}
+
+/** The fields the front desk's "Print latest prescription" needs from latestFinishedSearch. */
+export const LATEST_PRESCRIPTION_ELEMENTS = "id,appointment,period";
+
+export interface LatestPrescription {
+  encounterId: string;
+  /** When the visit finished (or started), for the button's label. */
+  date: string | null;
+}
+
+/**
+ * The visit behind the front desk's "Print latest prescription" (spec 10b): the patient's newest
+ * finished Encounter — the only one /api/slip opens for the desk — if it is one of the clinic's
+ * own. A Phoenix visit always comes from an Appointment; visits recorded elsewhere (Synthea
+ * history) have none and no prescription here, so they show no button.
+ */
+export function latestPrescription(resources: AnyResource[]): LatestPrescription | null {
+  const found = resources.find((r) => r.resourceType === "Encounter");
+  const id = found?.["id"];
+  const appointments = found?.["appointment"] as unknown[] | undefined;
+  if (typeof id !== "string" || !appointments?.length) return null;
+  const period = found?.["period"] as { start?: string; end?: string } | undefined;
+  return { encounterId: id, date: period?.end ?? period?.start ?? null };
 }
 
 /** The id of the first Encounter in a search Bundle, or null. */

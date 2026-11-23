@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { CheckCheck, DoorOpen, Loader2, LogOut, Pencil, TriangleAlert } from "lucide-react";
 
+import { LatestPrescriptionButton } from "@/components/patient-details/latest-prescription";
 import { sourceAnchor } from "@/components/patient-details/reveal";
 import { SectionError } from "@/components/patient-details/section-state";
 import { PatientAvatar } from "@/components/patients/patient-avatar";
@@ -26,6 +27,7 @@ import {
 } from "@/lib/patient";
 import {
   allergiesQuery,
+  latestPrescriptionQuery,
   patientQuery as patientQueryOptions,
   smokingStatusQuery,
 } from "@/lib/patient-queries";
@@ -127,6 +129,8 @@ export function PatientHeader({ patientId, visit, now }: HeaderProps) {
   // allergies line only mounts then); the line's own useQuery shares this request. Doctor only:
   // the front desk can't read allergies (spec 08 B2).
   useQuery({ ...allergiesQuery(patientId), enabled: role === "doctor" });
+  // Same for the front desk's "Print latest prescription" (spec 10b).
+  useQuery({ ...latestPrescriptionQuery(patientId), enabled: role === "front-desk" });
   const [editing, setEditing] = useState(false);
 
   if (query.error) {
@@ -201,6 +205,7 @@ export function PatientHeader({ patientId, visit, now }: HeaderProps) {
         >
           <Pencil /> Edit
         </Button>
+        {role === "front-desk" && <LatestPrescriptionButton patientId={patientId} />}
         {visit && (
           <div className="flex basis-full items-center gap-3 sm:basis-auto sm:flex-col sm:items-end sm:gap-1.5">
             <span className="font-display text-4xl leading-none text-foreground">

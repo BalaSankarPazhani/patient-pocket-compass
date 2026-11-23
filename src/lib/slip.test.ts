@@ -1,9 +1,12 @@
 import { describe, expect, it } from "vitest";
 
+import { buildLatestPrescriptionUrl } from "./fhir-client";
 import {
+  LATEST_PRESCRIPTION_ELEMENTS,
   batchResults,
   firstEncounterId,
   latestFinishedSearch,
+  latestPrescription,
   patientIdOf,
   slipFromBatch,
   toSlipRecord,
@@ -133,6 +136,10 @@ describe("the front desk's latest-visit rule", () => {
     expect(latestFinishedSearch("p1")).toBe(
       "Encounter?patient=p1&status=finished&_sort=-date&_count=1&_elements=id",
     );
+    // The desk's patient page asks the same question, so its button opens an allowed slip.
+    expect(buildLatestPrescriptionUrl("p1")).toBe(
+      `/api/fhir/${latestFinishedSearch("p1", LATEST_PRESCRIPTION_ELEMENTS)}`,
+    );
     expect(
       firstEncounterId({ entry: [{ resource: { resourceType: "Encounter", id: "e9" } }] }),
     ).toBe("e9");
@@ -143,5 +150,29 @@ describe("the front desk's latest-visit rule", () => {
         encounter: { ...record.encounter, subject: { reference: "Group/g" } },
       }),
     ).toBeNull();
+  });
+});
+
+describe("latestPrescription (spec 10b: the front desk's Print latest prescription)", () => {
+  const encounter = (extra: Record<string, unknown>) => ({
+    resourceType: "Encounter",
+    id: "e7",
+    ...extra,
+  });
+
+  it("is the newest finished visit when it is one of ours (it came from an Appointment)", () => {
+    expect(
+      latestPrescription([
+        encounter({
+          appointment: [{ reference: "Appointment/a1" }],
+          period: { start: "2026-11-20T10:00:00+05:30", end: "2026-11-20T10:12:00+05:30" },
+        }),
+      ]),
+    ).toEqual({ encounterId: "e7", date: "2026-11-20T10:12:00+05:30" });
+  });
+
+  it("is null for a visit recorded elsewhere, or no finished visit at all", () => {
+    expect(latestPrescription([encounter({ period: { start: "2019-01-01" } })])).toBeNull();
+    expect(latestPrescription([])).toBeNull();
   });
 });

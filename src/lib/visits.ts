@@ -433,7 +433,8 @@ export interface Visit {
   recallReason: string | null;
 }
 
-function refId(ref: Reference | undefined, type: string): string | null {
+/** The id in a `Type/id` reference (absolute or relative), or null. */
+export function refId(ref: Reference | undefined, type: string): string | null {
   const r = ref?.reference;
   if (!r) return null;
   const parts = r.split("/");
