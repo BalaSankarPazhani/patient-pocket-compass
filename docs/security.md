@@ -80,6 +80,15 @@ and what is knowingly not — so nobody mistakes the prototype for a production 
   The counter never fetches; data travels only over a same-origin `BroadcastChannel`, never in URLs; incoming messages
   are shape-checked and images must be same-origin paths. It remembers nothing (no storage) and clears to a Welcome
   screen after 60 s.
+- **Help and the tour carry no data.** `/help` and `/tour` render bundled text only and make no FHIR requests;
+  `/tour` is public (like `/login` and `/verify`) and names only the fictional clinic, its demo staff and a cast
+  patient. The other role's help is text, so showing it reveals nothing the role can't already see.
+- **The counter screen is for one patient at the desk.** It sits on the desk, facing the patient being served; a
+  waiting-room display must never show it: it shows one patient's details to whoever can see the screen. That is
+  personal data under India's DPDP Act 2023 and covered by medical confidentiality (HIPAA does not apply). The app
+  says so: the first time a device opens **Counter screen**, a notice asks for the screen to face the patient at the
+  desk, not the waiting room (acknowledged once per device, `phoenix.counterNoticeSeen` in the staff window's
+  `localStorage`), and the counter's idle screen reads "For the patient at the desk".
 - **Clinic links.** Website and social links are accepted only as full `https://` URLs (≤ 200 characters, no
   credentials in the URL); they print as plain text, and the platform label comes from an exact host match (a
   look-alike host such as `instagram.com.evil.example` gets no label). The demo letterhead has no phone, email or

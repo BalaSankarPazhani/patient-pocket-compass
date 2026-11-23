@@ -4,6 +4,7 @@ import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { CalendarDays, ChevronLeft, ChevronRight, Loader2, Plus } from "lucide-react";
 
 import { AppShell } from "@/components/app-shell";
+import { HELP_TITLE_ROW, HelpLink } from "@/components/help/help-link";
 import { SectionError } from "@/components/patient-details/section-state";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -62,9 +63,12 @@ function AppointmentsPage() {
       <main className="mx-auto max-w-6xl px-4 py-8 sm:px-6 sm:py-10">
         <header className="flex flex-col gap-6 sm:flex-row sm:items-end sm:justify-between">
           <div>
-            <h1 className="font-display text-4xl tracking-tight text-foreground sm:text-5xl">
-              Appointments
-            </h1>
+            <div className={HELP_TITLE_ROW}>
+              <h1 className="font-display text-4xl tracking-tight text-foreground sm:text-5xl">
+                Appointments
+              </h1>
+              <HelpLink anchor="follow-up-calls" topic="appointments and follow-up calls" />
+            </div>
             <ClinicDayLine date={date} now={now} />
           </div>
           {role === "front-desk" && (

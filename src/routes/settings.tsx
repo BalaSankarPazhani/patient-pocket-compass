@@ -3,6 +3,7 @@ import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { AlertCircle, Loader2, ShieldCheck } from "lucide-react";
 
 import { AppShell } from "@/components/app-shell";
+import { HELP_TITLE_ROW, HelpLink } from "@/components/help/help-link";
 import { SectionError } from "@/components/patient-details/section-state";
 import { useRole } from "@/hooks/use-role";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -68,9 +69,12 @@ function SettingsPage() {
   return (
     <AppShell title="Settings">
       <main className="mx-auto max-w-3xl px-4 py-8 sm:px-6 sm:py-10">
-        <h1 className="font-display text-4xl tracking-tight text-foreground sm:text-5xl">
-          Settings
-        </h1>
+        <div className={HELP_TITLE_ROW}>
+          <h1 className="font-display text-4xl tracking-tight text-foreground sm:text-5xl">
+            Settings
+          </h1>
+          <HelpLink anchor="settings" topic="settings" />
+        </div>
         <p className="mt-2 text-base text-muted-foreground">
           {name ? `${name} · ` : ""}saved on the clinic's own FHIR records.
         </p>

@@ -4,6 +4,7 @@ import { Link, createFileRoute } from "@tanstack/react-router";
 import { ChevronDown, DoorOpen, Loader2, Plus, Sun } from "lucide-react";
 
 import { AppShell } from "@/components/app-shell";
+import { HELP_TITLE_ROW, HelpLink } from "@/components/help/help-link";
 import { SectionError } from "@/components/patient-details/section-state";
 import { PatientAvatar } from "@/components/patients/patient-avatar";
 import { Button } from "@/components/ui/button";
@@ -112,9 +113,15 @@ function QueuePage() {
       >
         <header className="flex flex-col gap-5 sm:flex-row sm:items-end sm:justify-between">
           <div>
-            <h1 className="font-display text-4xl tracking-tight text-foreground sm:text-5xl">
-              Queue
-            </h1>
+            <div className={HELP_TITLE_ROW}>
+              <h1 className="font-display text-4xl tracking-tight text-foreground sm:text-5xl">
+                Queue
+              </h1>
+              <HelpLink
+                anchor={role === "doctor" ? "your-queue" : "the-queue-as-lanes"}
+                topic="the queue"
+              />
+            </div>
             <ClinicDayLine date={today} now={now} />
           </div>
           {role === "front-desk" && (

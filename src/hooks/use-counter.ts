@@ -120,6 +120,32 @@ export function openCounterWindow() {
   window.open("/counter", "phoenix-counter");
 }
 
+/**
+ * Whether this device has seen the where-to-place-it notice (spec 10a, privacy): the counter
+ * screen faces the patient at the desk, never a waiting room. Remembered per device under
+ * `phoenix.counterNoticeSeen`; if storage is blocked, only for this page load.
+ */
+const NOTICE_KEY = "phoenix.counterNoticeSeen";
+let noticeSeenThisLoad = false;
+
+export function counterNoticeSeen(): boolean {
+  if (noticeSeenThisLoad) return true;
+  try {
+    return window.localStorage.getItem(NOTICE_KEY) === "true";
+  } catch {
+    return false;
+  }
+}
+
+export function acknowledgeCounterNotice() {
+  noticeSeenThisLoad = true;
+  try {
+    window.localStorage.setItem(NOTICE_KEY, "true");
+  } catch {
+    // Not remembered; noticeSeenThisLoad keeps it for this page load.
+  }
+}
+
 /** Whether a counter window is connected, re-checked every 5 s while anything is watching. */
 export function useCounterConnected(): boolean {
   return useSyncExternalStore(

@@ -11,6 +11,7 @@ import {
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertCircle, CalendarClock, Check, Loader2, Plus, X } from "lucide-react";
 
+import { HelpLink } from "@/components/help/help-link";
 import { DictationButton, SpeechButton } from "@/components/patient-details/dictation";
 import {
   InvestigationsField,
@@ -108,7 +109,15 @@ export function FinishVisitPanel({ visit, now, open, onOpenChange, onFinished }:
         )}
       >
         <SheetHeader className="border-b border-border px-5 py-4 text-left">
-          <p className="eyebrow">Finish visit</p>
+          <div className="flex items-center gap-2">
+            <p className="eyebrow">Finish visit</p>
+            <HelpLink
+              anchor="finish-the-visit"
+              topic="finishing the visit"
+              newTab
+              className="h-7 w-7 text-sm"
+            />
+          </div>
           <SheetTitle className="font-display text-2xl">{name}</SheetTitle>
           <SheetDescription className="text-base">
             Token {tokenWithInitials(visit.token, visit.patient)}

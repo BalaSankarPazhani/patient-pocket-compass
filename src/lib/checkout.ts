@@ -188,6 +188,80 @@ export function isDeclined(appointment: {
   );
 }
 
+export const SUPERSEDED_REASON = "Superseded by a later follow-up";
+
+/**
+ * An older open follow-up closed because the patient has a later one (spec 10a, Task 0.2):
+ * cancelled with the reason, so the practice dashboard counts it as neither kept nor missed.
+ */
+export function supersede<T extends FhirAppointment>(appointment: T): T {
+  if (appointment.status !== "proposed") {
+    throw new Error("This follow-up is no longer waiting to be booked.");
+  }
+  return {
+    ...appointment,
+    status: transitionAppointment(appointment, "cancelled").status,
+    cancelationReason: { text: SUPERSEDED_REASON },
+  };
+}
+
+/**
+ * One call-list row per patient (spec 10a, Task 0.2). A patient with several open follow-ups
+ * gets one row led by the newest request (latest `created`, then latest window); the rest are in
+ * `older`, newest first. Booking books the newest and supersedes the older ones; No answer and
+ * Declined apply to all of them.
+ */
+export function groupByPatient<T extends { a: FhirAppointment; request: FollowUpRequest }>(
+  rows: T[],
+  patientOf: (row: T) => string,
+): (T & { older: T[] })[] {
+  const newestFirst = (x: T, y: T) =>
+    (y.a.created ?? "").localeCompare(x.a.created ?? "") ||
+    y.request.start.localeCompare(x.request.start) ||
+    y.request.end.localeCompare(x.request.end);
+  const groups = new Map<string, T[]>();
+  for (const row of rows) {
+    const key = patientOf(row);
+    groups.set(key, [...(groups.get(key) ?? []), row]);
+  }
+  return [...groups.values()].map((list) => {
+    const [newest, ...older] = [...list].sort(newestFirst);
+    return { ...newest!, older };
+  });
+}
+
+/** "BP review" for one follow-up; "2 follow-ups: BP review, Sugar review" for several. */
+export function followUpsText(requests: Pick<FollowUpRequest, "reason">[]): string {
+  if (requests.length <= 1) return requests[0]?.reason ?? "Follow-up";
+  const reasons = [...new Set(requests.map((r) => r.reason))];
+  return `${requests.length} follow-ups: ${reasons.join(", ")}`;
+}
+
+export interface AppointmentsBundle {
+  resourceType: "Bundle";
+  type: "transaction";
+  entry: {
+    fullUrl: string;
+    resource: Resource;
+    request: { method: "PUT"; url: string; ifMatch?: string };
+  }[];
+}
+
+/** Several Appointments saved together or not at all, each a PUT with its version. */
+export function buildAppointmentsTransaction(
+  appointments: (FhirAppointment & { id: string })[],
+): AppointmentsBundle {
+  return {
+    resourceType: "Bundle",
+    type: "transaction",
+    entry: appointments.map((r) => ({
+      fullUrl: `Appointment/${r.id}`,
+      resource: r as Resource,
+      request: { method: "PUT" as const, url: `Appointment/${r.id}`, ...ifMatch(r) },
+    })),
+  };
+}
+
 /** "Wed 2 Dec" for a clinic date. */
 export function shortDay(date: string): string {
   const [weekday, day] = formatClinicDay(date).split(", ");

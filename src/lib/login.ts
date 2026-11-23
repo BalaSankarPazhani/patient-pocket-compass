@@ -55,6 +55,7 @@ export function safeNext(next: unknown): string {
 export function isPublicPath(pathname: string): boolean {
   return (
     pathname === "/login" ||
+    pathname === "/tour" ||
     pathname.startsWith("/counter") ||
     pathname === "/verify" ||
     pathname.startsWith("/verify/")

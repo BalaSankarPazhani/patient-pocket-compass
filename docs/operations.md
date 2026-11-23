@@ -106,3 +106,7 @@ answers 503.
 
 **Seed and cleanup scripts** talk to FHIR directly with the server token: no session needed, and the proxy's
 rules (no DELETE, no Provenance/AuditEvent writes) don't apply to them.
+
+**After a test that signs or prints a prescription**, `seed-demo-day.mjs --clear` does not remove the signature
+(`Provenance`, id `rx-…`) or the slip openings (`AuditEvent`): delete them first, found with
+`Provenance?target=Encounter/<id>` and `AuditEvent?entity=Encounter/<id>` for that day's Encounters.

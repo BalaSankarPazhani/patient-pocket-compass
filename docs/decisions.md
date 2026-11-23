@@ -328,3 +328,21 @@ an even MRN do (226 of 452). `seed-demo-patients.mjs` sets them; `seed-demo-hist
 an already-seeded tenant (one `PUT` with `If-Match` each, only where no phone is on record). The patient form still
 requires 6–9 for a typed or changed number, but no longer re-checks a stored number saved back unchanged
 (`keepMobile`, like `keepBirthDate`), so a demo number never blocks another edit.
+
+## D-042 — One follow-up call per patient; older requests are superseded, not declined (2026-11-23)
+A patient can have several open follow-ups (a visit asked for one, a later visit asked again before the first was
+booked). One row each made the desk call the same person twice. **Decision (spec 10a, Task 0):** the call list groups
+by patient; the row is led by the **newest request** (latest `created`, then the later window), with "2 follow-ups"
+and the reasons. **Book** books that one and closes the older ones as `cancelled` with `cancelationReason.text`
+"Superseded by a later follow-up"; **No answer** and **Declined** record the call on all of them. Several follow-ups
+save in one `transaction` (a `PUT` + `ifMatch` each), so a change on another device saves nothing. **Consequence:**
+the dashboard counts a superseded follow-up as neither kept nor missed (it already leaves out cancellations that
+aren't Declined); "newest" means the doctor's latest request, which can have the earlier window.
+
+## D-043 — The help is Markdown in the repo, rendered by a parser for exactly its subset (2026-11-23)
+Judges and new staff need help inside the app, and the text must change with the app. **Decision (spec 10a):**
+`docs/help/help.md` is the single source, imported at build time (`?raw`) and parsed by `src/lib/help.ts` — headings
+with role tags, paragraphs, one-level lists, bold, italics, code — into React elements, never HTML strings, with no
+Markdown library (no new dependency). Anything outside the subset throws, and a test parses the real file, so a
+broken help fails the build's tests instead of rendering wrong. **Consequence:** `/help` and `/tour` make no FHIR
+requests; a change that renames a button or a flow updates `help.md` in the same branch (AGENTS.md).

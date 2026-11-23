@@ -5,6 +5,39 @@ Versions are per stage (0.x while in the challenge). Dates are IST.
 
 ## [Unreleased]
 
+Stage 10a — in-app help and the judges' tour (spec 10a).
+
+### Added
+- **Help** (`/help`, both roles, last in the menu bar): Getting started, A patient's visit, the role's own section
+  (Front desk or Doctor) and Privacy, from `docs/help/help.md` — bundled at build time and rendered by a small
+  parser for exactly the Markdown it uses (`src/lib/help.ts`; anything else fails the tests). A sticky contents
+  list (a collapsible "On this page" below 1024 px), about 70 characters a line, and "Show the other role's help".
+  No FHIR requests of its own.
+- **? links** next to the titles of Queue, Patients, Appointments, Practice and Settings, and in the Finish visit
+  and Checkout panels (those open the help in a new tab, so nothing typed is lost), each to the task that explains
+  that screen.
+- **Tour for judges** (`/tour`): public, `noindex`, the clinic's name and a big **Sign in**; linked from the sign-in
+  page ("New here? Take the 10-minute tour →", demo mode only) and the README.
+
+### Fixed
+- **Follow-up calls showed some patients with no MRN and a "?" avatar.** HAPI counts included Patients against
+  `_count` and drops what doesn't fit, with no `next` link (58 follow-ups + 42 of 47 patients = 100). The search
+  now asks for 500, and any patient still missing is fetched by id. Initials fall back to `name.text`.
+- **One row per patient in Follow-up calls**: a patient with several open follow-ups shows once ("2 follow-ups:
+  Sugar review, BP review"). **Book** books the newest request and closes the older ones as superseded
+  (`cancelled`, "Superseded by a later follow-up" — neither kept nor missed on the dashboard); **No answer** and
+  **Declined** apply to all of them. Several follow-ups save in one transaction.
+- The patients list no longer fades its rows in on load.
+- The help text now names every button as the app does (checked screen by screen in the browser).
+
+### Changed
+- **Counter screen privacy** (spec 10a, Task F): the first time a device opens **Counter screen**, a notice says
+  where it goes — "Place this screen on the desk, facing the patient you're serving — not in the waiting room. It
+  shows one patient's details." — with **Open counter screen** and **Cancel**; the window opens only after
+  acknowledging, which is remembered per device. The counter's idle screen adds "For the patient at the desk" under
+  the clinic name. security.md: the counter is for one patient at the desk, never a waiting-room display (DPDP Act
+  2023, medical confidentiality).
+
 ## [0.13.0] — 2026-11-23 — Feedback round 1
 
 Stage 9c — feedback round 1 (spec 09c).

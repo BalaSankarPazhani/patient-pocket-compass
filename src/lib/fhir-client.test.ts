@@ -3,7 +3,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   binaryImageUrl,
   FhirRequestError,
+  buildFollowUpsToBookUrl,
   buildPatientSearchUrl,
+  buildPatientsByIdUrl,
   clinicMessage,
   isVersionConflict,
   updatePatient,
@@ -121,6 +123,22 @@ describe("clinicMessage (spec 09c F: no internal ids on screen)", () => {
     );
     expect(clinicMessage("Your role can't read Condition.")).toBe(
       "Your role can't read Condition.",
+    );
+  });
+});
+
+describe("follow-up call list URLs (spec 10a)", () => {
+  it("leaves room on the page for the included patients (HAPI counts them against _count)", () => {
+    const url = new URL(buildFollowUpsToBookUrl(), "http://x");
+    expect(url.searchParams.get("_count")).toBe("500");
+    expect(url.searchParams.get("_include")).toBe("Appointment:patient");
+  });
+  it("fetches patients the include left out by id, with the same elements", () => {
+    const url = new URL(buildPatientsByIdUrl(["a", "b"]), "http://x");
+    expect(url.pathname).toBe("/api/fhir/Patient");
+    expect(url.searchParams.get("_id")).toBe("a,b");
+    expect(url.searchParams.get("_elements")).toBe(
+      "name,gender,birthDate,photo,identifier,telecom",
     );
   });
 });

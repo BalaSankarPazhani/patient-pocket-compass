@@ -6,6 +6,7 @@ resources (Patient, Appointment, Encounter, Observation, Condition, MedicationRe
 server. Built for the Medblocks FHIR challenge; all patient data is synthetic.
 
 - **Live app:** https://phoenix-clinic.lovable.app
+- **New here? [Take the 10-minute tour →](https://phoenix-clinic.lovable.app/tour)** (no sign-in needed)
 - **Documentation:** [docs/](docs/README.md) — requirements, architecture, FHIR API, security, operations, decisions
 - **Changes:** [CHANGELOG.md](CHANGELOG.md)
 - The original Week 1 brief given to Lovable is kept in [docs/requirements.md](docs/requirements.md#7-original-week-1-brief-as-given-to-lovable).

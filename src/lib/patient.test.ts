@@ -218,6 +218,13 @@ describe("Indian names (initials, optional family)", () => {
     expect(patientInitials(build("S.", "Nikhil Kumar", ""))).toBe("NI");
     expect(patientInitials({ resourceType: "Patient" })).toBe("?");
   });
+
+  it("falls back to name.text when there is no given or family name (spec 10a)", () => {
+    const text = (t: string): FhirPatient => ({ resourceType: "Patient", name: [{ text: t }] });
+    expect(patientInitials(text("G. Senthil"))).toBe("GS");
+    expect(patientInitials(text("Revathi"))).toBe("RE");
+    expect(patientInitials(text(" . "))).toBe("?");
+  });
 });
 
 describe("patientVersionId", () => {

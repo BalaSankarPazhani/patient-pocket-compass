@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertCircle, CalendarCheck, Check, Loader2, Printer } from "lucide-react";
 
+import { HelpLink } from "@/components/help/help-link";
 import { ShowToPatientButton } from "@/components/counter/show-to-patient";
 import { SectionError } from "@/components/patient-details/section-state";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -72,7 +73,10 @@ export function CheckoutPanel({ visit, open, onOpenChange, now }: Props) {
         )}
       >
         <SheetHeader className="border-b border-border px-5 py-4 text-left">
-          <p className="eyebrow">Checkout</p>
+          <div className="flex items-center gap-2">
+            <p className="eyebrow">Checkout</p>
+            <HelpLink anchor="checkout" topic="checkout" newTab className="h-7 w-7 text-sm" />
+          </div>
           <SheetTitle className="font-display text-2xl">{name}</SheetTitle>
           <SheetDescription className="text-base">
             Token {tokenWithInitials(visit.token, visit.patient)}

@@ -1,6 +1,6 @@
 import { useEffect } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { createFileRoute, useRouter } from "@tanstack/react-router";
+import { Link, createFileRoute, useRouter } from "@tanstack/react-router";
 import { AlertCircle } from "lucide-react";
 
 import { SignInForm } from "@/components/login/sign-in-form";
@@ -92,6 +92,16 @@ function LoginPage() {
               </p>
             )}
             <SignInForm demoAccounts={info.data.demoAccounts} onSignedIn={onSignedIn} />
+            {info.data.demoAccounts && (
+              <p className="mt-4 text-base">
+                <Link
+                  to="/tour"
+                  className="font-medium text-primary underline-offset-2 hover:underline"
+                >
+                  New here? Take the 10-minute tour →
+                </Link>
+              </p>
+            )}
           </>
         )}
       </main>

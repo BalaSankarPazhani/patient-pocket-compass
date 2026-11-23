@@ -179,7 +179,7 @@ export function PatientTable({ patients, isLoading, error, searchTerm, onRetry }
                 return (
                   <TableRow
                     key={p.id ?? `row-${i}`}
-                    className="group relative animate-in fade-in duration-300"
+                    className="group relative"
                     onPointerEnter={p.id ? () => prefetch.onPointerEnter(p.id!) : undefined}
                     onPointerLeave={p.id ? () => prefetch.onPointerLeave(p.id!) : undefined}
                     onFocus={p.id ? (e) => prefetch.onFocus(p.id!, e.target) : undefined}
@@ -265,7 +265,7 @@ function PatientCards({
         return (
           <li
             key={p.id ?? `card-${i}`}
-            className="group relative flex min-w-0 items-center gap-3 px-4 py-4 animate-in fade-in duration-300"
+            className="group relative flex min-w-0 items-center gap-3 px-4 py-4"
             onPointerEnter={p.id ? () => prefetch.onPointerEnter(p.id!) : undefined}
             onPointerLeave={p.id ? () => prefetch.onPointerLeave(p.id!) : undefined}
             onFocus={p.id ? (e) => prefetch.onFocus(p.id!, e.target) : undefined}

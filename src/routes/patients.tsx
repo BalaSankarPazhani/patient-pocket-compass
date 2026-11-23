@@ -4,10 +4,12 @@ import { useInfiniteQuery, useQueryClient, type InfiniteData } from "@tanstack/r
 import { AlertCircle, Loader2, Plus, Search, X } from "lucide-react";
 
 import { AppShell } from "@/components/app-shell";
+import { HELP_TITLE_ROW, HelpLink } from "@/components/help/help-link";
 import { PatientFormDialog } from "@/components/patients/patient-form-dialog";
 import { PatientTable } from "@/components/patients/patient-table";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { useRole } from "@/hooks/use-role";
 import { searchPatients, type PatientPage } from "@/lib/fhir-client";
 import { sortPatientsByName } from "@/lib/patient";
 import { mergePatientPages, nextPatientPage } from "@/lib/patient-queries";
@@ -37,6 +39,7 @@ function useDebouncedValue<T>(value: T, delay = 350): T {
 }
 
 function PatientsPage() {
+  const role = useRole();
   const { name: clinicName } = useClinicName();
   const [search, setSearch] = useState("");
   const term = useDebouncedValue(search.trim());
@@ -71,9 +74,15 @@ function PatientsPage() {
       <main className="mx-auto max-w-6xl px-4 py-8 sm:px-6 sm:py-10">
         <header className="flex flex-col gap-6 sm:flex-row sm:items-end sm:justify-between">
           <div>
-            <h1 className="font-display text-4xl tracking-tight text-foreground sm:text-5xl">
-              Patients
-            </h1>
+            <div className={HELP_TITLE_ROW}>
+              <h1 className="font-display text-4xl tracking-tight text-foreground sm:text-5xl">
+                Patients
+              </h1>
+              <HelpLink
+                anchor={role === "doctor" ? "the-patient-page" : "register-a-new-patient"}
+                topic="patients"
+              />
+            </div>
             <p className="mt-2 max-w-xl text-muted-foreground">
               {registerTotal !== null
                 ? `${registerTotal} patient${registerTotal === 1 ? "" : "s"}`

@@ -21,6 +21,8 @@ import {
   callList,
   dueText,
   followUpRequest,
+  followUpsText,
+  groupByPatient,
   lastCallText,
   type CallOutcome,
   type FollowUpRequest,
@@ -42,6 +44,9 @@ interface CallRow {
   request: FollowUpRequest;
 }
 
+/** One patient's row: the newest follow-up, and the patient's older open ones (spec 10a). */
+type CallGroup = CallRow & { older: CallRow[] };
+
 /**
  * The front desk's follow-up calls on Appointments (spec 09c B): the doctor's proposed follow-ups,
  * overdue first (longest overdue first), then those due within 14 days. Each row gives the patient,
@@ -51,8 +56,8 @@ interface CallRow {
 export function FollowUpCalls({ now }: { now: Date }) {
   const query = useQuery(followUpsToBookQuery);
   const record = useRecordFollowUpCall();
-  const [booking, setBooking] = useState<Proposed | null>(null);
-  const [declining, setDeclining] = useState<Proposed | null>(null);
+  const [booking, setBooking] = useState<CallGroup | null>(null);
+  const [declining, setDeclining] = useState<CallGroup | null>(null);
   const [showOlder, setShowOlder] = useState(false);
   const [showLater, setShowLater] = useState(false);
   const patients = useMemo(
@@ -62,11 +67,14 @@ export function FollowUpCalls({ now }: { now: Date }) {
   const today = clinicDate(now);
   const list = useMemo(
     () =>
-      callList<CallRow>(
-        (query.data?.appointments ?? []).flatMap((a) => {
-          const request = followUpRequest(a);
-          return request ? [{ a, request }] : [];
-        }),
+      callList<CallGroup>(
+        groupByPatient<CallRow>(
+          (query.data?.appointments ?? []).flatMap((a) => {
+            const request = followUpRequest(a);
+            return request ? [{ a, request }] : [];
+          }),
+          ({ a }) => appointmentPatientRef(a)?.reference ?? a.id,
+        ),
         today,
       ),
     [query.data, today],
@@ -80,15 +88,15 @@ export function FollowUpCalls({ now }: { now: Date }) {
     return patient ? patientDisplayName(patient) : (appointmentPatientRef(a)?.display ?? "Patient");
   };
 
-  const save = (a: Proposed, outcome: CallOutcome) =>
+  const save = (g: CallGroup, outcome: CallOutcome) =>
     record.mutate(
-      { proposed: a, outcome },
+      { proposed: g.a, older: g.older.map((o) => o.a), outcome },
       {
         onSuccess: () =>
           toast.success(
             outcome === "declined"
-              ? `${nameOf(a)}: follow-up declined`
-              : `${nameOf(a)}: no answer, noted`,
+              ? `${nameOf(g.a)}: ${g.older.length ? "follow-ups" : "follow-up"} declined`
+              : `${nameOf(g.a)}: no answer, noted`,
           ),
         onError: (error) =>
           toast.error(
@@ -134,7 +142,8 @@ export function FollowUpCalls({ now }: { now: Date }) {
         </p>
       )}
       <ul>
-        {rows.map(({ a, request }) => {
+        {rows.map((g) => {
+          const { a, request } = g;
           const patient = patientOf(a);
           const name = nameOf(a);
           const mrn = patient ? patientMrn(patient) : null;
@@ -156,7 +165,7 @@ export function FollowUpCalls({ now }: { now: Date }) {
                     )}
                   </p>
                   <p className="text-sm text-muted-foreground">
-                    {request.reason} ·{" "}
+                    {followUpsText([request, ...g.older.map((o) => o.request)])} ·{" "}
                     <span className={request.end < today ? "font-medium text-foreground" : ""}>
                       {dueText(request, today)}
                     </span>
@@ -181,7 +190,7 @@ export function FollowUpCalls({ now }: { now: Date }) {
                 <Button
                   variant="outline"
                   className="h-11 px-4 text-base"
-                  onClick={() => setBooking(a)}
+                  onClick={() => setBooking(g)}
                   disabled={busy}
                   aria-label={`Book follow-up for ${name}`}
                 >
@@ -190,7 +199,7 @@ export function FollowUpCalls({ now }: { now: Date }) {
                 <Button
                   variant="ghost"
                   className="h-11 px-3 text-base"
-                  onClick={() => save(a, "no-answer")}
+                  onClick={() => save(g, "no-answer")}
                   disabled={busy}
                   aria-label={`No answer from ${name}`}
                 >
@@ -204,7 +213,7 @@ export function FollowUpCalls({ now }: { now: Date }) {
                 <Button
                   variant="ghost"
                   className="h-11 px-3 text-base"
-                  onClick={() => setDeclining(a)}
+                  onClick={() => setDeclining(g)}
                   disabled={busy}
                   aria-label={`${name} declined the follow-up`}
                 >
@@ -234,8 +243,9 @@ export function FollowUpCalls({ now }: { now: Date }) {
       )}
 
       <BookFollowUpDialog
-        proposed={booking}
-        name={booking ? nameOf(booking) : ""}
+        proposed={booking?.a ?? null}
+        supersede={booking?.older.map((o) => o.a) ?? []}
+        name={booking ? nameOf(booking.a) : ""}
         now={now}
         onClose={() => setBooking(null)}
       />
@@ -243,10 +253,15 @@ export function FollowUpCalls({ now }: { now: Date }) {
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>
-              {declining ? `${nameOf(declining)} declined the follow-up?` : "Declined?"}
+              {declining
+                ? `${nameOf(declining.a)} declined the ${declining.older.length ? "follow-ups" : "follow-up"}?`
+                : "Declined?"}
             </AlertDialogTitle>
             <AlertDialogDescription>
-              The follow-up is cancelled and leaves this list. The doctor sees it as declined.
+              {declining?.older.length
+                ? `All ${declining.older.length + 1} follow-ups are cancelled and leave this list.`
+                : "The follow-up is cancelled and leaves this list."}{" "}
+              The doctor sees {declining?.older.length ? "them" : "it"} as declined.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

@@ -12,6 +12,7 @@ FHIR R4 for the Medblocks FHIR challenge (submission 2026-12-02 ET, demo 2026-12
 | [operations.md](operations.md) | Environments, deploy flow, operator scripts, demo-day runbook, rollback |
 | [decisions.md](decisions.md) | Architecture decision log (why things are the way they are) |
 | [roadmap.md](roadmap.md) | Stages done and planned, what we have learned, backlog |
+| [help/help.md](help/help.md) | The users' help, shown in the app at `/help` and `/tour` — keep it in step with the screens |
 | [specs/](specs/) | One spec per stage, written by Claudio, implemented by Codio, with Codio's report at the end |
 | [../CHANGELOG.md](../CHANGELOG.md) | What changed, per release |
 
