@@ -11,6 +11,7 @@ import {
   patientAgeText,
   patientEmail,
   patientMobile,
+  patientMrn,
   patientPhotoSrc,
   buildPatientPhotoTransaction,
   buildPatientResource,
@@ -358,6 +359,19 @@ describe("contact details", () => {
     expect(patientMobile(p)).toBe("+919876543210");
     expect(patientEmail(p)).toBe("a@example.com");
     expect(patientToFormValues(p)).toMatchObject({ mobile: "9876543210", email: "a@example.com" });
+  });
+
+  it("reads the clinic MRN, and nothing for other identifiers", () => {
+    const p: FhirPatient = {
+      resourceType: "Patient",
+      identifier: [
+        { system: "https://github.com/synthetichealth/synthea", value: "abc" },
+        { system: "https://phoenix-clinic.lovable.app/mrn", value: "SWC-0412" },
+      ],
+    };
+    expect(patientMrn(p)).toBe("SWC-0412");
+    expect(patientMrn({ identifier: [{ system: "urn:x", value: "1" }] })).toBeNull();
+    expect(patientMrn({})).toBeNull();
   });
 });
 

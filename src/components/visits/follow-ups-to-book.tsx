@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertCircle, CalendarPlus, Loader2 } from "lucide-react";
+import { AlertCircle, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 
 import { PatientAvatar } from "@/components/patients/patient-avatar";
@@ -15,7 +15,6 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { FollowUpSlotPicker, type Slot } from "@/components/visits/follow-up-slot-picker";
-import type { Role } from "@/hooks/use-role";
 import { TO_BOOK_DAYS, followUpRequest, shortDay, toBookList, windowText } from "@/lib/checkout";
 import { clinicDate, clinicInstant, formatClinicTime } from "@/lib/clinic-time";
 import { isVersionConflict } from "@/lib/fhir-client";
@@ -23,17 +22,18 @@ import { patientDisplayName, type FhirPatient } from "@/lib/patient";
 import { clinicQuery, followUpsToBookQuery, useBookFollowUp } from "@/lib/visit-queries";
 import { appointmentPatientRef, type FhirAppointment } from "@/lib/visits";
 
-type Proposed = FhirAppointment & { id: string };
+export type Proposed = FhirAppointment & { id: string };
 
 /**
- * Follow-ups the doctor asked for that nobody has booked yet ("To book"): those due within the
- * next 14 days or overdue by up to 14 days, soonest first, each with Book for the front desk;
- * older overdue ones behind "Show older (n)". Hidden when there are none of either.
+ * The doctor's view of follow-ups nobody has booked yet ("To book"): those due within the next 14
+ * days or overdue by up to 14 days, soonest first; older overdue ones behind "Show older (n)" and
+ * those due later behind "Later (n)". The front desk gets FollowUpCalls instead. Hidden when
+ * there are none at all.
  */
-export function FollowUpsToBook({ role, now }: { role: Role; now: Date }) {
+export function FollowUpsToBook({ now }: { now: Date }) {
   const query = useQuery(followUpsToBookQuery);
-  const [booking, setBooking] = useState<Proposed | null>(null);
   const [showOlder, setShowOlder] = useState(false);
+  const [showLater, setShowLater] = useState(false);
   const patients = useMemo(
     () => new Map((query.data?.patients ?? []).map((p) => [p.id, p])),
     [query.data],
@@ -50,13 +50,13 @@ export function FollowUpsToBook({ role, now }: { role: Role; now: Date }) {
       ),
     [query.data, today],
   );
-  const rows = showOlder ? [...list.older, ...list.shown] : list.shown;
+  const rows = [...(showOlder ? list.older : []), ...list.shown, ...(showLater ? list.later : [])];
   const patientOf = (a: FhirAppointment): FhirPatient | null => {
     const id = appointmentPatientRef(a)?.reference?.split("/").pop();
     return (id && patients.get(id)) || null;
   };
 
-  if (!query.data || list.shown.length + list.older.length === 0) return null;
+  if (!query.data || list.shown.length + list.older.length + list.later.length === 0) return null;
   return (
     <section
       aria-labelledby="to-book"
@@ -83,7 +83,7 @@ export function FollowUpsToBook({ role, now }: { role: Role; now: Date }) {
           </Button>
         </div>
       )}
-      {list.shown.length === 0 && !showOlder && (
+      {list.shown.length === 0 && !showOlder && !showLater && (
         <p className="px-4 py-3 text-sm text-muted-foreground sm:px-6">
           Nothing due in the next {TO_BOOK_DAYS} days.
         </p>
@@ -109,31 +109,27 @@ export function FollowUpsToBook({ role, now }: { role: Role; now: Date }) {
                   )}
                 </p>
               </div>
-              {role === "front-desk" && (
-                <Button
-                  variant="outline"
-                  className="h-11 px-4 text-base"
-                  onClick={() => setBooking(a)}
-                  aria-label={`Book follow-up for ${name}`}
-                >
-                  <CalendarPlus /> Book
-                </Button>
-              )}
             </li>
           );
         })}
       </ul>
-      <BookFollowUpDialog
-        proposed={booking}
-        name={booking ? (patientOf(booking) ? patientDisplayName(patientOf(booking)!) : "") : ""}
-        now={now}
-        onClose={() => setBooking(null)}
-      />
+      {list.later.length > 0 && (
+        <div className="border-t border-border px-4 py-2 sm:px-6">
+          <Button
+            variant="ghost"
+            className="h-10 px-2 text-sm"
+            aria-expanded={showLater}
+            onClick={() => setShowLater((v) => !v)}
+          >
+            {showLater ? "Hide later" : `Later (${list.later.length})`}
+          </Button>
+        </div>
+      )}
     </section>
   );
 }
 
-function BookFollowUpDialog({
+export function BookFollowUpDialog({
   proposed,
   name,
   now,

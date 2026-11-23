@@ -219,7 +219,12 @@ function Dashboard() {
           state={stateOf(
             queries.followUps,
             !followUps ||
-              followUps.kept + followUps.missed + followUps.overdue + followUps.due === 0,
+              followUps.kept +
+                followUps.missed +
+                followUps.overdue +
+                followUps.declined +
+                followUps.due ===
+                0,
           )}
           error={queries.followUps.error}
           onRetry={() => void queries.followUps.refetch()}
@@ -233,7 +238,7 @@ function Dashboard() {
           }
           basis={
             followUps
-              ? `Follow-ups whose window ended in this period: ${formatCount(followUps.kept + followUps.missed + followUps.overdue)}.`
+              ? `Follow-ups whose window ended in this period: ${formatCount(followUps.kept + followUps.missed + followUps.overdue + followUps.declined)}.`
               : null
           }
           chart={followUps && <FollowUpsChart summary={followUps} />}

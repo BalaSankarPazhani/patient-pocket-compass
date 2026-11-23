@@ -514,13 +514,17 @@ export async function postTransaction(bundle: {
 // ---------------------------------------------------------------------------------------------
 // Checkout, follow-ups, settings and the prescription slip (spec 05)
 
-/** Follow-ups the doctor asked for and the desk hasn't booked yet, with their Patients. */
+/**
+ * Follow-ups the doctor asked for and the desk hasn't booked yet, with their Patients: MRN and
+ * mobile too, for the desk's call list. Only the Patients are subsetted; the Appointments come
+ * whole, since booking or recording a call PUTs them back.
+ */
 export function buildFollowUpsToBookUrl(): string {
   const params = new URLSearchParams();
   params.append("status", "proposed");
   params.append("appointment-type", "FOLLOWUP");
   params.append("_include", "Appointment:patient");
-  params.append("_elements", DAY_PATIENT_ELEMENTS);
+  params.append("_elements", `${DAY_PATIENT_ELEMENTS},Patient.identifier,Patient.telecom`);
   params.append("_count", "100");
   return `${PROXY}/Appointment?${params.toString()}`;
 }
@@ -703,7 +707,10 @@ export function buildPracticeDiagnosesUrl(start: string, end: string): string {
 export function buildPracticeFollowUpsUrl(): string {
   const params = new URLSearchParams();
   params.append("appointment-type", "FOLLOWUP");
-  params.append("_elements", "status,start,requestedPeriod,reasonCode,participant");
+  params.append(
+    "_elements",
+    "status,start,requestedPeriod,reasonCode,participant,cancelationReason",
+  );
   params.append("_count", String(PRACTICE_PAGE_SIZE));
   return `${PROXY}/Appointment?${params.toString()}`;
 }

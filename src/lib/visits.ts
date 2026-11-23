@@ -57,6 +57,9 @@ export interface FhirAppointment {
   requestedPeriod?: Period[];
   /** A follow-up points at the Encounter that asked for it. */
   supportingInformation?: Reference[];
+  /** Free text; the desk's call attempts on a follow-up, one line each (spec 09c B). */
+  comment?: string;
+  cancelationReason?: { text?: string };
   [key: string]: unknown;
 }
 

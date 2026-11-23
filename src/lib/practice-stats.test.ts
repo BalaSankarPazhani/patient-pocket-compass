@@ -214,11 +214,16 @@ describe("follow-ups", () => {
       fu("d", "proposed", "2026-11-30"),
       fu("b", "booked", "2026-11-12", at("2026-11-12", "10:00")),
       fu("f", "booked", "2026-11-28", at("2026-11-28", "10:00")),
+      {
+        ...fu("x", "cancelled", "2026-11-15"),
+        cancelationReason: { text: "Patient declined follow-up" },
+      },
+      fu("c", "cancelled", "2026-11-15"),
     ],
     "2026-11-21",
   );
 
-  it("classifies kept, missed, overdue and still due", () => {
+  it("classifies kept, missed, overdue, declined and still due; other cancellations left out", () => {
     expect(Object.fromEntries(rows.map((r) => [r.id, r.outcome]))).toEqual({
       k: "kept",
       m: "missed",
@@ -226,12 +231,13 @@ describe("follow-ups", () => {
       d: "due",
       b: "missed",
       f: "due",
+      x: "declined",
     });
   });
 
   it("rates kept among those due in the period and lists the overdue with names", () => {
     const s = followUpSummary(rows, { start: "2026-11-01", end: "2026-11-21" });
-    expect(s).toMatchObject({ kept: 1, missed: 2, overdue: 1, due: 2, keptRate: 0.25 });
+    expect(s).toMatchObject({ kept: 1, missed: 2, overdue: 1, declined: 1, due: 2, keptRate: 0.2 });
     expect(s.overdueList.map((r) => [r.patientId, r.patientName])).toEqual([["o-p", "Patient o"]]);
   });
 });

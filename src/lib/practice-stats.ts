@@ -3,6 +3,7 @@
  * practice-queries.ts fetches. Everything is counted in the browser from the operational FHIR
  * server (D-036). Tested beside this file; components only render what these return.
  */
+import { isDeclined } from "./checkout";
 import type { PaymentMode } from "./clinic-settings";
 import {
   SESSIONS,
@@ -175,9 +176,10 @@ export interface PracticeAppointment {
   requestedPeriod?: { start?: string; end?: string }[];
   reasonCode?: { text?: string }[];
   participant?: { actor?: { reference?: string; display?: string } }[];
+  cancelationReason?: { text?: string };
 }
 
-export type FollowUpOutcome = "kept" | "missed" | "overdue" | "due";
+export type FollowUpOutcome = "kept" | "missed" | "overdue" | "declined" | "due";
 
 export interface FollowUpRow {
   id: string;
@@ -191,17 +193,20 @@ export interface FollowUpRow {
 
 /**
  * What became of each follow-up: kept (came), missed (booked, didn't come), overdue (window over,
- * never booked) or still due (window not over yet, or booked for a day still to come).
+ * never booked), declined (the patient told the desk no, spec 09c B) or still due (window not over
+ * yet, or booked for a day still to come). Other cancelled follow-ups are left out.
  */
 export function classifyFollowUps(appts: PracticeAppointment[], today: string): FollowUpRow[] {
   const rows: FollowUpRow[] = [];
   for (const a of appts) {
-    if (!a.id || a.status === "cancelled" || a.status === "entered-in-error") continue;
+    if (!a.id || a.status === "entered-in-error") continue;
+    if (a.status === "cancelled" && !isDeclined(a)) continue;
     const window = a.requestedPeriod?.[0];
     const due = window?.end?.slice(0, 10) ?? window?.start?.slice(0, 10);
     if (!due) continue;
     let outcome: FollowUpOutcome;
-    if (["fulfilled", "arrived", "checked-in"].includes(a.status ?? "")) outcome = "kept";
+    if (isDeclined(a)) outcome = "declined";
+    else if (["fulfilled", "arrived", "checked-in"].includes(a.status ?? "")) outcome = "kept";
     else if (a.status === "noshow") outcome = "missed";
     else if (a.status === "booked") {
       const day = a.start ? clinicDate(new Date(a.start)) : null;
@@ -224,6 +229,7 @@ export interface FollowUpSummary {
   kept: number;
   missed: number;
   overdue: number;
+  declined: number;
   /** Still due today (not limited to the period). */
   due: number;
   /** Kept as a share of the follow-ups whose window ended in the period; null when none did. */
@@ -236,11 +242,12 @@ export interface FollowUpSummary {
 export function followUpSummary(rows: FollowUpRow[], period: Period): FollowUpSummary {
   const ended = rows.filter((r) => r.outcome !== "due" && inPeriod(r.due, period));
   const count = (o: FollowUpOutcome) => ended.filter((r) => r.outcome === o).length;
-  const closed = count("kept") + count("missed") + count("overdue");
+  const closed = count("kept") + count("missed") + count("overdue") + count("declined");
   return {
     kept: count("kept"),
     missed: count("missed"),
     overdue: count("overdue"),
+    declined: count("declined"),
     due: rows.filter((r) => r.outcome === "due").length,
     keptRate: closed ? count("kept") / closed : null,
     overdueList: ended
@@ -293,7 +300,9 @@ export function summarise(
     noShowRate: noShows && noShows.booked ? noShows.noShows / noShows.booked : null,
     noShowBase: noShows?.booked ?? 0,
     followUpsKept: followUps?.keptRate ?? null,
-    followUpBase: followUps ? followUps.kept + followUps.missed + followUps.overdue : 0,
+    followUpBase: followUps
+      ? followUps.kept + followUps.missed + followUps.overdue + followUps.declined
+      : 0,
   };
 }
 

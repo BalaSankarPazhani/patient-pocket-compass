@@ -37,6 +37,7 @@ export interface FhirPatient {
   /** Extensions on the birthDate primitive, e.g. the "estimated" flag. */
   _birthDate?: { extension?: FhirExtension[]; [key: string]: unknown };
   telecom?: FhirContactPoint[];
+  identifier?: { system?: string; value?: string }[];
   photo?: { url?: string; contentType?: string; title?: string; creation?: string }[];
   [key: string]: unknown;
 }
@@ -393,6 +394,14 @@ export function patientToFormValues(
     mobile: mobile.startsWith("+91") ? mobile.slice(3) : mobile,
     email: patient.telecom?.find((t) => t.system === "email")?.value ?? "",
   };
+}
+
+/** The clinic's medical record number system (values like "SWC-0412"). */
+export const MRN_SYSTEM = "https://phoenix-clinic.lovable.app/mrn";
+
+/** The clinic MRN, e.g. "SWC-0412"; null for records without one (e.g. Synthea patients). */
+export function patientMrn(patient: Pick<FhirPatient, "identifier">): string | null {
+  return patient.identifier?.find((i) => i.system === MRN_SYSTEM)?.value ?? null;
 }
 
 /** The patient's mobile number as stored (e.g. "+919876543210"), or null. */

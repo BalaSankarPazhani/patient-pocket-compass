@@ -34,7 +34,7 @@ describe("the practice searches (spec 09 B)", () => {
     );
     expect(decodeURIComponent(buildPracticeFollowUpsUrl())).toBe(
       "/api/fhir/Appointment?appointment-type=FOLLOWUP" +
-        "&_elements=status,start,requestedPeriod,reasonCode,participant&_count=1000",
+        "&_elements=status,start,requestedPeriod,reasonCode,participant,cancelationReason&_count=1000",
     );
     expect(decodeURIComponent(buildSeenBeforeUrl(S))).toBe(
       `/api/fhir/Patient?_has:Appointment:patient:date=lt${S}&_elements=id&_count=1000`,

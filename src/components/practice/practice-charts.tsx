@@ -377,12 +377,22 @@ const followUpConfig = {
   kept: { label: "Kept", color: "var(--chart-4)" },
   missed: { label: "Missed", color: "var(--destructive)" },
   overdue: { label: "Overdue", color: "var(--signal)" },
+  declined: { label: "Declined", color: "var(--chart-3)" },
 } satisfies ChartConfig;
 
-/** Kept · missed · overdue as one bar, still due beside it, and the overdue patients to call. */
+/**
+ * Kept · missed · overdue · declined as one bar, still due beside it, and the overdue patients to
+ * call.
+ */
 export function FollowUpsChart({ summary }: { summary: FollowUpSummary }) {
   const data = [
-    { name: "Follow-ups", kept: summary.kept, missed: summary.missed, overdue: summary.overdue },
+    {
+      name: "Follow-ups",
+      kept: summary.kept,
+      missed: summary.missed,
+      overdue: summary.overdue,
+      declined: summary.declined,
+    },
   ];
   return (
     <ChartContainer config={followUpConfig} className="aspect-auto h-24 w-full">
@@ -399,10 +409,11 @@ export function FollowUpsChart({ summary }: { summary: FollowUpSummary }) {
           barSize={28}
         />
         <Bar dataKey="missed" stackId="f" fill="var(--color-missed)" barSize={28} />
+        <Bar dataKey="overdue" stackId="f" fill="var(--color-overdue)" barSize={28} />
         <Bar
-          dataKey="overdue"
+          dataKey="declined"
           stackId="f"
-          fill="var(--color-overdue)"
+          fill="var(--color-declined)"
           radius={[0, 3, 3, 0]}
           barSize={28}
         />
@@ -432,6 +443,10 @@ export function FollowUpsTable({ summary }: { summary: FollowUpSummary }) {
         <TableRow>
           <TableCell>Overdue (never booked)</TableCell>
           <TableCell className="text-right">{summary.overdue}</TableCell>
+        </TableRow>
+        <TableRow>
+          <TableCell>Declined (told the desk no)</TableCell>
+          <TableCell className="text-right">{summary.declined}</TableCell>
         </TableRow>
         <TableRow>
           <TableCell>Still due</TableCell>
