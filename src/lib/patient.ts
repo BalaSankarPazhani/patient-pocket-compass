@@ -117,8 +117,16 @@ export const mobileToTelecomValue = (digits: string) => `+91${digits}`;
 /**
  * The form's rules. `keepBirthDate` is the patient's stored birthDate when editing: a partial
  * date (YYYY or YYYY-MM, e.g. from another system) may be saved back unchanged in "exact" mode.
+ * `keepMobile` is the stored mobile as the form shows it: saved back unchanged it isn't checked
+ * again (e.g. the demo's 5-series numbers), so it never blocks saving another change; a new or
+ * changed number must still start with 6–9.
  */
-export function createPatientFormSchema(today: string = todayIso(), keepBirthDate?: string) {
+export function createPatientFormSchema(
+  today: string = todayIso(),
+  keepBirthDate?: string,
+  keepMobile?: string,
+) {
+  const keptMobile = keepMobile ? normaliseMobile(keepMobile) : "";
   const exactDate = z
     .string()
     .trim()
@@ -159,7 +167,7 @@ export function createPatientFormSchema(today: string = todayIso(), keepBirthDat
         .default("")
         .transform(normaliseMobile)
         .refine(
-          (v) => v === "" || isValidMobile(v),
+          (v) => v === "" || isValidMobile(v) || (keptMobile !== "" && v === keptMobile),
           "Enter a 10-digit mobile number starting with 6, 7, 8 or 9.",
         ),
       email: z

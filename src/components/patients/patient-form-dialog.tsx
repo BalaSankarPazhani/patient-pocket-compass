@@ -272,7 +272,11 @@ export function PatientForm({
     event.preventDefault();
     // After a version conflict, only Reload (which restarts the form) can make Save usable again.
     if (conflict) return;
-    const result = createPatientFormSchema(todayIso(), patient?.birthDate).safeParse(draft);
+    const result = createPatientFormSchema(
+      todayIso(),
+      patient?.birthDate,
+      patient ? patientToFormValues(patient).mobile : undefined,
+    ).safeParse(draft);
     if (!result.success) {
       const next: Partial<Record<FieldName, string>> = {};
       for (const issue of result.error.issues) {
@@ -537,7 +541,9 @@ export function PatientForm({
       {mutation.isError && !conflict && (
         <Alert variant="destructive">
           <AlertCircle className="h-4 w-4" />
-          <AlertTitle>{isEdit ? "Couldn't update the patient" : "Couldn't create the patient"}</AlertTitle>
+          <AlertTitle>
+            {isEdit ? "Couldn't update the patient" : "Couldn't create the patient"}
+          </AlertTitle>
           <AlertDescription>{mutation.error.message}</AlertDescription>
         </Alert>
       )}

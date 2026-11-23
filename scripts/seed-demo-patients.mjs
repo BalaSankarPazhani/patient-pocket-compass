@@ -13,7 +13,13 @@
 //   node scripts/seed-demo-patients.mjs           # create / update the cast
 //   node scripts/seed-demo-patients.mjs --clear   # delete only demo-cast resources
 import { clinicRefs } from "./lib/clinic.mjs";
-import { MRN_SYSTEM, loadCast, vitalSignObservations } from "./lib/demo-cast.mjs";
+import {
+  MRN_SYSTEM,
+  demoMobile,
+  demoTelecom,
+  loadCast,
+  vitalSignObservations,
+} from "./lib/demo-cast.mjs";
 import { ID_SYSTEM, TAG_SYSTEM, fhir, scrub, searchAll } from "./lib/fhir.mjs";
 
 const CAST_TAG = { system: TAG_SYSTEM, code: "demo-cast", display: "Phoenix demo cast" };
@@ -82,8 +88,9 @@ function patientResource(p, clinic) {
     birthDate: p.birthDate,
     address: [{ text: p.address, city: "Puducherry", state: "Puducherry", country: "IN" }],
     photo: [{ url: `${PHOTO_ORIGIN}/photos/${p.photo}`, contentType: "image/webp" }],
-    // Emails only on the reserved example.com domain; no mobiles (India has no fictional range).
-    ...(p.email ? { telecom: [{ system: "email", value: p.email }] } : {}),
+    // Emails only on the reserved example.com domain. Mobiles in the 5-series (+91 50000 0xxxx):
+    // no Indian mobile starts with 5, so no real person is reached (demoMobile, lib/demo-cast.mjs).
+    ...demoTelecom(demoMobile(p.mrn), p.email),
     generalPractitioner: [clinic.doctor],
     managingOrganization: clinic.organization,
   };

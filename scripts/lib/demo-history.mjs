@@ -7,7 +7,14 @@
 // touch a demo day or the cast.
 
 import { INVOICE_ENCOUNTER_URL } from "./demo-day-clear.mjs";
-import { MRN_SYSTEM, displayName, vitalSignObservations } from "./demo-cast.mjs";
+import {
+  MRN_SYSTEM,
+  demoMobile,
+  demoTelecom,
+  displayName,
+  historyHasMobile,
+  vitalSignObservations,
+} from "./demo-cast.mjs";
 import { TAG_SYSTEM, TOKEN_SYSTEM } from "./fhir.mjs";
 
 export const HISTORY_TAG = {
@@ -797,7 +804,8 @@ export function historyEntries(plan, refs) {
             ? { _birthDate: { extension: [{ url: BIRTHDATE_ESTIMATED_URL, valueBoolean: true }] } }
             : {}),
           address: [{ text: p.address, city: "Puducherry", state: "Puducherry", country: "IN" }],
-          ...(p.email ? { telecom: [{ system: "email", value: p.email }] } : {}),
+          // About half have a mobile, in the 5-series that reaches no real person (demoMobile).
+          ...demoTelecom(historyHasMobile(p.mrn) ? demoMobile(p.mrn) : null, p.email),
           generalPractitioner: [clinic.doctor],
           managingOrganization: clinic.organization,
         };

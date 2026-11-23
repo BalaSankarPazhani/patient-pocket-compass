@@ -361,6 +361,17 @@ describe("contact details", () => {
     expect(patientToFormValues(p)).toMatchObject({ mobile: "9876543210", email: "a@example.com" });
   });
 
+  it("lets a stored mobile outside 6–9 be saved back unchanged, but not a new one", () => {
+    const stored = "5000000101"; // the demo's 5-series, as the form shows "+915000000101"
+    const edit = createPatientFormSchema("2026-11-18", undefined, stored);
+    const values = { ...valid, mobile: stored };
+    expect(edit.safeParse(values).success).toBe(true);
+    expect(edit.safeParse({ ...values, mobile: "+91 50000 00101" }).success).toBe(true);
+    expect(edit.safeParse({ ...values, mobile: "5000000102" }).success).toBe(false);
+    expect(edit.safeParse({ ...values, mobile: "9876543210" }).success).toBe(true);
+    expect(createPatientFormSchema("2026-11-18").safeParse(values).success).toBe(false);
+  });
+
   it("reads the clinic MRN, and nothing for other identifiers", () => {
     const p: FhirPatient = {
       resourceType: "Patient",
