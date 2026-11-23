@@ -6,7 +6,15 @@ import {
   patientVersionId,
   type FhirPatient,
 } from "./patient";
-import { isFollowUp, type FhirAppointment, type FhirEncounter } from "./visits";
+import {
+  appointmentPatientRef,
+  followUpEncounterId,
+  isFollowUp,
+  refId,
+  type FhirAppointment,
+  type FhirEncounter,
+  type Reference,
+} from "./visits";
 import type { VisitRecord } from "./visit-record";
 
 /** Browser-side calls to the backend FHIR proxy. */
@@ -416,7 +424,13 @@ export function buildVisitNoteUrl(encounterId: string): string {
 
 /** Patient fields the queue and appointments rows show; Appointments and Encounters stay whole. */
 const DAY_PATIENT_ELEMENTS = "Patient.name,Patient.gender,Patient.birthDate,Patient.photo";
-const DAY_PAGE_SIZE = 200;
+/**
+ * Room for a busy day in ONE page. HAPI counts `_include`/`_revinclude` results against `_count`
+ * and drops what doesn't fit, with no `next` link (measured 23 Nov). A visit brings up to ~12
+ * entries (Appointment, Patient, Encounter, 8 vital signs, a follow-up), so 1000 holds ~80 visits;
+ * a page that comes back full is completed by getDayVisits with plain searches.
+ */
+export const DAY_PAGE_SIZE = 1000;
 
 /**
  * One request for a clinic day: its Appointments, their Patients (subsetted), the Encounters
@@ -476,7 +490,122 @@ export async function getDayVisits(start: string, end: string): Promise<DayVisit
     else if (r?.resourceType === "Patient") result.patients.push(r as FhirPatient);
     else if (r?.resourceType === "Observation") result.observations.push(r as FhirObservation);
   }
+  const gaps = dayIncludeGaps(result, bundle.entry?.length ?? 0);
+  if (gaps.full) await refetchDayIncludes(result);
+  else if (gaps.patientIds.length) result.patients.push(...(await getDayPatients(gaps.patientIds)));
   return result;
+}
+
+export interface DayIncludeGaps {
+  /** Patients the day's Appointments point at that the bundle left out. */
+  patientIds: string[];
+  /**
+   * The page came back full, or an included Observation or follow-up points at an Encounter
+   * that isn't there: HAPI may have dropped any of the includes, so fetch them all again.
+   */
+  full: boolean;
+}
+
+/** What HAPI may have left out of a day bundle (see DAY_PAGE_SIZE). Pure. */
+export function dayIncludeGaps(day: DayVisitsResult, entryCount: number): DayIncludeGaps {
+  const encounterIds = new Set(day.encounters.map((e) => e.id));
+  const encounterMissing = [
+    ...day.observations.map((o) => refId(o["encounter"] as Reference | undefined, "Encounter")),
+    ...day.followUps.map(followUpEncounterId),
+  ].some((id) => id !== null && !encounterIds.has(id));
+  return {
+    patientIds: missingPatientIds(day),
+    full: entryCount >= DAY_PAGE_SIZE || encounterMissing,
+  };
+}
+
+function missingPatientIds(day: DayVisitsResult): string[] {
+  const have = new Set(day.patients.map((p) => p.id));
+  const ids = day.appointments.flatMap((a) => {
+    const id = refId(appointmentPatientRef(a), "Patient");
+    return id && !have.has(id) ? [id] : [];
+  });
+  return [...new Set(ids)];
+}
+
+/** At most this many ids in one `_id=` / reference search, to keep URLs short. */
+const IDS_PER_SEARCH = 100;
+
+function chunks<T>(items: T[]): T[][] {
+  const out: T[][] = [];
+  for (let i = 0; i < items.length; i += IDS_PER_SEARCH) {
+    out.push(items.slice(i, i + IDS_PER_SEARCH));
+  }
+  return out;
+}
+
+/** Every resource of the searches, one per chunk of `values`, run in parallel. */
+async function searchByChunks<T extends { resourceType?: string }>(
+  values: string[],
+  url: (chunk: string[]) => string,
+): Promise<T[]> {
+  if (!values.length) return [];
+  const pages = await Promise.all(chunks(values).map((c) => searchAll<T>(url(c))));
+  return pages.flatMap((p) => p.resources);
+}
+
+const DAY_PATIENT_FIELDS = DAY_PATIENT_ELEMENTS.replace(/Patient\./g, "");
+
+function getDayPatients(ids: string[]): Promise<FhirPatient[]> {
+  return searchByChunks<FhirPatient>(ids, (c) => buildPatientsByIdUrl(c, DAY_PATIENT_FIELDS));
+}
+
+/** The day's Encounters, by the Appointments they point at (no includes, so nothing dropped). */
+export function buildDayEncountersUrl(appointmentIds: string[]): string {
+  const params = new URLSearchParams();
+  params.append("appointment", appointmentIds.join(","));
+  params.append("_sort", "_id");
+  params.append("_count", String(DAY_PAGE_SIZE));
+  return `${PROXY}/Encounter?${params.toString()}`;
+}
+
+/** The vital signs recorded on these Encounters. */
+export function buildDayVitalsUrl(encounterIds: string[]): string {
+  const params = new URLSearchParams();
+  params.append("encounter", encounterIds.join(","));
+  params.append("category", "vital-signs");
+  params.append("_sort", "_id");
+  params.append("_count", String(DAY_PAGE_SIZE));
+  return `${PROXY}/Observation?${params.toString()}`;
+}
+
+/** The follow-ups requested on these Encounters. */
+export function buildDayFollowUpsUrl(encounterIds: string[]): string {
+  const params = new URLSearchParams();
+  params.append("supporting-info", encounterIds.map((id) => `Encounter/${id}`).join(","));
+  params.append("_sort", "_id");
+  params.append("_count", String(DAY_PAGE_SIZE));
+  return `${PROXY}/Appointment?${params.toString()}`;
+}
+
+/**
+ * Replaces a day's includes with plain searches when the one-request bundle may have lost some:
+ * Encounters by appointment and missing Patients by id in parallel, then the vitals and
+ * follow-ups of those Encounters in parallel. Two extra round trips, only on a full page.
+ */
+async function refetchDayIncludes(day: DayVisitsResult): Promise<void> {
+  const appointmentIds = day.appointments.flatMap((a) => (a.id ? [a.id] : []));
+  const [encounters, patients] = await Promise.all([
+    searchByChunks<FhirEncounter>(appointmentIds, buildDayEncountersUrl),
+    getDayPatients(missingPatientIds(day)),
+  ]);
+  const encounterIds = encounters.flatMap((e) => (e.id ? [e.id] : []));
+  const [observations, followUps] = await Promise.all([
+    searchByChunks<FhirObservation>(encounterIds, buildDayVitalsUrl),
+    searchByChunks<FhirAppointment>(encounterIds, buildDayFollowUpsUrl),
+  ]);
+  const matched = new Set(appointmentIds);
+  day.encounters = encounters.filter((e) => e.resourceType === "Encounter");
+  day.patients.push(...patients.filter((p) => p.resourceType === "Patient"));
+  day.observations = observations.filter((o) => o.resourceType === "Observation");
+  day.followUps = followUps.filter(
+    (a) => a.resourceType === "Appointment" && isFollowUp(a) && !(a.id && matched.has(a.id)),
+  );
 }
 
 /**
@@ -593,11 +722,14 @@ export function buildFollowUpsToBookUrl(): string {
   return `${PROXY}/Appointment?${params.toString()}`;
 }
 
-/** The call list's patients by id, for any the include left out. */
-export function buildPatientsByIdUrl(ids: string[]): string {
+/** Patients by id, for any an include left out; by default with the call list's fields. */
+export function buildPatientsByIdUrl(
+  ids: string[],
+  elements = CALL_PATIENT_ELEMENTS.replace(/Patient\./g, ""),
+): string {
   const params = new URLSearchParams();
   params.append("_id", ids.join(","));
-  params.append("_elements", CALL_PATIENT_ELEMENTS.replace(/Patient\./g, ""));
+  params.append("_elements", elements);
   params.append("_count", String(ids.length));
   return `${PROXY}/Patient?${params.toString()}`;
 }
