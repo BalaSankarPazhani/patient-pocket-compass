@@ -33,8 +33,7 @@ export function VitalsSection({ patientId, view, onViewChange }: Props) {
     <section>
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <p className="eyebrow">Observations · vital signs</p>
-          <h2 className="mt-1 font-display text-2xl text-foreground">Vital-sign trends</h2>
+          <h2 className="font-display text-2xl text-foreground">Vital-sign trends</h2>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <Button

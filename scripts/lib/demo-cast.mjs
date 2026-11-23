@@ -12,6 +12,28 @@ const UCUM = "http://unitsofmeasure.org";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
+/**
+ * The demo's mobile number for an MRN, in the 5-series: +91 50000 0xxxx, where xxxx is the MRN's
+ * number (SWC-0412 → "+915000000412"). Indian mobile numbers start with 6–9, so no real person is
+ * reached if someone dials one. The app keeps such a number only when it is saved back unchanged
+ * (createPatientFormSchema's keepMobile); a typed number must still start with 6–9.
+ */
+export function demoMobile(mrn) {
+  const m = /^SWC-(\d{4})$/.exec(mrn ?? "");
+  return m ? `+91500000${m[1]}` : null;
+}
+
+/** Every cast member has a mobile; about half the generated history patients do (even MRNs). */
+export const historyHasMobile = (mrn) => /^SWC-\d{4}$/.test(mrn) && Number(mrn.slice(4)) % 2 === 0;
+
+/** Patient.telecom for the demo: the mobile (when given) and the example.com email, or none. */
+export function demoTelecom(mobile, email) {
+  const telecom = [];
+  if (mobile) telecom.push({ system: "phone", use: "mobile", value: mobile });
+  if (email) telecom.push({ system: "email", value: email });
+  return telecom.length ? { telecom } : {};
+}
+
 export async function loadCast() {
   return JSON.parse(await readFile(path.join(here, "..", "demo-patients.json"), "utf8"));
 }

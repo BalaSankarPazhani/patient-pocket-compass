@@ -56,7 +56,7 @@ accessible · visual design and UX · business use case. Submission includes a d
 | CL-14 | Finish a visit with notes, diagnoses and medicines saved as FHIR (DocumentReference, Condition, MedicationRequest) in one transaction; front desk can correct vitals before call-in | Done (0.7.0) | 04 |
 | CL-15 | Register without duplicates: possible existing patients by given-name prefix, mobile or email (a shared mobile/email is a hint, never an identity); optional mobile and email; Age only when the date of birth isn't known | Done (unreleased) | 05 |
 | CL-16 | Checkout at the front desk: the visit is done only when checked out (summary, slip, follow-up, payment) in one transaction | Done (unreleased) | 05 |
-| CL-17 | The doctor sets a follow-up; the desk books it in the requested window (at checkout or from "To book") | Done (unreleased) | 05 |
+| CL-17 | The doctor sets a follow-up; the desk books it in the requested window (at checkout or from "Follow-up calls"); once the window has passed, in the next 14 open days | Done (unreleased) | 05, 09c |
 | CL-18 | A5 prescription slip printed by the front desk | Done (unreleased) | 05 |
 | CL-19 | Payment recording is a clinic setting, off by default (off / paid flag / amounts) | Done (unreleased) | 05 |
 | CL-20 | Dictation for the doctor's notes (browser speech service, level 1) | Done (unreleased) | 05 |
@@ -81,17 +81,21 @@ accessible · visual design and UX · business use case. Submission includes a d
 | CL-39 | Anyone can check a printed prescription's code at `/verify` (valid / changed / unknown) without seeing anything clinical | Done (unreleased) | 08 |
 | CL-40 | Practice dashboard for the doctor: last 7 / 30 / 90 days against the period before — visits, new patients, median wait and consult, no-show rate, follow-ups kept; visits per day, busiest hours, waiting time, top diagnoses, follow-ups with the overdue patients linked; every chart also as a table; aggregates only (names only in the overdue list) | Done (unreleased) | 09 |
 | CL-41 | The dashboard shows money exactly as far as the payment setting records it: nothing when Off, visits marked paid for "Mark as paid only", collections, Cash vs UPI and waived visits for "Record amounts"; doctor only | Done (unreleased) | 09 |
+| CL-42 | Follow-up calls for the front desk on Appointments: due and overdue follow-ups with the patient (name, MRN), reason, window and full mobile; Book · No answer (noted on the follow-up, "Tried 23 Nov") · Declined (cancelled, its own outcome on the dashboard); overdue first, older than 60 days and later than 14 days behind buttons. The doctor's "To book" starts collapsed to a one-line summary | Done (unreleased) | 09c |
+| CL-43 | Patients list: Patient · MRN · Gender · Date of birth with age, the whole row opens the patient, search by name or MRN, the register's count as subtitle, every patient exactly once however many pages are loaded; edit from the patient's profile | Done (unreleased) | 09c |
+| CL-44 | One menu bar, every destination icon + label (Queue · Patients · Appointments · Practice · Counter screen · Settings; Practice and Settings for the doctor); a Menu button below 1024 px | Done (unreleased) | 09c |
 
 ## 5. Non-functional requirements
 
 | ID | Requirement |
 |---|---|
-| NF-1 | Performance: each screen loads with the fewest FHIR requests (queue: 1 per refresh, as lanes or list — the first load adds the clinic profile (once per session) and, front desk in "Record amounts" mode, today's Invoices; the counter screen: 0; patient details: 8, in parallel, plus the shared queue query; checkout and the prescription slip: 1 request to the slip endpoint, which runs one batch server-side; every page load adds one small `GET /api/session`; the front desk's patient page: the Patient and vitals only; the practice dashboard: 8 searches for the 30-day view (≈ 280 KB gzipped), first chart ≈ 2 s, cached 5 minutes); no duplicate requests; perceived instant navigation (prefetch, caching, optimistic updates) |
+| NF-1 | Performance: each screen loads with the fewest FHIR requests (queue: 1 per refresh, as lanes or list — the first load adds the clinic profile (once per session) and, front desk in "Record amounts" mode, today's Invoices; the counter screen: 0; patient details: 8, in parallel, plus the shared queue query; checkout and the prescription slip: 1 request to the slip endpoint, which runs one batch server-side; every page load adds one small `GET /api/session`; the front desk's patient page: the Patient and vitals only; the practice dashboard: 8 searches for the 30-day view (≈ 280 KB gzipped), first chart ≈ 2 s, cached 5 minutes; the patients list: 1 request per page of 50, the follow-up calls: 1 search, each call outcome 1 PUT); no duplicate requests; perceived instant navigation (prefetch, caching, optimistic updates) |
 | NF-2 | Usability: body text ≥ 16 px, touch targets ≥ 44 px, contrast ≥ 4.5:1, works at 375 px wide with no sideways scroll |
 | NF-3 | Availability: the judged app (Lovable) never depends on the homelab |
 | NF-4 | Data integrity: no blind overwrites (`If-Match`), never save partial resources, server-side filtering |
 | NF-5 | Standards: FHIR R4 resources with SNOMED CT and LOINC codes where available |
 | NF-6 | Security: secrets server-side only; sign-in required, roles enforced by the server (allow-list, response filtering, no deletes), fails closed; supply-chain policy (see security.md) |
+| NF-7 | No internal identifiers on clinic-facing screens: no FHIR ids, request lines or codes outside the vital-sign chart captions; patients are identified by name and MRN |
 
 ## 6. Out of scope (for the challenge)
 

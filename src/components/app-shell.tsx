@@ -1,7 +1,17 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useLocation } from "@tanstack/react-router";
-import { LogOut, MonitorUp, Settings } from "lucide-react";
+import {
+  BarChart3,
+  CalendarDays,
+  ClipboardList,
+  LogOut,
+  Menu,
+  MonitorUp,
+  Settings,
+  Users,
+  type LucideIcon,
+} from "lucide-react";
 
 import {
   clearCounter,
@@ -10,7 +20,13 @@ import {
   useCounterConnected,
   useCounterSupported,
 } from "@/hooks/use-counter";
-import { useRole } from "@/hooks/use-role";
+import { useRole, type Role } from "@/hooks/use-role";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { counterClinic } from "@/lib/counter";
 import { sessionQuery, signOut } from "@/lib/login";
 import { useClinicProfile } from "@/lib/visit-queries";
@@ -57,21 +73,66 @@ function KolamStrip() {
 }
 
 const navItem = "inline-flex min-h-11 items-center gap-2 rounded-full px-3 text-base";
+const focusRing = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F3E3CF]";
 
 export type Section = "queue" | "patients" | "appointments" | "practice" | "settings";
 
-const SECTIONS: {
+type Destination = {
   value: Section;
   label: string;
-  to: "/" | "/patients" | "/appointments" | "/practice";
+  icon: LucideIcon;
+  to: "/" | "/patients" | "/appointments" | "/practice" | "/settings";
   doctorOnly?: boolean;
-}[] = [
-  { value: "queue", label: "Queue", to: "/" },
-  { value: "patients", label: "Patients", to: "/patients" },
-  { value: "appointments", label: "Appointments", to: "/appointments" },
-  // The practice dashboard is the doctor's (spec 09 C); the route sends the desk to the queue.
-  { value: "practice", label: "Practice", to: "/practice", doctorOnly: true },
+};
+
+const QUEUE: Destination = { value: "queue", label: "Queue", icon: ClipboardList, to: "/" };
+const PATIENTS: Destination = {
+  value: "patients",
+  label: "Patients",
+  icon: Users,
+  to: "/patients",
+};
+const APPOINTMENTS: Destination = {
+  value: "appointments",
+  label: "Appointments",
+  icon: CalendarDays,
+  to: "/appointments",
+};
+// The practice dashboard is the doctor's (spec 09 C); the route sends the desk to the queue.
+const PRACTICE: Destination = {
+  value: "practice",
+  label: "Practice",
+  icon: BarChart3,
+  to: "/practice",
+  doctorOnly: true,
+};
+// Settings belong to the doctor (spec 08 B4); the proxy refuses the desk's saves.
+const SETTINGS: Destination = {
+  value: "settings",
+  label: "Settings",
+  icon: Settings,
+  to: "/settings",
+  doctorOnly: true,
+};
+
+/**
+ * The menu bar in order (spec 09c A): Queue · Patients · Appointments · Practice · Counter
+ * screen · Settings. "counter" opens the counter window instead of navigating.
+ */
+const MENU: (Destination | "counter")[] = [
+  QUEUE,
+  PATIENTS,
+  APPOINTMENTS,
+  PRACTICE,
+  "counter",
+  SETTINGS,
 ];
+
+function menuFor(role: Role | null, counter: boolean): (Destination | "counter")[] {
+  return MENU.filter((item) =>
+    item === "counter" ? counter : !item.doctorOnly || role === "doctor",
+  );
+}
 
 /** The nav section a path belongs to. A patient page belongs to where it was opened from. */
 function sectionFor(pathname: string, from: unknown): Section {
@@ -83,6 +144,20 @@ function sectionFor(pathname: string, from: unknown): Section {
     return from;
   }
   return "queue";
+}
+
+const noSubscribe = () => () => {};
+
+/**
+ * False while hydrating, true after. The server renders the bar without a session; the session
+ * can arrive before a lazy route hydrates, so role-dependent parts wait for this (no mismatch).
+ */
+function useHydrated(): boolean {
+  return useSyncExternalStore(
+    noSubscribe,
+    () => true,
+    () => false,
+  );
 }
 
 /** Who is signed in, and Sign out (spec 08 A7; replaces the role switcher, D-011). */
@@ -118,44 +193,130 @@ function SignedIn() {
   );
 }
 
-/**
- * "Open counter screen" (spec 07 B3) and, while a counter window answers, a "Counter screen
- * connected" chip with Clear. Hidden where BroadcastChannel is missing (overlay only).
- */
-function CounterControls() {
-  const supported = useCounterSupported();
-  const connected = useCounterConnected();
+/** Sends the clinic's name to the counter window once the clinic's records are loaded. */
+function useCounterClinic() {
   const { letterhead } = useClinicProfile();
   const clinic = letterhead.name ? JSON.stringify(counterClinic(letterhead)) : null;
   useEffect(() => {
     if (clinic) setCounterClinic(JSON.parse(clinic));
   }, [clinic]);
-  if (!supported) return null;
+}
+
+/** While a counter window answers: "Counter screen connected" with Clear (spec 07 B3). */
+function CounterConnected() {
+  const connected = useCounterConnected();
+  if (!connected) return null;
   return (
-    <div className="flex items-center gap-1">
-      {connected && (
-        <span className="inline-flex min-h-9 items-center gap-2 rounded-full bg-black/20 py-1 pl-3 pr-1 text-sm text-[#F3E3CF]">
-          <span aria-hidden="true" className="h-2 w-2 rounded-full bg-signal" />
-          <span role="status">Counter screen connected</span>
-          <button
-            type="button"
-            onClick={() => clearCounter()}
-            className="min-h-9 rounded-full px-3 text-sm font-medium text-primary-foreground hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F3E3CF]"
-          >
-            Clear
-          </button>
-        </span>
-      )}
+    <span className="inline-flex min-h-9 items-center gap-2 rounded-full bg-black/20 py-1 pl-3 pr-1 text-sm text-[#F3E3CF]">
+      <span aria-hidden="true" className="h-2 w-2 rounded-full bg-signal" />
+      <span role="status">Counter screen connected</span>
       <button
         type="button"
-        onClick={openCounterWindow}
-        aria-label="Open counter screen"
-        title="Open counter screen (for a second monitor)"
-        className="inline-flex h-11 w-11 items-center justify-center rounded-full text-primary-foreground hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F3E3CF]"
+        onClick={() => clearCounter()}
+        className={cn(
+          "min-h-9 rounded-full px-3 text-sm font-medium text-primary-foreground hover:bg-white/10",
+          focusRing,
+        )}
       >
-        <MonitorUp className="h-5 w-5" aria-hidden="true" />
+        Clear
       </button>
-    </div>
+    </span>
+  );
+}
+
+const COUNTER_LABEL = "Counter screen";
+const COUNTER_TITLE = "Open the counter screen (for a second monitor)";
+
+/** The bar's items, icon + label, from 1024 px up. */
+function MenuBar({ items, section }: { items: (Destination | "counter")[]; section: Section }) {
+  return (
+    <nav aria-label="Main" className="-ml-3 hidden w-full pb-1 lg:block">
+      <ul className="flex items-center gap-0.5">
+        {items.map((item) => (
+          <li key={item === "counter" ? "counter" : item.value}>
+            {item === "counter" ? (
+              <button
+                type="button"
+                onClick={openCounterWindow}
+                title={COUNTER_TITLE}
+                className={cn(
+                  navItem,
+                  "font-medium text-primary-foreground hover:bg-white/10",
+                  focusRing,
+                )}
+              >
+                <MonitorUp className="h-4 w-4" aria-hidden="true" />
+                {COUNTER_LABEL}
+              </button>
+            ) : (
+              <Link
+                to={item.to}
+                aria-current={section === item.value ? "page" : undefined}
+                className={cn(
+                  navItem,
+                  "font-medium",
+                  focusRing,
+                  section === item.value
+                    ? "bg-background text-primary"
+                    : "text-primary-foreground hover:bg-white/10",
+                )}
+              >
+                <item.icon className="h-4 w-4" aria-hidden="true" />
+                {item.label}
+              </Link>
+            )}
+          </li>
+        ))}
+      </ul>
+    </nav>
+  );
+}
+
+/** Below 1024 px: the same items, labelled, behind a Menu button. */
+function MenuButton({ items, section }: { items: (Destination | "counter")[]; section: Section }) {
+  return (
+    <nav aria-label="Main" className="ml-auto lg:hidden">
+      <DropdownMenu modal={false}>
+        <DropdownMenuTrigger
+          className={cn(
+            navItem,
+            "bg-black/20 font-medium text-primary-foreground hover:bg-white/10",
+            focusRing,
+          )}
+        >
+          <Menu className="h-5 w-5" aria-hidden="true" />
+          Menu
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" className="min-w-56">
+          {items.map((item) =>
+            item === "counter" ? (
+              <DropdownMenuItem
+                key="counter"
+                onSelect={openCounterWindow}
+                className="min-h-11 gap-3 text-base"
+              >
+                <MonitorUp className="h-4 w-4" aria-hidden="true" />
+                {COUNTER_LABEL}
+              </DropdownMenuItem>
+            ) : (
+              <DropdownMenuItem
+                key={item.value}
+                asChild
+                className={cn(
+                  "min-h-11 gap-3 text-base",
+                  section === item.value && "bg-secondary font-medium text-primary",
+                )}
+              >
+                <Link to={item.to} aria-current={section === item.value ? "page" : undefined}>
+                  <item.icon className="h-4 w-4" aria-hidden="true" />
+                  {item.label}
+                </Link>
+              </DropdownMenuItem>
+            ),
+          )}
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </nav>
   );
 }
 
@@ -167,10 +328,15 @@ export function AppShell({ children, title }: { children: ReactNode; title?: str
   const section = useLocation({
     select: (l) => sectionFor(l.pathname, (l.search as Record<string, unknown>)["from"]),
   });
-  const role = useRole();
+  const hydrated = useHydrated();
+  const sessionRole = useRole();
+  const role = hydrated ? sessionRole : null;
+  const counter = useCounterSupported();
+  useCounterClinic();
   const { letterhead } = useClinicProfile();
   const name = letterhead.name;
   const shortName = letterhead.shortName || name;
+  const items = menuFor(role, counter);
 
   // head() runs at SSR without the clinic's records; the name replaces "Phoenix" once loaded.
   // React rewrites <title> only when the route's own title string changes.
@@ -181,12 +347,12 @@ export function AppShell({ children, title }: { children: ReactNode; title?: str
   return (
     <div className="min-h-screen bg-background">
       <header className="bg-primary text-primary-foreground">
-        <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-6 gap-y-1 px-4 py-2 sm:px-6">
-          <div className="flex flex-wrap items-center gap-x-4">
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-4 gap-y-1 px-4 py-2 sm:px-6">
+          <div className="flex min-w-0 flex-col gap-x-4 sm:flex-row sm:flex-wrap sm:items-center">
             <Link
               to="/"
               activeOptions={{ exact: true, includeSearch: false }}
-              className="flex min-h-11 items-center gap-2.5 rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F3E3CF]"
+              className={cn("flex min-h-11 w-fit items-center gap-2.5 rounded-md", focusRing)}
             >
               <KolamMark className="h-[34px] w-[34px] shrink-0" />
               <span className="font-display text-2xl leading-none">Phoenix</span>
@@ -201,50 +367,13 @@ export function AppShell({ children, title }: { children: ReactNode; title?: str
               )}
             </span>
           </div>
+          <MenuButton items={items} section={section} />
 
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 lg:ml-auto">
-            <nav aria-label="Main">
-              <ul className="flex flex-wrap items-center gap-1">
-                {SECTIONS.filter((item) => !item.doctorOnly || role === "doctor").map((item) => (
-                  <li key={item.value}>
-                    <Link
-                      to={item.to}
-                      aria-current={section === item.value ? "page" : undefined}
-                      className={cn(
-                        navItem,
-                        "font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F3E3CF]",
-                        section === item.value
-                          ? "bg-background text-primary"
-                          : "text-primary-foreground hover:bg-white/10",
-                      )}
-                    >
-                      {item.label}
-                    </Link>
-                  </li>
-                ))}
-              </ul>
-            </nav>
-            <CounterControls />
-            <SignedIn />
-            {/* Settings belong to the doctor (spec 08 B4); the proxy refuses the desk's saves. */}
-            {role === "doctor" && (
-              <Link
-                to="/settings"
-                aria-label="Settings"
-                title="Settings"
-                aria-current={section === "settings" ? "page" : undefined}
-                className={cn(
-                  "inline-flex h-11 w-11 items-center justify-center rounded-full",
-                  "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F3E3CF]",
-                  section === "settings"
-                    ? "bg-background text-primary"
-                    : "text-primary-foreground hover:bg-white/10",
-                )}
-              >
-                <Settings className="h-5 w-5" aria-hidden="true" />
-              </Link>
-            )}
+          <div className="ml-auto flex flex-wrap items-center justify-end gap-x-3 gap-y-1">
+            <CounterConnected />
+            {hydrated && <SignedIn />}
           </div>
+          <MenuBar items={items} section={section} />
         </div>
       </header>
       <KolamStrip />

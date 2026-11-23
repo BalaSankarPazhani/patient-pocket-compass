@@ -1,5 +1,11 @@
 import type { FhirObservation } from "./clinical";
-import { isSubsetted, patientVersionId, type FhirPatient } from "./patient";
+import {
+  MRN_SYSTEM,
+  isSubsetted,
+  patientSearchTerm,
+  patientVersionId,
+  type FhirPatient,
+} from "./patient";
 import { isFollowUp, type FhirAppointment, type FhirEncounter } from "./visits";
 import type { VisitRecord } from "./visit-record";
 
@@ -31,13 +37,27 @@ interface OperationOutcome {
   issue?: { severity?: string; diagnostics?: string; details?: { text?: string } }[];
 }
 
+/**
+ * A server message as the clinic may see it (spec 09c F): no HAPI codes, no record references
+ * ("Patient/123", with any _history) and no ids (UUIDs, which can include internal partition ids).
+ */
+export function clinicMessage(text: string): string {
+  return text
+    .replace(/\bHAPI-\d+:\s*/g, "")
+    .replace(/\b[A-Z][A-Za-z]+\/[A-Za-z0-9\-.]{1,64}(\/_history\/[A-Za-z0-9\-.]+)?/g, "the record")
+    .replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(-\d+)?/gi, "…")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
 function outcomeMessage(body: unknown): string | null {
   if (!body || typeof body !== "object") return null;
   const outcome = body as Partial<OperationOutcome>;
   if (outcome.resourceType !== "OperationOutcome") return null;
   const messages = (outcome.issue ?? [])
     .map((i) => i.diagnostics || i.details?.text)
-    .filter((m): m is string => Boolean(m));
+    .filter((m): m is string => Boolean(m))
+    .map(clinicMessage);
   return messages.length ? messages.join(" ") : null;
 }
 
@@ -131,22 +151,55 @@ export interface PatientPage {
 }
 
 /** Fields the patient list shows. id and meta always come back. Never save these results. */
-const LIST_ELEMENTS = "name,gender,birthDate,photo";
+const LIST_ELEMENTS = "name,gender,birthDate,photo,identifier";
 
+/**
+ * The patient list search (by name, or by MRN for "SWC-…", spec 09c E), in a fixed order. HAPI pages this search by `_offset`, running it
+ * again for every page, so without `_sort` pages overlap and patients go missing (spec 09c D:
+ * 473 rows, 395 unique). Measured on the tenant: `given,_id` pages cleanly; any sort with both
+ * `family` and `given` silently returns 44 of 473; `family,_id` puts everyone without a family
+ * name last, in id order.
+ */
 export function buildPatientSearchUrl(name: string): string {
-  const params = new URLSearchParams({ _count: String(PAGE_SIZE), _elements: LIST_ELEMENTS });
-  const term = name.trim();
-  if (term) params.set("name", term);
+  const params = new URLSearchParams({
+    _count: String(PAGE_SIZE),
+    _sort: "given,_id",
+    // HAPI leaves Bundle.total out of a first page unless asked (measured: ~same time with it);
+    // the subtitle, "50 of 474" and the end of paging need it.
+    _total: "accurate",
+    _elements: LIST_ELEMENTS,
+  });
+  const term = patientSearchTerm(name);
+  if (term?.by === "name") params.set("name", term.value);
+  if (term?.by === "mrn") params.set("identifier", `${MRN_SYSTEM}|${term.value}`);
   return `${PROXY}/Patient?${params.toString()}`;
 }
 
-/** Searches Patient resources; `name` uses FHIR's partial (starts-with) name matching. */
+/** HAPI reuses a search's results for this long, so a list fetched right after a save may lag. */
+const SEARCH_CACHE_MS = 60_000;
+let patientSavedAt = Number.NEGATIVE_INFINITY;
+
+/** A patient was created or changed here: the next first pages skip HAPI's search cache. */
+export function notePatientSaved(now: number = Date.now()): void {
+  patientSavedAt = now;
+}
+
+/**
+ * One page of the patient list; `name` uses FHIR's partial (starts-with) name matching. Later
+ * pages follow the server's `next` link as is. Only a first page within a minute of a save asks
+ * HAPI not to answer from its search cache.
+ */
 export async function searchPatients(opts: {
   name: string;
   pageUrl?: string | undefined;
+  now?: number;
 }): Promise<PatientPage> {
   const url = opts.pageUrl ?? buildPatientSearchUrl(opts.name);
-  const bundle = await fhirFetch<Bundle>(url, { headers: { "Cache-Control": "no-cache" } });
+  const fresh = !opts.pageUrl && (opts.now ?? Date.now()) - patientSavedAt < SEARCH_CACHE_MS;
+  const bundle = await fhirFetch<Bundle>(
+    url,
+    fresh ? { headers: { "Cache-Control": "no-cache" } } : {},
+  );
   if (bundle.resourceType !== "Bundle") {
     throw new FhirRequestError(200, "The FHIR server returned an unexpected response.");
   }
@@ -197,13 +250,15 @@ const writeHeaders = {
   Prefer: "return=representation",
 };
 
-export function createPatient(resource: FhirPatient): Promise<FhirPatient | null> {
+export async function createPatient(resource: FhirPatient): Promise<FhirPatient | null> {
   const { id: _ignored, ...body } = resource;
-  return fhirFetch<FhirPatient | null>(
+  const saved = await fhirFetch<FhirPatient | null>(
     `${PROXY}/Patient`,
     { method: "POST", headers: writeHeaders, body: JSON.stringify(body) },
     true,
   );
+  notePatientSaved();
+  return saved;
 }
 
 /**
@@ -214,6 +269,7 @@ export async function savePatientTransaction(bundle: {
   resourceType: "Bundle";
 }): Promise<FhirPatient | null> {
   const response = await postTransaction(bundle);
+  notePatientSaved();
   return (
     (response.entry ?? [])
       .map((e) => e.resource)
@@ -245,11 +301,13 @@ export async function updatePatient(
   const headers: Record<string, string> = { ...writeHeaders };
   const versionId = patientVersionId(edited);
   if (versionId) headers["If-Match"] = `W/"${versionId}"`;
-  return fhirFetch<FhirPatient | null>(
+  const saved = await fhirFetch<FhirPatient | null>(
     `${PROXY}/Patient/${encodeURIComponent(id)}`,
     { method: "PUT", headers, body: JSON.stringify({ ...resource, id }) },
     true,
   );
+  notePatientSaved();
+  return saved;
 }
 
 export function getPatient(id: string): Promise<FhirPatient> {
@@ -514,13 +572,17 @@ export async function postTransaction(bundle: {
 // ---------------------------------------------------------------------------------------------
 // Checkout, follow-ups, settings and the prescription slip (spec 05)
 
-/** Follow-ups the doctor asked for and the desk hasn't booked yet, with their Patients. */
+/**
+ * Follow-ups the doctor asked for and the desk hasn't booked yet, with their Patients: MRN and
+ * mobile too, for the desk's call list. Only the Patients are subsetted; the Appointments come
+ * whole, since booking or recording a call PUTs them back.
+ */
 export function buildFollowUpsToBookUrl(): string {
   const params = new URLSearchParams();
   params.append("status", "proposed");
   params.append("appointment-type", "FOLLOWUP");
   params.append("_include", "Appointment:patient");
-  params.append("_elements", DAY_PATIENT_ELEMENTS);
+  params.append("_elements", `${DAY_PATIENT_ELEMENTS},Patient.identifier,Patient.telecom`);
   params.append("_count", "100");
   return `${PROXY}/Appointment?${params.toString()}`;
 }
@@ -703,7 +765,10 @@ export function buildPracticeDiagnosesUrl(start: string, end: string): string {
 export function buildPracticeFollowUpsUrl(): string {
   const params = new URLSearchParams();
   params.append("appointment-type", "FOLLOWUP");
-  params.append("_elements", "status,start,requestedPeriod,reasonCode,participant");
+  params.append(
+    "_elements",
+    "status,start,requestedPeriod,reasonCode,participant,cancelationReason",
+  );
   params.append("_count", String(PRACTICE_PAGE_SIZE));
   return `${PROXY}/Appointment?${params.toString()}`;
 }

@@ -10,6 +10,7 @@ import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { BookAppointmentDialog } from "@/components/visits/book-appointment-dialog";
 import { ClinicDayLine } from "@/components/visits/clinic-day-line";
+import { FollowUpCalls } from "@/components/visits/follow-up-calls";
 import { FollowUpsToBook } from "@/components/visits/follow-ups-to-book";
 import { VisitList } from "@/components/visits/visit-list";
 import { useNow } from "@/hooks/use-now";
@@ -73,7 +74,8 @@ function AppointmentsPage() {
           )}
         </header>
 
-        {role && <FollowUpsToBook role={role} now={now} />}
+        {role === "front-desk" && <FollowUpCalls now={now} />}
+        {role === "doctor" && <FollowUpsToBook now={now} />}
 
         <section className="mt-8 overflow-hidden rounded-xl border border-border bg-card shadow-card">
           <div className="flex flex-wrap items-center gap-2 border-b border-border px-4 py-3 sm:px-6">

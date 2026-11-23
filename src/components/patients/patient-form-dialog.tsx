@@ -118,9 +118,8 @@ function EditPatient({ patientId, onDone }: { patientId: string; onDone: () => v
 
   const header = (
     <DialogHeader>
-      <p className="eyebrow">GET Patient/{patientId}</p>
       <DialogTitle className="font-display text-2xl tracking-tight">Edit patient</DialogTitle>
-      <DialogDescription>Loading the latest version from the FHIR server…</DialogDescription>
+      <DialogDescription>Loading the latest details…</DialogDescription>
     </DialogHeader>
   );
 
@@ -272,7 +271,11 @@ export function PatientForm({
     event.preventDefault();
     // After a version conflict, only Reload (which restarts the form) can make Save usable again.
     if (conflict) return;
-    const result = createPatientFormSchema(todayIso(), patient?.birthDate).safeParse(draft);
+    const result = createPatientFormSchema(
+      todayIso(),
+      patient?.birthDate,
+      patient ? patientToFormValues(patient).mobile : undefined,
+    ).safeParse(draft);
     if (!result.success) {
       const next: Partial<Record<FieldName, string>> = {};
       for (const issue of result.error.issues) {
@@ -300,14 +303,13 @@ export function PatientForm({
       }}
     >
       <DialogHeader>
-        <p className="eyebrow">{isEdit ? `PUT Patient/${patient?.id}` : "POST Patient"}</p>
         <DialogTitle className="font-display text-2xl tracking-tight">
           {isEdit && patient ? `Edit ${patientDisplayName(patient)}` : "New patient"}
         </DialogTitle>
         <DialogDescription>
           {isEdit
-            ? "Changes are saved directly to the FHIR server."
-            : "The patient is created on the FHIR server."}
+            ? "Changes are saved for everyone at the clinic."
+            : "Add a patient to the clinic's register."}
         </DialogDescription>
       </DialogHeader>
 
@@ -537,7 +539,9 @@ export function PatientForm({
       {mutation.isError && !conflict && (
         <Alert variant="destructive">
           <AlertCircle className="h-4 w-4" />
-          <AlertTitle>{isEdit ? "Couldn't update the patient" : "Couldn't create the patient"}</AlertTitle>
+          <AlertTitle>
+            {isEdit ? "Couldn't update the patient" : "Couldn't create the patient"}
+          </AlertTitle>
           <AlertDescription>{mutation.error.message}</AlertDescription>
         </Alert>
       )}

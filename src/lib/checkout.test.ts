@@ -5,11 +5,16 @@ import {
   bookFollowUp,
   buildCheckoutTransaction,
   buildInvoice,
+  callList,
   checkPayment,
   collectedTotal,
   followUpRequest,
   followUpSlots,
   formatRupees,
+  dueText,
+  isDeclined,
+  lastCallText,
+  recordCall,
   toBookList,
   windowText,
 } from "./checkout";
@@ -61,6 +66,19 @@ describe("the follow-up request", () => {
     expect(days[1]!.times[0]).toBe("09:00");
     expect(days[1]!.times).toContain("12:45");
     expect(days[1]!.times).not.toContain("13:00");
+  });
+
+  it("offers the next 14 open days from today once the whole window has passed", () => {
+    // Mon 23 Nov 2026, 10:00 IST; the clinic is closed on Sundays.
+    const at = new Date("2026-11-23T04:30:00Z");
+    const am = [{ start: "09:00", end: "13:00" }];
+    const hours = { mon: am, tue: am, wed: am, thu: am, fri: am, sat: am, sun: [] };
+    const days = followUpSlots({ start: "2026-11-14", end: "2026-11-18" }, at, hours);
+    expect(days).toHaveLength(14);
+    expect(days[0]).toMatchObject({ date: "2026-11-23" });
+    expect(days[0]!.times[0]).toBe("10:15");
+    expect(days.map((d) => d.date)).not.toContain("2026-11-29");
+    expect(days.at(-1)!.date).toBe("2026-12-08");
   });
 
   it("skips the clinic's closed days, and widens a closed-days-only window to the next open day", () => {
@@ -235,5 +253,96 @@ describe("toBookList", () => {
     );
     expect(shown.map((r) => r.id)).toEqual(["overdue-14", "today", "ahead-14"]);
     expect(older.map((r) => r.id)).toEqual(["overdue-40", "overdue-15"]);
+  });
+
+  it("keeps those due more than 14 days ahead for Later, soonest first", () => {
+    const { later } = toBookList(
+      [row("ahead-40", "2026-12-31"), row("ahead-15", "2026-12-07"), row("today", "2026-11-22")],
+      today,
+    );
+    expect(later.map((r) => r.id)).toEqual(["ahead-15", "ahead-40"]);
+  });
+});
+
+describe("callList (the desk's follow-up calls)", () => {
+  const row = (id: string, start: string, end = start) => ({
+    id,
+    request: { start, end, reason: "Review", when: "in 2 weeks" },
+  });
+  const today = "2026-11-23";
+
+  it("puts the overdue first, oldest due first, then those due within 14 days, soonest first", () => {
+    const { shown, older, later } = callList(
+      [
+        row("due-soon", "2026-11-25", "2026-11-29"),
+        row("due-today", "2026-11-20", "2026-11-23"),
+        row("overdue-5", "2026-11-14", "2026-11-18"),
+        row("overdue-60", "2026-09-20", "2026-09-24"),
+        row("overdue-61", "2026-09-19", "2026-09-23"),
+        row("overdue-30", "2026-10-20", "2026-10-24"),
+        row("ahead-14", "2026-12-07", "2026-12-11"),
+        row("ahead-15", "2026-12-08", "2026-12-12"),
+      ],
+      today,
+    );
+    expect(shown.map((r) => r.id)).toEqual([
+      "overdue-60",
+      "overdue-30",
+      "overdue-5",
+      "due-today",
+      "due-soon",
+      "ahead-14",
+    ]);
+    expect(older.map((r) => r.id)).toEqual(["overdue-61"]);
+    expect(later.map((r) => r.id)).toEqual(["ahead-15"]);
+  });
+});
+
+describe("dueText", () => {
+  const today = "2026-11-23";
+  it("says 'was due by' once the window has ended", () => {
+    expect(dueText({ start: "2026-11-14", end: "2026-11-18" }, today)).toBe("was due by 18 Nov");
+  });
+  it("gives the window before it ends, across months too", () => {
+    expect(dueText({ start: "2026-11-25", end: "2026-11-29" }, today)).toBe("due 25–29 Nov");
+    expect(dueText({ start: "2026-11-28", end: "2026-12-02" }, today)).toBe("due 28 Nov – 2 Dec");
+    expect(dueText({ start: "2026-11-23", end: "2026-11-23" }, today)).toBe("due 23 Nov");
+  });
+});
+
+describe("recording a follow-up call", () => {
+  // 2:10 pm in the clinic (IST).
+  const at = new Date("2026-11-23T08:40:00Z");
+
+  it("adds a 'No answer' line to the comment and keeps the follow-up proposed", () => {
+    const tried = recordCall(proposed, "no-answer", at);
+    expect(tried.comment).toBe("23 Nov 2:10 pm · No answer · front desk");
+    expect(tried.status).toBe("proposed");
+    expect(tried.meta).toEqual(proposed.meta);
+    expect(lastCallText(tried)).toBe("Tried 23 Nov, no answer");
+    const again = recordCall(tried, "no-answer", new Date("2026-11-25T05:00:00Z"));
+    expect(again.comment!.split("\n")).toHaveLength(2);
+    expect(lastCallText(again)).toBe("Tried 25 Nov, no answer");
+  });
+
+  it("cancels a declined follow-up with the reason", () => {
+    const declined = recordCall(proposed, "declined", at);
+    expect(declined).toMatchObject({
+      status: "cancelled",
+      cancelationReason: { text: "Patient declined follow-up" },
+      comment: "23 Nov 2:10 pm · Declined · front desk",
+    });
+    expect(isDeclined(declined)).toBe(true);
+    expect(isDeclined({ status: "cancelled" })).toBe(false);
+    expect(lastCallText(declined)).toBeNull();
+  });
+
+  it("refuses a follow-up that is no longer proposed", () => {
+    expect(() => recordCall({ ...proposed, status: "booked" }, "no-answer", at)).toThrow();
+  });
+
+  it("has no last attempt without a call line", () => {
+    expect(lastCallText(proposed)).toBeNull();
+    expect(lastCallText({ ...proposed, comment: "Bring old reports" })).toBeNull();
   });
 });

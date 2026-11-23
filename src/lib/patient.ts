@@ -37,6 +37,7 @@ export interface FhirPatient {
   /** Extensions on the birthDate primitive, e.g. the "estimated" flag. */
   _birthDate?: { extension?: FhirExtension[]; [key: string]: unknown };
   telecom?: FhirContactPoint[];
+  identifier?: { system?: string; value?: string }[];
   photo?: { url?: string; contentType?: string; title?: string; creation?: string }[];
   [key: string]: unknown;
 }
@@ -116,8 +117,16 @@ export const mobileToTelecomValue = (digits: string) => `+91${digits}`;
 /**
  * The form's rules. `keepBirthDate` is the patient's stored birthDate when editing: a partial
  * date (YYYY or YYYY-MM, e.g. from another system) may be saved back unchanged in "exact" mode.
+ * `keepMobile` is the stored mobile as the form shows it: saved back unchanged it isn't checked
+ * again (e.g. the demo's 5-series numbers), so it never blocks saving another change; a new or
+ * changed number must still start with 6–9.
  */
-export function createPatientFormSchema(today: string = todayIso(), keepBirthDate?: string) {
+export function createPatientFormSchema(
+  today: string = todayIso(),
+  keepBirthDate?: string,
+  keepMobile?: string,
+) {
+  const keptMobile = keepMobile ? normaliseMobile(keepMobile) : "";
   const exactDate = z
     .string()
     .trim()
@@ -158,7 +167,7 @@ export function createPatientFormSchema(today: string = todayIso(), keepBirthDat
         .default("")
         .transform(normaliseMobile)
         .refine(
-          (v) => v === "" || isValidMobile(v),
+          (v) => v === "" || isValidMobile(v) || (keptMobile !== "" && v === keptMobile),
           "Enter a 10-digit mobile number starting with 6, 7, 8 or 9.",
         ),
       email: z
@@ -395,6 +404,29 @@ export function patientToFormValues(
   };
 }
 
+/** The clinic's medical record number system (values like "SWC-0412"). */
+export const MRN_SYSTEM = "https://phoenix-clinic.lovable.app/mrn";
+
+/** The clinic MRN, e.g. "SWC-0412"; null for records without one (e.g. Synthea patients). */
+export function patientMrn(patient: Pick<FhirPatient, "identifier">): string | null {
+  return patient.identifier?.find((i) => i.system === MRN_SYSTEM)?.value ?? null;
+}
+
+/**
+ * What the patient list's search box asks for (spec 09c E): an MRN — "SWC-0412", "swc412",
+ * "SWC-412" — searches the identifier (exact, padded to four digits); "SWC" or "SWC-" alone
+ * searches nothing yet; anything else searches the name.
+ */
+export function patientSearchTerm(
+  input: string,
+): { by: "mrn"; value: string } | { by: "name"; value: string } | null {
+  const term = input.trim();
+  if (!term) return null;
+  const mrn = /^swc-?(\d{0,4})$/i.exec(term);
+  if (mrn) return mrn[1] ? { by: "mrn", value: `SWC-${mrn[1].padStart(4, "0")}` } : null;
+  return { by: "name", value: term };
+}
+
 /** The patient's mobile number as stored (e.g. "+919876543210"), or null. */
 export function patientMobile(patient: FhirPatient): string | null {
   return patient.telecom?.find(isMobile)?.value ?? null;
@@ -583,6 +615,13 @@ export function patientAgeText(patient: FhirPatient, today: string = todayIso())
   const age = ageInYears(patient.birthDate, today);
   if (age === null) return null;
   return isBirthDateEstimated(patient) ? `~${age}` : String(age);
+}
+
+/** "12 Mar 1984 · 42 y", or "about 1967 · ~59 y" for an estimate; "—" when unknown. */
+export function birthAndAgeText(patient: FhirPatient, today: string = todayIso()): string {
+  const born = formatBirthDate(patient.birthDate, isBirthDateEstimated(patient));
+  const age = patientAgeText(patient, today);
+  return age === null ? born : `${born} · ${age} y`;
 }
 
 // ---------------------------------------------------------------------------------------------

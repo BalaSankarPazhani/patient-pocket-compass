@@ -312,7 +312,13 @@ describe("FHIR proxy", () => {
     });
 
     it("errors the proxy writes itself are application/json too", async () => {
-      // Not signed in: refused before anything is forwarded.
+      // Not signed in: refused before anything is forwarded. Fake settings, so the test doesn't
+      // depend on .env.local (without FHIR settings the proxy answers 503 first).
+      vi.stubEnv("FHIR_BASE_URL", "https://fhir.example/r4");
+      vi.stubEnv("FHIR_AUTH_TOKEN", "tok");
+      vi.stubEnv("SESSION_SECRET", SECRET);
+      vi.stubEnv("DOCTOR_PASSWORD", "d");
+      vi.stubEnv("FRONTDESK_PASSWORD", "f");
       const res = await proxyFhirRequest(new Request("http://app/api/fhir/Patient"), "Patient");
       expect(res.status).toBe(401);
       expect(res.headers.get("content-type")).toBe("application/json; charset=utf-8");

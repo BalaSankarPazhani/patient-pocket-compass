@@ -14,12 +14,24 @@
 //   node scripts/seed-demo-history.mjs                   # write it (refuses if history exists)
 //   node scripts/seed-demo-history.mjs --clear --dry-run # what --clear would delete
 //   node scripts/seed-demo-history.mjs --clear           # delete only demo-history resources
+//   node scripts/seed-demo-history.mjs --add-mobiles [--dry-run]
+//                                                        # give already-seeded history patients
+//                                                        # their demo mobile (spec 09c)
+//
+// About half the generated patients have a mobile, in the 5-series (+91 50000 0xxxx): no Indian
+// mobile starts with 5, so no real person is reached (demoMobile in lib/demo-cast.mjs).
 //
 // Writes go in transaction Bundles of at most 100 entries.
 import { randomUUID } from "node:crypto";
 
 import { clinicRefs } from "./lib/clinic.mjs";
-import { MRN_SYSTEM, findCastPatient, loadCast } from "./lib/demo-cast.mjs";
+import {
+  MRN_SYSTEM,
+  demoMobile,
+  findCastPatient,
+  historyHasMobile,
+  loadCast,
+} from "./lib/demo-cast.mjs";
 import { clinicDateOf } from "./lib/demo-day-clear.mjs";
 import {
   HISTORY_TAG,
@@ -50,10 +62,48 @@ async function searchEvery(path) {
 
 function parseArgs() {
   const args = process.argv.slice(2);
-  const known = ["--clear", "--dry-run"];
+  const known = ["--clear", "--dry-run", "--add-mobiles"];
   const unknown = args.filter((a) => !known.includes(a));
   if (unknown.length) throw new Error(`unknown argument ${unknown[0]}`);
-  return { clear: args.includes("--clear"), dryRun: args.includes("--dry-run") };
+  return {
+    clear: args.includes("--clear"),
+    dryRun: args.includes("--dry-run"),
+    addMobiles: args.includes("--add-mobiles"),
+  };
+}
+
+/**
+ * Gives the history patients already on the server the mobile a fresh seed would give them
+ * (historyHasMobile / demoMobile): one PUT with If-Match each, only where no phone is on record.
+ * Run it again and it changes nothing.
+ */
+async function addMobiles({ dryRun }) {
+  const patients = await searchEvery(
+    `Patient?_tag=${q(`${HISTORY_TAG.system}|${HISTORY_TAG.code}`)}&_count=500`,
+  );
+  const todo = patients.filter((p) => {
+    const mrn = p.identifier?.find((i) => i.system === MRN_SYSTEM)?.value;
+    return historyHasMobile(mrn) && !p.telecom?.some((t) => t.system === "phone");
+  });
+  console.log(
+    `${patients.length} history patients; ${todo.length} to get a mobile${dryRun ? " (dry run)" : ""}`,
+  );
+  if (dryRun) return;
+  let done = 0;
+  for (let i = 0; i < todo.length; i += 6) {
+    await Promise.all(
+      todo.slice(i, i + 6).map(async (p) => {
+        const mrn = p.identifier.find((x) => x.system === MRN_SYSTEM).value;
+        const phone = { system: "phone", use: "mobile", value: demoMobile(mrn) };
+        await call("PUT", `Patient/${p.id}`, {
+          body: { ...p, telecom: [phone, ...(p.telecom ?? [])] },
+          headers: { "if-match": `W/"${p.meta.versionId}"` },
+        });
+        done += 1;
+      }),
+    );
+  }
+  console.log(`${done} patients updated`);
 }
 
 async function clear({ dryRun }) {
@@ -306,9 +356,10 @@ function report(plan, { today, fee, mode, tokenOffset, patientUnits, visitUnits 
 }
 
 async function main() {
-  const { clear: wantClear, dryRun } = parseArgs();
+  const { clear: wantClear, dryRun, addMobiles: wantMobiles } = parseArgs();
   const started = Date.now();
-  if (wantClear) await clear({ dryRun });
+  if (wantMobiles) await addMobiles({ dryRun });
+  else if (wantClear) await clear({ dryRun });
   else await seed({ dryRun });
   console.log(`${requests} requests, ${Math.round((Date.now() - started) / 1000)} s`);
 }

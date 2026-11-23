@@ -12,6 +12,7 @@ import {
   sessionsByWeekday,
   weekdayOf,
 } from "./demo-history.mjs";
+import { demoMobile } from "./demo-cast.mjs";
 
 const HOURS = [
   {
@@ -43,6 +44,23 @@ const built = [...patientUnits, ...visitUnits]
   .flat()
   .map((e) => ({ key: e.key, r: e.build((k) => ({ reference: `urn:uuid:${k}` })) }));
 const minutes = (iso) => Number(iso.slice(11, 13)) * 60 + Number(iso.slice(14, 16));
+
+group("demo mobiles", () => {
+  it("gives about half the generated patients a 5-series mobile, from the MRN", () => {
+    const patients = built.filter(({ r }) => r.resourceType === "Patient").map(({ r }) => r);
+    const mobiles = patients.flatMap((p) =>
+      (p.telecom ?? []).filter((t) => t.system === "phone" && t.use === "mobile"),
+    );
+    expect(mobiles.length / patients.length).toBeGreaterThan(0.4);
+    expect(mobiles.length / patients.length).toBeLessThan(0.6);
+    for (const p of patients) {
+      const mobile = p.telecom?.find((t) => t.use === "mobile")?.value;
+      if (mobile) expect(mobile).toBe(`+91500000${p.identifier[0].value.slice(4)}`);
+    }
+    expect(demoMobile("SWC-0412")).toBe("+915000000412");
+    expect(demoMobile("not-an-mrn")).toBeNull();
+  });
+});
 
 group("clinicDays", () => {
   it("is the 60 open days before today: no Sundays, no today, no future", () => {
@@ -147,12 +165,15 @@ group("historyEntries", () => {
     expect([0, 250]).toContain(inv.totalGross.value);
   });
 
-  it("never gives a patient a phone number or a photo, and emails only at example.com", () => {
+  it("never gives a patient a real-looking phone number or a photo; emails only at example.com", () => {
     for (const { r } of built.filter(({ r }) => r.resourceType === "Patient")) {
       expect(r.photo).toBeUndefined();
       for (const t of r.telecom ?? []) {
-        expect(t.system).toBe("email");
-        expect(t.value).toMatch(/@example\.com$/);
+        if (t.system === "phone") expect(t.value).toMatch(/^\+915\d{9}$/);
+        else {
+          expect(t.system).toBe("email");
+          expect(t.value).toMatch(/@example\.com$/);
+        }
       }
     }
   });

@@ -5,6 +5,49 @@ Versions are per stage (0.x while in the challenge). Dates are IST.
 
 ## [Unreleased]
 
+Stage 9c — feedback round 1 (spec 09c).
+
+### Added
+- **Follow-up calls for the front desk** (D-039): on Appointments the desk's "To book" becomes **Follow-up calls** —
+  each row the patient (name, MRN), the doctor's reason, the window ("was due by 18 Nov" / "due 25–29 Nov"), the
+  full mobile number ("No mobile on record" when absent) and **Book · No answer · Declined**. Overdue first (longest
+  overdue first), then due within 14 days; more than 60 days overdue behind "Show older (n)", due more than 14
+  days ahead behind "Later (n)". No answer adds "23 Nov 2:10 pm · No answer · front desk" to the follow-up and the
+  row shows "Tried 23 Nov, no answer"; Declined (after a confirm) cancels it with the reason "Patient declined
+  follow-up". One PUT each, no refetch.
+- **Declined on the practice dashboard**: its own outcome in the follow-ups bar and table, and in the base of the
+  "Follow-ups kept" rate (so recording declines can't raise it).
+- **Demo mobiles** (D-041): the cast and about half the history patients have mobiles in the 5-series
+  (`+91 50000 0xxxx`), which reaches no real person; `seed-demo-history.mjs --add-mobiles` adds them to an
+  already-seeded tenant.
+- **Search by name or MRN** on the patients list: `SWC-0412`, `swc412` and `SWC-412` find the MRN.
+
+### Changed
+- **One menu bar**: every destination as icon + label — Queue · Patients · Appointments · Practice (doctor) ·
+  Counter screen · Settings (doctor); the settings gear and counter-screen icon moved into it. Below 1024 px the
+  same items behind a **Menu** button.
+- **Book on an overdue follow-up** offers the next 14 open days from today and books the follow-up itself (it
+  counts as kept when the patient comes); the dialog says when it was due.
+- **The doctor's "To book" starts collapsed** to "Follow-ups to book: 13 overdue, 17 due soon", so the day's
+  appointments come first; open/closed remembered per device. It also gets "Later (n)".
+- **Patients list columns**: Patient · MRN · Gender (plain text) · Date of birth with age ("about 1967 · ~59 y").
+  No Edit button or chevron: the whole row opens the patient (a real link — keyboard, middle-click, hover
+  prefetch). The subtitle is the register's count ("473 patients").
+- **Patient page**: the header shows the MRN where it showed the FHIR id, and a pencil **Edit** (both roles) opens
+  the edit dialog, titled "Edit Abdul Rahman".
+- **No internal identifiers on clinic screens**: request lines (`GET/PUT/POST …`) removed from the patient,
+  booking and follow-up dialogs, "Observations · vital signs" and the FHIR id on the not-found page gone; server
+  messages shown on screen drop HAPI codes, record references and ids. LOINC captions on the vital charts stay.
+- Editing a patient no longer re-checks an unchanged stored mobile (so a demo number never blocks another change);
+  a new or changed number must still start with 6–9.
+
+### Fixed
+- **"Load more" repeated patients** (D-040): HAPI pages the list by `_offset`, re-running the search each page, and
+  without `_sort` the order changed between runs — 473 rows held 395 patients (78 repeated, 78 never shown). Now
+  `_sort=given,_id`, `_total=accurate`, paging only through `next`, `no-cache` only on a first page within a minute
+  of a save, deduped by id, and the button goes when there is no `next` link or all are shown.
+- `fhir-proxy.test.ts` passes without `.env.local` (its own-error test sets fake FHIR settings).
+
 ## [0.12.1] — 2026-11-22 — Compressed FHIR responses
 
 ### Changed

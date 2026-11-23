@@ -4,6 +4,7 @@ import {
   binaryImageUrl,
   FhirRequestError,
   buildPatientSearchUrl,
+  clinicMessage,
   isVersionConflict,
   updatePatient,
 } from "./fhir-client";
@@ -72,8 +73,20 @@ describe("updatePatient", () => {
 describe("patient search", () => {
   it("asks only for the fields the list shows", () => {
     const url = new URL(buildPatientSearchUrl("ma"), "http://x");
-    expect(url.searchParams.get("_elements")).toBe("name,gender,birthDate,photo");
+    expect(url.searchParams.get("_elements")).toBe("name,gender,birthDate,photo,identifier");
     expect(url.searchParams.get("name")).toBe("ma");
+    expect(url.searchParams.get("_sort")).toBe("given,_id");
+    expect(url.searchParams.get("_total")).toBe("accurate");
+  });
+
+  it("searches the MRN for SWC-…, with or without the dash, and the name otherwise", () => {
+    const params = (term: string) => new URL(buildPatientSearchUrl(term), "http://x").searchParams;
+    expect(params("swc412").get("identifier")).toBe(
+      "https://phoenix-clinic.lovable.app/mrn|SWC-0412",
+    );
+    expect(params("SWC-0412").get("name")).toBeNull();
+    expect(params("SWC-").get("identifier")).toBeNull();
+    expect(params("Swathi").get("name")).toBe("Swathi");
   });
 });
 
@@ -93,5 +106,21 @@ describe("binaryImageUrl (spec 07 F3)", () => {
     expect(binaryImageUrl("https://evil.example/Binary/1")).toBeNull();
     expect(binaryImageUrl("Patient/1")).toBeNull();
     expect(binaryImageUrl(null)).toBeNull();
+  });
+});
+
+describe("clinicMessage (spec 09c F: no internal ids on screen)", () => {
+  it("drops HAPI codes, record references and ids from server messages", () => {
+    expect(
+      clinicMessage(
+        "HAPI-0989: Trying to update Patient/8f2c1d9e-1111-4222-8333-944455556666/_history/3 but this is not the current version",
+      ),
+    ).toBe("Trying to update the record but this is not the current version");
+    expect(clinicMessage("Failed in partition 'd012e8fb-bc19-4519-885e-669100026505-2'")).toBe(
+      "Failed in partition '…'",
+    );
+    expect(clinicMessage("Your role can't read Condition.")).toBe(
+      "Your role can't read Condition.",
+    );
   });
 });

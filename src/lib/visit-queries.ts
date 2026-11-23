@@ -40,6 +40,8 @@ import {
   buildCheckoutTransaction,
   buildInvoice,
   collectedTotal,
+  recordCall,
+  type CallOutcome,
   type Payment,
 } from "./checkout";
 import {
@@ -1082,6 +1084,39 @@ export function useBookFollowUp() {
       void queryClient.invalidateQueries({ queryKey: dayVisitsKey(date) });
       void queryClient.invalidateQueries({ queryKey: ["visits", "day"], refetchType: "none" });
     },
+  });
+}
+
+/**
+ * The desk's call about a proposed follow-up (spec 09c B): one PUT with If-Match. The saved
+ * Appointment replaces the old one in the list (a declined one leaves it), so nothing is refetched.
+ */
+export function useRecordFollowUpCall() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (input: {
+      proposed: FhirAppointment & { id: string };
+      outcome: CallOutcome;
+    }) => {
+      const next = recordCall(input.proposed, input.outcome, new Date());
+      return (await updateResource({ ...next, id: input.proposed.id })) as FhirAppointment & {
+        id: string;
+      };
+    },
+    onSuccess: (saved) => {
+      queryClient.setQueryData<FollowUpsToBook>(followUpsToBookQuery.queryKey, (old) =>
+        old
+          ? {
+              ...old,
+              appointments: old.appointments.flatMap((a) =>
+                a.id !== saved.id ? [a] : saved.status === "proposed" ? [saved] : [],
+              ),
+            }
+          : old,
+      );
+    },
+    // Changed on another device (or gone): show the list as it is now.
+    onError: () => void queryClient.invalidateQueries({ queryKey: FOLLOW_UPS_KEY }),
   });
 }
 

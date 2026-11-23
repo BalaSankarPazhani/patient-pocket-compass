@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertCircle, CalendarPlus, Loader2 } from "lucide-react";
+import { AlertCircle, ChevronDown, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 
 import { PatientAvatar } from "@/components/patients/patient-avatar";
@@ -15,7 +15,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { FollowUpSlotPicker, type Slot } from "@/components/visits/follow-up-slot-picker";
-import type { Role } from "@/hooks/use-role";
+import { useToBookOpen } from "@/hooks/use-to-book-open";
 import { TO_BOOK_DAYS, followUpRequest, shortDay, toBookList, windowText } from "@/lib/checkout";
 import { clinicDate, clinicInstant, formatClinicTime } from "@/lib/clinic-time";
 import { isVersionConflict } from "@/lib/fhir-client";
@@ -23,17 +23,20 @@ import { patientDisplayName, type FhirPatient } from "@/lib/patient";
 import { clinicQuery, followUpsToBookQuery, useBookFollowUp } from "@/lib/visit-queries";
 import { appointmentPatientRef, type FhirAppointment } from "@/lib/visits";
 
-type Proposed = FhirAppointment & { id: string };
+export type Proposed = FhirAppointment & { id: string };
 
 /**
- * Follow-ups the doctor asked for that nobody has booked yet ("To book"): those due within the
- * next 14 days or overdue by up to 14 days, soonest first, each with Book for the front desk;
- * older overdue ones behind "Show older (n)". Hidden when there are none of either.
+ * The doctor's view of follow-ups nobody has booked yet ("To book"): those due within the next 14
+ * days or overdue by up to 14 days, soonest first; older overdue ones behind "Show older (n)" and
+ * those due later behind "Later (n)". The front desk gets FollowUpCalls instead. Starts collapsed
+ * to a one-line summary (spec 09c C), so the day's appointments come first; open/closed is
+ * remembered per device. Hidden when there are none at all.
  */
-export function FollowUpsToBook({ role, now }: { role: Role; now: Date }) {
+export function FollowUpsToBook({ now }: { now: Date }) {
   const query = useQuery(followUpsToBookQuery);
-  const [booking, setBooking] = useState<Proposed | null>(null);
   const [showOlder, setShowOlder] = useState(false);
+  const [showLater, setShowLater] = useState(false);
+  const [open, setOpen] = useToBookOpen();
   const patients = useMemo(
     () => new Map((query.data?.patients ?? []).map((p) => [p.id, p])),
     [query.data],
@@ -50,90 +53,102 @@ export function FollowUpsToBook({ role, now }: { role: Role; now: Date }) {
       ),
     [query.data, today],
   );
-  const rows = showOlder ? [...list.older, ...list.shown] : list.shown;
+  const rows = [...(showOlder ? list.older : []), ...list.shown, ...(showLater ? list.later : [])];
   const patientOf = (a: FhirAppointment): FhirPatient | null => {
     const id = appointmentPatientRef(a)?.reference?.split("/").pop();
     return (id && patients.get(id)) || null;
   };
 
-  if (!query.data || list.shown.length + list.older.length === 0) return null;
+  if (!query.data || list.shown.length + list.older.length + list.later.length === 0) return null;
+  const overdue = list.shown.filter((r) => r.request.end < today).length;
   return (
     <section
       aria-labelledby="to-book"
       className="mt-8 overflow-hidden rounded-xl border border-signal/60 bg-card shadow-card"
     >
-      <div className="flex items-center justify-between gap-3 border-b border-border bg-[#fdf3dc] px-4 py-3 sm:px-6">
-        <h2 id="to-book" className="font-display text-2xl text-foreground">
-          To book
-        </h2>
-        <span className="text-sm text-muted-foreground">
-          {list.shown.length} follow-up{list.shown.length === 1 ? "" : "s"} due within{" "}
-          {TO_BOOK_DAYS} days or overdue
-        </span>
-      </div>
-      {list.older.length > 0 && (
-        <div className="border-b border-border px-4 py-2 sm:px-6">
-          <Button
-            variant="ghost"
-            className="h-10 px-2 text-sm"
-            aria-expanded={showOlder}
-            onClick={() => setShowOlder((v) => !v)}
-          >
-            {showOlder ? "Hide older" : `Show older (${list.older.length})`}
-          </Button>
-        </div>
-      )}
-      {list.shown.length === 0 && !showOlder && (
-        <p className="px-4 py-3 text-sm text-muted-foreground sm:px-6">
-          Nothing due in the next {TO_BOOK_DAYS} days.
-        </p>
-      )}
-      <ul>
-        {rows.map(({ a, request }) => {
-          const patient = patientOf(a);
-          const name = patient
-            ? patientDisplayName(patient)
-            : (appointmentPatientRef(a)?.display ?? "Patient");
-          return (
-            <li
-              key={a.id}
-              className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-border px-4 py-3 last:border-b-0 sm:px-6"
+      <h2 id="to-book" className="bg-[#fdf3dc]">
+        <button
+          type="button"
+          aria-expanded={open}
+          aria-controls="to-book-list"
+          onClick={() => setOpen(!open)}
+          className="flex min-h-14 w-full items-center gap-3 px-4 py-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring sm:px-6"
+        >
+          <span className="min-w-0 flex-1 text-base text-foreground">
+            <span className="font-display text-2xl">Follow-ups to book</span>
+            <span className="sr-only">: </span>
+            <span className="ml-2 inline-block text-sm text-muted-foreground">
+              <span className="font-medium text-foreground">{overdue} overdue</span>,{" "}
+              {list.shown.length - overdue} due soon
+            </span>
+          </span>
+          <ChevronDown
+            aria-hidden
+            className={`h-5 w-5 shrink-0 text-muted-foreground transition-transform ${open ? "rotate-180" : ""}`}
+          />
+        </button>
+      </h2>
+      <div id="to-book-list" hidden={!open} className="border-t border-border">
+        {list.older.length > 0 && (
+          <div className="border-b border-border px-4 py-2 sm:px-6">
+            <Button
+              variant="ghost"
+              className="h-10 px-2 text-sm"
+              aria-expanded={showOlder}
+              onClick={() => setShowOlder((v) => !v)}
             >
-              <PatientAvatar patient={patient} />
-              <div className="min-w-0 flex-1">
-                <p className="truncate text-base font-medium text-foreground">{name}</p>
-                <p className="text-sm text-muted-foreground">
-                  {request.reason} · {request.when} · {windowText(request)}
-                  {request.end < today && (
-                    <span className="font-medium text-foreground"> · overdue</span>
-                  )}
-                </p>
-              </div>
-              {role === "front-desk" && (
-                <Button
-                  variant="outline"
-                  className="h-11 px-4 text-base"
-                  onClick={() => setBooking(a)}
-                  aria-label={`Book follow-up for ${name}`}
-                >
-                  <CalendarPlus /> Book
-                </Button>
-              )}
-            </li>
-          );
-        })}
-      </ul>
-      <BookFollowUpDialog
-        proposed={booking}
-        name={booking ? (patientOf(booking) ? patientDisplayName(patientOf(booking)!) : "") : ""}
-        now={now}
-        onClose={() => setBooking(null)}
-      />
+              {showOlder ? "Hide older" : `Show older (${list.older.length})`}
+            </Button>
+          </div>
+        )}
+        {list.shown.length === 0 && !showOlder && !showLater && (
+          <p className="px-4 py-3 text-sm text-muted-foreground sm:px-6">
+            Nothing due in the next {TO_BOOK_DAYS} days.
+          </p>
+        )}
+        <ul>
+          {rows.map(({ a, request }) => {
+            const patient = patientOf(a);
+            const name = patient
+              ? patientDisplayName(patient)
+              : (appointmentPatientRef(a)?.display ?? "Patient");
+            return (
+              <li
+                key={a.id}
+                className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-border px-4 py-3 last:border-b-0 sm:px-6"
+              >
+                <PatientAvatar patient={patient} />
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-base font-medium text-foreground">{name}</p>
+                  <p className="text-sm text-muted-foreground">
+                    {request.reason} · {request.when} · {windowText(request)}
+                    {request.end < today && (
+                      <span className="font-medium text-foreground"> · overdue</span>
+                    )}
+                  </p>
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+        {list.later.length > 0 && (
+          <div className="border-t border-border px-4 py-2 sm:px-6">
+            <Button
+              variant="ghost"
+              className="h-10 px-2 text-sm"
+              aria-expanded={showLater}
+              onClick={() => setShowLater((v) => !v)}
+            >
+              {showLater ? "Hide later" : `Later (${list.later.length})`}
+            </Button>
+          </div>
+        )}
+      </div>
     </section>
   );
 }
 
-function BookFollowUpDialog({
+export function BookFollowUpDialog({
   proposed,
   name,
   now,
@@ -184,13 +199,16 @@ function BookFollowUpForm({
   return (
     <div className="space-y-5">
       <DialogHeader>
-        <p className="eyebrow">PUT Appointment (proposed → booked)</p>
         <DialogTitle className="font-display text-2xl tracking-tight">
           Book follow-up{name ? ` · ${name}` : ""}
         </DialogTitle>
         <DialogDescription className="text-base">
           {request
-            ? `${request.reason}, ${request.when}: ${windowText(request)}. The token is given on the day, at check-in.`
+            ? `${request.reason}, ${
+                request.end < clinicDate(now)
+                  ? `was due by ${shortDay(request.end)}`
+                  : `${request.when}: ${windowText(request)}`
+              }. The token is given on the day, at check-in.`
             : "This follow-up has no requested window."}
         </DialogDescription>
       </DialogHeader>

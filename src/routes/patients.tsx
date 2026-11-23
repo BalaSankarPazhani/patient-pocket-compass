@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { useInfiniteQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useQueryClient, type InfiniteData } from "@tanstack/react-query";
 import { AlertCircle, Loader2, Plus, Search, X } from "lucide-react";
 
 import { AppShell } from "@/components/app-shell";
@@ -8,8 +8,9 @@ import { PatientFormDialog } from "@/components/patients/patient-form-dialog";
 import { PatientTable } from "@/components/patients/patient-table";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { searchPatients } from "@/lib/fhir-client";
-import { sortPatientsByName, type FhirPatient } from "@/lib/patient";
+import { searchPatients, type PatientPage } from "@/lib/fhir-client";
+import { sortPatientsByName } from "@/lib/patient";
+import { mergePatientPages, nextPatientPage } from "@/lib/patient-queries";
 import { useClinicName } from "@/lib/visit-queries";
 
 export const Route = createFileRoute("/patients")({
@@ -40,33 +41,30 @@ function PatientsPage() {
   const [search, setSearch] = useState("");
   const term = useDebouncedValue(search.trim());
   const [dialogOpen, setDialogOpen] = useState(false);
-  const [editingId, setEditingId] = useState<string | null>(null);
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
 
   const query = useInfiniteQuery({
     queryKey: ["patients", term],
     queryFn: ({ pageParam }) => searchPatients({ name: term, pageUrl: pageParam }),
     initialPageParam: undefined as string | undefined,
-    getNextPageParam: (last) => last.nextUrl ?? undefined,
+    // Only the server's next link, and only while fewer than the total are shown (spec 09c D).
+    getNextPageParam: nextPatientPage,
   });
 
-  // Sorted by name client-side, across the pages loaded so far (50 patients per page).
-  const patients = useMemo(
-    () => sortPatientsByName(query.data?.pages.flatMap((p) => p.patients) ?? []),
-    [query.data],
-  );
-  const total = query.data?.pages[0]?.total ?? null;
+  // Each patient once, sorted by name client-side across the pages loaded so far (50 a page).
+  const merged = useMemo(() => mergePatientPages(query.data?.pages ?? []), [query.data]);
+  const patients = useMemo(() => sortPatientsByName(merged.patients), [merged]);
+  const total = merged.total;
+  // The register's size for the subtitle: the unfiltered list's total (spec 09c E), from the
+  // cache while a search is shown, so it costs no request of its own.
+  const registerTotal = term
+    ? (queryClient.getQueryData<InfiniteData<PatientPage>>(["patients", ""])?.pages[0]?.total ??
+      null)
+    : total;
   const isInitialLoading = query.isPending;
 
-  const openCreate = () => {
-    setEditingId(null);
-    setDialogOpen(true);
-  };
-  // The dialog loads its own fresh copy; the list's copy is never used for saving.
-  const openEdit = (p: FhirPatient) => {
-    setEditingId(p.id ?? null);
-    setDialogOpen(true);
-  };
+  const openCreate = () => setDialogOpen(true);
 
   return (
     <AppShell title="Patients">
@@ -77,8 +75,9 @@ function PatientsPage() {
               Patients
             </h1>
             <p className="mt-2 max-w-xl text-muted-foreground">
-              {clinicName ? `${clinicName}'s` : "The clinic's"} patient register — read from and
-              saved to FHIR R4.
+              {registerTotal !== null
+                ? `${registerTotal} patient${registerTotal === 1 ? "" : "s"}`
+                : `${clinicName ? `${clinicName}'s` : "The clinic's"} patient register`}
             </p>
           </div>
           <Button size="lg" onClick={openCreate} className="px-5">
@@ -93,8 +92,8 @@ function PatientsPage() {
               <Input
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search by name…"
-                aria-label="Search patients by name"
+                placeholder="Search by name or MRN"
+                aria-label="Search patients by name or MRN"
                 className="pl-9 pr-9"
                 maxLength={100}
               />
@@ -134,7 +133,6 @@ function PatientsPage() {
             error={query.error}
             searchTerm={term}
             onRetry={() => void query.refetch()}
-            onEdit={openEdit}
           />
 
           {(query.isFetchNextPageError || (query.isRefetchError && patients.length > 0)) && (
@@ -161,7 +159,7 @@ function PatientsPage() {
       <PatientFormDialog
         open={dialogOpen}
         onOpenChange={setDialogOpen}
-        patientId={editingId}
+        patientId={null}
         onUseExisting={(p) =>
           void navigate({ to: "/patient/$id", params: { id: p.id }, search: { from: "patients" } })
         }

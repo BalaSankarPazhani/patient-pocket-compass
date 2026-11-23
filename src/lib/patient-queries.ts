@@ -19,7 +19,9 @@ import {
   getPatient,
   searchAll,
   searchBundleResources,
+  type PatientPage,
 } from "./fhir-client";
+import type { FhirPatient } from "./patient";
 
 export const patientDetailKey = (id: string) => ["patients", "detail", id] as const;
 
@@ -141,3 +143,32 @@ export function latestHeightQuery(id: string) {
     },
   });
 }
+
+/**
+ * The patient list's pages as one list (spec 09c D): each patient once (by id, first seen wins,
+ * a safety net should pages ever overlap again), the server's total, and whether "Load more"
+ * should show — only while the last page has a `next` link and fewer than the total are shown.
+ */
+export function mergePatientPages(pages: PatientPage[]): {
+  patients: FhirPatient[];
+  total: number | null;
+  hasMore: boolean;
+} {
+  const seen = new Set<string>();
+  const patients: FhirPatient[] = [];
+  for (const page of pages) {
+    for (const p of page.patients) {
+      if (p.id && seen.has(p.id)) continue;
+      if (p.id) seen.add(p.id);
+      patients.push(p);
+    }
+  }
+  const total = pages[0]?.total ?? null;
+  const last = pages.at(-1);
+  const hasMore = Boolean(last?.nextUrl) && (total === null || patients.length < total);
+  return { patients, total, hasMore };
+}
+
+/** The list's getNextPageParam: the server's next link, while mergePatientPages says more. */
+export const nextPatientPage = (last: PatientPage, pages: PatientPage[]): string | undefined =>
+  mergePatientPages(pages).hasMore ? (last.nextUrl ?? undefined) : undefined;

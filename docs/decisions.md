@@ -293,3 +293,38 @@ tenant scrubbing and the front desk's filtering. `/api/slip`, `/api/session`, `/
 3,457 KB of JSON, become ≈ 264 KB (gzip -6 of the same bodies, measured on CT110). The edge only offers gzip here
 (a `br`-only request gets no encoding). **If the edge does not compress after publishing:** revisit with
 CompressionStream and `encodeBody: "manual"`, verified on the live host before relying on it.
+
+## D-039 — Follow-up call outcomes live on the proposed Appointment; Declined is its own outcome (2026-11-23)
+The desk calls patients whose follow-up is due or overdue (spec 09c B) and needs to record what happened without a
+new resource type or a second request. **Decision:** each call adds one line, "23 Nov 2:10 pm · No answer · front
+desk", to the proposed follow-up's **`Appointment.comment`** in one `PUT` with `If-Match`. The spec said `note`, but
+R4 Appointment has no `note` (it is R5) and HAPI drops an unknown `note` without an error — verified on the tenant
+(23 Nov): `note` gone on read-back, `comment` kept. **No answer** keeps the follow-up `proposed` (the list shows the
+last attempt, "Tried 23 Nov, no answer"); **Declined** (after a confirm) also sets it `cancelled` with
+`cancelationReason.text` "Patient declined follow-up". Other cancellations stay out of the dashboard; a declined one
+is its **own outcome** — not missed, not overdue — in the follow-ups bar and table and in the base of "Follow-ups
+kept" (so recording declines can't raise the rate). Booking an **overdue** follow-up offers the next 14 open days
+from today and books the follow-up itself (still `FOLLOWUP`, window kept), so it counts as kept when the patient
+comes. Appointment is already a desk resource; the proxy needs no change.
+
+## D-040 — The patient list is sorted `given,_id` and asks for the total (2026-11-23)
+"Load more" kept appending the same patients. Measured on the tenant (473 patients): HAPI pages this search with
+`_offset` links and runs the query again for every page; with no `_sort` the order differs between runs, so the
+pages overlapped — 473 rows, 395 unique (78 repeated, 78 never shown) — **with or without** `Cache-Control:
+no-cache`. Sorting fixes it, but not every sort works: any sort with both `family` and `given`
+(`family,given,_id`, `family,given`) silently returned **44 of 473** with no error; `family,_id` and `given,_id`
+paged all 473 exactly once; `family,_id` puts everyone without a family name (many Tamil-style names) last, in id
+order. HAPI also leaves `Bundle.total` out of a first page unless `_total=accurate` is sent (same latency, ~290 ms).
+**Decision:** `Patient?_count=50&_sort=given,_id&_total=accurate&_elements=…` (name or MRN search added), pages only
+through the server's `next` link, `no-cache` only on a first page within 60 s of a patient save on this device
+(HAPI's search-cache window), deduped by id in the browser as a safety net, and "Load more" only while there is a
+`next` link and fewer than the total are shown. Any new paged search gets a `_sort` ending in `_id`, measured first.
+
+## D-041 — Demo mobiles in the 5-series (2026-11-23)
+The desk's call list is pointless in the demo if nobody has a number, and invented 6–9 numbers could belong to real
+people. **Decision:** demo mobiles are `+91 50000 0xxxx` (xxxx = the MRN's number, `demoMobile` in
+`scripts/lib/demo-cast.mjs`): no Indian mobile starts with 5. The cast all have one; generated history patients with
+an even MRN do (226 of 452). `seed-demo-patients.mjs` sets them; `seed-demo-history.mjs --add-mobiles` adds them to
+an already-seeded tenant (one `PUT` with `If-Match` each, only where no phone is on record). The patient form still
+requires 6–9 for a typed or changed number, but no longer re-checks a stored number saved back unchanged
+(`keepMobile`, like `keepBirthDate`), so a demo number never blocks another edit.

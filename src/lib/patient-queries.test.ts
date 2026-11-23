@@ -1,11 +1,14 @@
 import { QueryClient } from "@tanstack/react-query";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { notePatientSaved, searchPatients } from "./fhir-client";
 import {
   allergiesQuery,
   conditionsQuery,
   labsQuery,
   medicationsQuery,
+  mergePatientPages,
+  nextPatientPage,
   patientQuery,
   prefetchPatientDetails,
   recentEncountersQuery,
@@ -106,5 +109,73 @@ describe("patient detail queries", () => {
     expect(urls).toHaveLength(2);
     expect(urls[0]).toBe("/api/fhir/Patient/p1");
     expect(urls[1]).toMatch(/^\/api\/fhir\/Observation\?/);
+  });
+});
+
+describe("the patient list's paging (spec 09c D)", () => {
+  // A server whose pages overlap and whose last page still has a next link (the reported bug).
+  const pages: Record<string, { ids: string[]; next: string | null }> = {
+    first: { ids: ["a", "b", "c"], next: "/api/fhir/Patient?_offset=3" },
+    "/api/fhir/Patient?_offset=3": { ids: ["c", "d", "e"], next: "/api/fhir/Patient?_offset=6" },
+    "/api/fhir/Patient?_offset=6": { ids: ["e", "f"], next: "/api/fhir/Patient?_offset=9" },
+    "/api/fhir/Patient?_offset=9": { ids: ["a", "b"], next: "/api/fhir/Patient?_offset=12" },
+  };
+  function fakeServer() {
+    const calls: { url: string; cache: string | null }[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init: RequestInit = {}) => {
+        calls.push({ url, cache: new Headers(init.headers).get("cache-control") });
+        const page = pages[url.includes("_offset") ? url : "first"]!;
+        const body = {
+          resourceType: "Bundle",
+          total: 6,
+          entry: page.ids.map((id) => ({ resource: { resourceType: "Patient", id } })),
+          link: page.next ? [{ relation: "next", url: page.next }] : [],
+        };
+        return new Response(JSON.stringify(body), { status: 200 });
+      }),
+    );
+    return calls;
+  }
+
+  it("shows each patient once and stops when the count reaches the total", async () => {
+    const calls = fakeServer();
+    const client = new QueryClient();
+    const data = await client.fetchInfiniteQuery({
+      queryKey: ["patients", ""],
+      queryFn: ({ pageParam }) => searchPatients({ name: "", pageUrl: pageParam }),
+      initialPageParam: undefined as string | undefined,
+      getNextPageParam: nextPatientPage,
+      pages: 10,
+    });
+    const merged = mergePatientPages(data.pages);
+    expect(merged.patients.map((p) => p.id)).toEqual(["a", "b", "c", "d", "e", "f"]);
+    expect(merged.hasMore).toBe(false);
+    // Three pages, not ten: the fourth (repeats, with a next link) is never asked for.
+    expect(calls).toHaveLength(3);
+    expect(calls[0]!.url).toContain("_sort=given%2C_id");
+  });
+
+  it("hides Load more when the last page has no next link, even below the total", () => {
+    const page = (ids: string[], nextUrl: string | null) => ({
+      patients: ids.map((id) => ({ resourceType: "Patient" as const, id })),
+      nextUrl,
+      total: 10,
+    });
+    expect(mergePatientPages([page(["a"], "/n")]).hasMore).toBe(true);
+    expect(mergePatientPages([page(["a"], null)]).hasMore).toBe(false);
+    expect(mergePatientPages([]).hasMore).toBe(false);
+  });
+
+  it("asks HAPI not to use its search cache only on a first page soon after a save", async () => {
+    const calls = fakeServer();
+    const now = Date.now();
+    await searchPatients({ name: "", now: now + 10 * 60_000 });
+    notePatientSaved(now);
+    await searchPatients({ name: "", now: now + 1_000 });
+    await searchPatients({ name: "", pageUrl: "/api/fhir/Patient?_offset=3", now: now + 1_000 });
+    await searchPatients({ name: "", now: now + 61_000 });
+    expect(calls.map((c) => c.cache)).toEqual([null, "no-cache", null, null]);
   });
 });
