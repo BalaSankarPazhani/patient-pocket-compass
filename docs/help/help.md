@@ -93,10 +93,11 @@ number. Call them during quiet hours, then press:
 - **Declined** — the patient doesn't want to come back. It asks you to confirm; this can't be undone.
 
 ### The counter screen (optional)
-If the clinic has a second monitor facing patients, press **Counter screen** in the menu, drag the new window to that
-monitor and press F11. When you press **Show to patient**, the patient sees their details, or at checkout the amount,
-the QR and their medicines in plain words. It never shows the diagnosis, and it clears itself after a minute.
-Without a second monitor, **Show to patient** fills your own screen instead — turn the laptop round.
+A small screen on the desk, facing the patient you are serving, like a shop's billing display. Never put it on a
+waiting-room TV: it shows one patient's details, medicines and payment. Press **Counter screen** in the menu, drag the
+window to that screen and press F11. **Show to patient** then shows the patient their details, or at checkout the
+amount, the QR and their medicines in plain words. It never shows the diagnosis, and it clears itself after a minute.
+No counter screen? **Show to patient** fills your own screen instead; turn the laptop round.
 
 ## Doctor [doctor]
 
