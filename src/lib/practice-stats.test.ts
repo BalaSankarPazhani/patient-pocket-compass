@@ -219,11 +219,15 @@ describe("follow-ups", () => {
         cancelationReason: { text: "Patient declined follow-up" },
       },
       fu("c", "cancelled", "2026-11-15"),
+      {
+        ...fu("s", "cancelled", "2026-11-14"),
+        cancelationReason: { text: "Superseded by a later follow-up" },
+      },
     ],
     "2026-11-21",
   );
 
-  it("classifies kept, missed, overdue, declined and still due; other cancellations left out", () => {
+  it("classifies kept, missed, overdue, declined and still due; other cancellations (superseded too) left out", () => {
     expect(Object.fromEntries(rows.map((r) => [r.id, r.outcome]))).toEqual({
       k: "kept",
       m: "missed",

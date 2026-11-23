@@ -25,6 +25,7 @@ import {
   buildClinicUrl,
   buildFollowUpsToBookUrl,
   buildInvoicesUrl,
+  buildPatientsByIdUrl,
   createResource,
   getDayVisits,
   getSlip,
@@ -37,10 +38,12 @@ import {
 } from "./fhir-client";
 import {
   bookFollowUp,
+  buildAppointmentsTransaction,
   buildCheckoutTransaction,
   buildInvoice,
   collectedTotal,
   recordCall,
+  supersede,
   type CallOutcome,
   type Payment,
 } from "./checkout";
@@ -1053,31 +1056,62 @@ export const followUpsToBookQuery = queryOptions({
   queryKey: [...FOLLOW_UPS_KEY, "to-book"],
   queryFn: async (): Promise<FollowUpsToBook> => {
     const resources = await searchBundleResources(buildFollowUpsToBookUrl());
-    return {
-      appointments: resources.filter(
-        (r): r is FhirAppointment & { id: string } =>
-          r.resourceType === "Appointment" && Boolean((r as FhirAppointment).id),
+    const appointments = resources.filter(
+      (r): r is FhirAppointment & { id: string } =>
+        r.resourceType === "Appointment" && Boolean((r as FhirAppointment).id),
+    );
+    const patients = resources.filter((r) => r.resourceType === "Patient") as FhirPatient[];
+    // HAPI drops includes that don't fit the page (see buildFollowUpsToBookUrl): fetch the rest.
+    const have = new Set(patients.map((p) => p.id));
+    const missing = [
+      ...new Set(
+        appointments.flatMap((a) => {
+          const id = appointmentPatientRef(a)?.reference?.split("/").pop();
+          return id && !have.has(id) ? [id] : [];
+        }),
       ),
-      patients: resources.filter((r) => r.resourceType === "Patient") as FhirPatient[],
-    };
+    ];
+    if (missing.length) {
+      const more = await searchBundleResources(buildPatientsByIdUrl(missing));
+      patients.push(...(more.filter((r) => r.resourceType === "Patient") as FhirPatient[]));
+    }
+    return { appointments, patients };
   },
 });
 
-/** Books a proposed follow-up (from the "To book" list): one PUT with If-Match. */
+type Proposal = FhirAppointment & { id: string };
+
+/** Saves several Appointments in one transaction; returns them as saved. */
+async function saveAppointments(appointments: Proposal[]): Promise<Proposal[]> {
+  const response = await postTransaction(buildAppointmentsTransaction(appointments));
+  return (response.entry ?? []).flatMap((e) =>
+    e.resource?.resourceType === "Appointment" ? [e.resource as Proposal] : [],
+  );
+}
+
+/**
+ * Books a proposed follow-up (from the "To book" list): one PUT with If-Match. With `supersede`
+ * (the patient's older open follow-ups, spec 10a), one transaction that also closes those.
+ */
 export function useBookFollowUp() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (input: {
-      proposed: FhirAppointment & { id: string };
+      proposed: Proposal;
+      supersede?: Proposal[];
       date: string;
       time: string;
     }) => {
       const clinic = await queryClient.fetchQuery(clinicQuery);
-      const booked = bookFollowUp(input.proposed, input.date, input.time, clinic);
-      return {
-        saved: await updateResource({ ...booked, id: input.proposed.id }),
-        date: input.date,
+      const booked = {
+        ...bookFollowUp(input.proposed, input.date, input.time, clinic),
+        id: input.proposed.id,
       };
+      if (input.supersede?.length) {
+        await saveAppointments([booked, ...input.supersede.map(supersede)]);
+        return { date: input.date };
+      }
+      return { saved: await updateResource(booked), date: input.date };
     },
     onSuccess: ({ date }) => {
       void queryClient.invalidateQueries({ queryKey: FOLLOW_UPS_KEY });
@@ -1088,29 +1122,33 @@ export function useBookFollowUp() {
 }
 
 /**
- * The desk's call about a proposed follow-up (spec 09c B): one PUT with If-Match. The saved
- * Appointment replaces the old one in the list (a declined one leaves it), so nothing is refetched.
+ * The desk's call about a patient's proposed follow-up (spec 09c B): one PUT with If-Match, or
+ * with `older` (the patient's other open follow-ups, spec 10a) one transaction recording it on
+ * all of them. The saved Appointments replace the old ones in the list (declined ones leave it),
+ * so nothing is refetched.
  */
 export function useRecordFollowUpCall() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async (input: {
-      proposed: FhirAppointment & { id: string };
-      outcome: CallOutcome;
-    }) => {
-      const next = recordCall(input.proposed, input.outcome, new Date());
-      return (await updateResource({ ...next, id: input.proposed.id })) as FhirAppointment & {
-        id: string;
-      };
+    mutationFn: async (input: { proposed: Proposal; older?: Proposal[]; outcome: CallOutcome }) => {
+      const now = new Date();
+      const all = [input.proposed, ...(input.older ?? [])].map((a) => ({
+        ...recordCall(a, input.outcome, now),
+        id: a.id,
+      }));
+      if (all.length > 1) return saveAppointments(all);
+      return [(await updateResource(all[0]!)) as Proposal];
     },
     onSuccess: (saved) => {
+      const byId = new Map(saved.map((s) => [s.id, s]));
       queryClient.setQueryData<FollowUpsToBook>(followUpsToBookQuery.queryKey, (old) =>
         old
           ? {
               ...old,
-              appointments: old.appointments.flatMap((a) =>
-                a.id !== saved.id ? [a] : saved.status === "proposed" ? [saved] : [],
-              ),
+              appointments: old.appointments.flatMap((a) => {
+                const s = byId.get(a.id);
+                return !s ? [a] : s.status === "proposed" ? [s] : [];
+              }),
             }
           : old,
       );

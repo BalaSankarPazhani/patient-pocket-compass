@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   INVOICE_ENCOUNTER_URL,
   bookFollowUp,
+  buildAppointmentsTransaction,
   buildCheckoutTransaction,
   buildInvoice,
   callList,
@@ -10,7 +11,10 @@ import {
   collectedTotal,
   followUpRequest,
   followUpSlots,
+  followUpsText,
   formatRupees,
+  groupByPatient,
+  supersede,
   dueText,
   isDeclined,
   lastCallText,
@@ -344,5 +348,71 @@ describe("recording a follow-up call", () => {
   it("has no last attempt without a call line", () => {
     expect(lastCallText(proposed)).toBeNull();
     expect(lastCallText({ ...proposed, comment: "Bring old reports" })).toBeNull();
+  });
+});
+
+describe("one call-list row per patient (spec 10a)", () => {
+  const fu = (id: string, patient: string, created: string, start: string, reason = "Review") => ({
+    a: {
+      ...proposed,
+      id,
+      created,
+      participant: [{ actor: { reference: `Patient/${patient}` } }],
+    } as FhirAppointment & { id: string },
+    request: { start, end: start, reason, when: "in 2 weeks" },
+  });
+  const key = (r: { a: FhirAppointment }) => r.a.participant![0]!.actor!.reference!;
+
+  it("leads with the newest request and keeps the older ones, newest first", () => {
+    const groups = groupByPatient(
+      [
+        fu("old", "marie", "2026-09-26T10:00:00+05:30", "2026-10-03", "BP review"),
+        fu("solo", "ravi", "2026-11-01T10:00:00+05:30", "2026-11-15"),
+        fu("new", "marie", "2026-10-09T10:00:00+05:30", "2026-10-16", "Sugar review"),
+        fu("mid", "marie", "2026-10-01T10:00:00+05:30", "2026-10-08", "BP review"),
+      ],
+      key,
+    );
+    expect(groups.map((g) => [g.a.id, g.older.map((o) => o.a.id)])).toEqual([
+      ["new", ["mid", "old"]],
+      ["solo", []],
+    ]);
+    const marie = groups[0]!;
+    expect(followUpsText([marie.request, ...marie.older.map((o) => o.request)])).toBe(
+      "3 follow-ups: Sugar review, BP review",
+    );
+    expect(followUpsText([groups[1]!.request])).toBe("Review");
+  });
+
+  it("breaks a created tie by the later window", () => {
+    const same = "2026-10-01T10:00:00+05:30";
+    const [g] = groupByPatient(
+      [fu("a", "p", same, "2026-10-08"), fu("b", "p", same, "2026-10-20")],
+      key,
+    );
+    expect(g!.a.id).toBe("b");
+  });
+
+  it("supersedes an older follow-up as cancelled with the reason, and refuses a booked one", () => {
+    const s = supersede(proposed);
+    expect(s).toMatchObject({
+      status: "cancelled",
+      cancelationReason: { text: "Superseded by a later follow-up" },
+    });
+    expect(s.meta).toEqual(proposed.meta);
+    expect(isDeclined(s)).toBe(false);
+    expect(() => supersede({ ...proposed, status: "booked" })).toThrow();
+  });
+
+  it("saves several follow-ups in one transaction, each PUT with its version", () => {
+    const bundle = buildAppointmentsTransaction([
+      proposed,
+      { ...proposed, id: "fu2", meta: { versionId: "4" } },
+    ]);
+    expect(bundle.type).toBe("transaction");
+    expect(bundle.entry.map((e) => e.request)).toEqual([
+      { method: "PUT", url: "Appointment/fu1", ifMatch: 'W/"1"' },
+      { method: "PUT", url: "Appointment/fu2", ifMatch: 'W/"4"' },
+    ]);
   });
 });

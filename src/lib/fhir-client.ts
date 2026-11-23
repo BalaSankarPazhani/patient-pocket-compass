@@ -572,19 +572,34 @@ export async function postTransaction(bundle: {
 // ---------------------------------------------------------------------------------------------
 // Checkout, follow-ups, settings and the prescription slip (spec 05)
 
+const CALL_PATIENT_ELEMENTS = `${DAY_PATIENT_ELEMENTS},Patient.identifier,Patient.telecom`;
+
 /**
  * Follow-ups the doctor asked for and the desk hasn't booked yet, with their Patients: MRN and
  * mobile too, for the desk's call list. Only the Patients are subsetted; the Appointments come
  * whole, since booking or recording a call PUTs them back.
+ *
+ * HAPI counts included resources against `_count` and drops the ones that don't fit, with no
+ * `next` link (measured 23 Nov: 58 follow-ups + 42 of 47 patients = 100). Hence a page with room
+ * for both; patients still missing are fetched by id (buildPatientsByIdUrl).
  */
 export function buildFollowUpsToBookUrl(): string {
   const params = new URLSearchParams();
   params.append("status", "proposed");
   params.append("appointment-type", "FOLLOWUP");
   params.append("_include", "Appointment:patient");
-  params.append("_elements", `${DAY_PATIENT_ELEMENTS},Patient.identifier,Patient.telecom`);
-  params.append("_count", "100");
+  params.append("_elements", CALL_PATIENT_ELEMENTS);
+  params.append("_count", "500");
   return `${PROXY}/Appointment?${params.toString()}`;
+}
+
+/** The call list's patients by id, for any the include left out. */
+export function buildPatientsByIdUrl(ids: string[]): string {
+  const params = new URLSearchParams();
+  params.append("_id", ids.join(","));
+  params.append("_elements", CALL_PATIENT_ELEMENTS.replace(/Patient\./g, ""));
+  params.append("_count", String(ids.length));
+  return `${PROXY}/Patient?${params.toString()}`;
 }
 
 /** The day's balanced Invoices, amounts only ("Collected today"). */

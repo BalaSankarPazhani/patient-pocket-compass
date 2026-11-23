@@ -150,11 +150,14 @@ export function FollowUpsToBook({ now }: { now: Date }) {
 
 export function BookFollowUpDialog({
   proposed,
+  supersede,
   name,
   now,
   onClose,
 }: {
   proposed: Proposed | null;
+  /** The patient's older open follow-ups, closed as superseded when this one is booked. */
+  supersede?: Proposed[];
   name: string;
   now: Date;
   onClose: () => void;
@@ -163,7 +166,13 @@ export function BookFollowUpDialog({
     <Dialog open={Boolean(proposed)} onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-lg">
         {proposed && (
-          <BookFollowUpForm proposed={proposed} name={name} now={now} onDone={onClose} />
+          <BookFollowUpForm
+            proposed={proposed}
+            supersede={supersede ?? []}
+            name={name}
+            now={now}
+            onDone={onClose}
+          />
         )}
       </DialogContent>
     </Dialog>
@@ -172,11 +181,13 @@ export function BookFollowUpDialog({
 
 function BookFollowUpForm({
   proposed,
+  supersede,
   name,
   now,
   onDone,
 }: {
   proposed: Proposed;
+  supersede: Proposed[];
   name: string;
   now: Date;
   onDone: () => void;
@@ -208,7 +219,13 @@ function BookFollowUpForm({
                 request.end < clinicDate(now)
                   ? `was due by ${shortDay(request.end)}`
                   : `${request.when}: ${windowText(request)}`
-              }. The token is given on the day, at check-in.`
+              }. The token is given on the day, at check-in.${
+                supersede.length
+                  ? ` This also closes the patient's older ${
+                      supersede.length > 1 ? `${supersede.length} follow-ups` : "follow-up"
+                    }.`
+                  : ""
+              }`
             : "This follow-up has no requested window."}
         </DialogDescription>
       </DialogHeader>
@@ -235,7 +252,7 @@ function BookFollowUpForm({
           onClick={() =>
             ready &&
             book.mutate(
-              { proposed, date: ready.date, time: ready.time },
+              { proposed, supersede, date: ready.date, time: ready.time },
               {
                 onSuccess: () => {
                   toast.success(

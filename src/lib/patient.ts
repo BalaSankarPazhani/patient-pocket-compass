@@ -543,7 +543,14 @@ export function patientInitials(patient: FhirPatient): string {
   const name = patient.name?.[0];
   const first = name?.given?.[0]?.trim() ?? "";
   const family = name?.family?.trim() ?? "";
-  const letters = family ? (first[0] ?? "") + family[0] : first.slice(0, 2);
+  if (first || family) {
+    const letters = family ? (first[0] ?? "") + family[0] : first.slice(0, 2);
+    return letters.toUpperCase();
+  }
+  // No given or family (e.g. "G. Senthil" kept only as text): the first and last words.
+  const words = (name?.text ?? "").split(/[\s.]+/).filter((w) => /^\p{L}/u.test(w));
+  const letters =
+    words.length > 1 ? words[0]![0]! + words[words.length - 1]![0]! : (words[0]?.slice(0, 2) ?? "");
   return letters.toUpperCase() || "?";
 }
 
