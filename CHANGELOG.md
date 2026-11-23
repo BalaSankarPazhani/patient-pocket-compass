@@ -5,6 +5,25 @@ Versions are per stage (0.x while in the challenge). Dates are IST.
 
 ## [Unreleased]
 
+Stage 10b — fixes (spec 10b).
+
+### Added
+- **Print latest prescription** for the front desk on the patient page (next to **Edit**, with the visit's date),
+  when the patient's latest finished visit is one of the clinic's own. It opens the slip through `/api/slip`, so
+  each print is recorded (AuditEvent) and every print after the first is marked "Copy · reprinted … by front desk".
+  Older slips stay with the doctor. One small search (`Encounter?…&status=finished&_sort=-date&_count=1`), started
+  with the page and prefetched on hover.
+
+### Fixed
+- **A busy day lost patients, visits and vitals from the queue.** HAPI counts included resources against `_count`
+  and drops the rest without a `next` link: a 40-visit day with full vitals came back with no patients and fewer
+  than half the visits' vitals. The day search now asks for 1000 (still one request), and a page that comes back
+  full is completed with plain searches (D-044).
+- **"Hydration failed" on the front desk's Queue and Appointments** (visible in DevTools). The session could arrive
+  before a lazy route hydrated, so the desk's buttons rendered in the hydrating render but not on the server.
+  `useRole()` now stays null until hydration is done.
+- The help's **Reprints** now describes the real steps (**Print latest prescription** on the patient page).
+
 ## [0.14.0] — 2026-11-23 — Help and tour
 
 Stage 10a — in-app help and the judges' tour (spec 10a).
