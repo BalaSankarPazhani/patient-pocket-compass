@@ -98,8 +98,16 @@ and what is knowingly not — so nobody mistakes the prototype for a production 
   The demo QR is a non-decodable placeholder; never upload a real UPI QR to the shared tenant.
 - **Data minimisation.** Payment recording is **off by default** (the clinic chooses "paid" only or amounts); the
   day's total is shown to the front desk only, never on the doctor's view. In "possible existing patients" lists
-  the mobile is **masked** except its last four digits; the full number shows only on the patient's own page and
-  the printed slip. Demo emails use the reserved `example.com` domain and the demo cast has no mobile numbers.
+  the mobile is **masked** except its last four digits; the full number shows on the patient's own page, the
+  printed slip and — since Stage 9c — the desk's **Follow-up calls** list, whose purpose is calling the patient.
+  That list shows name, MRN, the doctor's reason text ("BP review"), the window and the mobile: still no diagnosis,
+  notes, medicines or other clinical data, and the doctor's "To book" shows no numbers. Demo emails use the
+  reserved `example.com` domain. **Demo mobiles are in the 5-series** (`+91 50000 0xxxx`, from the MRN; the cast
+  and about half the history patients): no Indian mobile number starts with 5, so dialling one reaches no real
+  person. The app accepts such a number only when it is saved back unchanged; a typed number must start with 6–9.
+- **No internal identifiers on screen** (spec 09c). Clinic screens show no FHIR ids, request lines or codes
+  (except the vital-sign chart captions); server messages pass through `clinicMessage`, which drops HAPI codes,
+  record references and UUIDs — a HAPI 500 can quote internal partition ids in its diagnostics.
 
 - **Practice dashboard (Stage 9) is the doctor's.** The front desk gets no nav item, `/practice` sends it to the
   queue, and it sends none of the dashboard's searches (the proxy would refuse its Conditions, `_has` and chained
