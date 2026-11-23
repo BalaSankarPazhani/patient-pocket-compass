@@ -133,20 +133,49 @@ export interface PatientPage {
 /** Fields the patient list shows. id and meta always come back. Never save these results. */
 const LIST_ELEMENTS = "name,gender,birthDate,photo";
 
+/**
+ * The patient list search, in a fixed order. HAPI pages this search by `_offset`, running it
+ * again for every page, so without `_sort` pages overlap and patients go missing (spec 09c D:
+ * 473 rows, 395 unique). Measured on the tenant: `given,_id` pages cleanly; any sort with both
+ * `family` and `given` silently returns 44 of 473; `family,_id` puts everyone without a family
+ * name last, in id order.
+ */
 export function buildPatientSearchUrl(name: string): string {
-  const params = new URLSearchParams({ _count: String(PAGE_SIZE), _elements: LIST_ELEMENTS });
+  const params = new URLSearchParams({
+    _count: String(PAGE_SIZE),
+    _sort: "given,_id",
+    _elements: LIST_ELEMENTS,
+  });
   const term = name.trim();
   if (term) params.set("name", term);
   return `${PROXY}/Patient?${params.toString()}`;
 }
 
-/** Searches Patient resources; `name` uses FHIR's partial (starts-with) name matching. */
+/** HAPI reuses a search's results for this long, so a list fetched right after a save may lag. */
+const SEARCH_CACHE_MS = 60_000;
+let patientSavedAt = Number.NEGATIVE_INFINITY;
+
+/** A patient was created or changed here: the next first pages skip HAPI's search cache. */
+export function notePatientSaved(now: number = Date.now()): void {
+  patientSavedAt = now;
+}
+
+/**
+ * One page of the patient list; `name` uses FHIR's partial (starts-with) name matching. Later
+ * pages follow the server's `next` link as is. Only a first page within a minute of a save asks
+ * HAPI not to answer from its search cache.
+ */
 export async function searchPatients(opts: {
   name: string;
   pageUrl?: string | undefined;
+  now?: number;
 }): Promise<PatientPage> {
   const url = opts.pageUrl ?? buildPatientSearchUrl(opts.name);
-  const bundle = await fhirFetch<Bundle>(url, { headers: { "Cache-Control": "no-cache" } });
+  const fresh = !opts.pageUrl && (opts.now ?? Date.now()) - patientSavedAt < SEARCH_CACHE_MS;
+  const bundle = await fhirFetch<Bundle>(
+    url,
+    fresh ? { headers: { "Cache-Control": "no-cache" } } : {},
+  );
   if (bundle.resourceType !== "Bundle") {
     throw new FhirRequestError(200, "The FHIR server returned an unexpected response.");
   }
@@ -197,13 +226,15 @@ const writeHeaders = {
   Prefer: "return=representation",
 };
 
-export function createPatient(resource: FhirPatient): Promise<FhirPatient | null> {
+export async function createPatient(resource: FhirPatient): Promise<FhirPatient | null> {
   const { id: _ignored, ...body } = resource;
-  return fhirFetch<FhirPatient | null>(
+  const saved = await fhirFetch<FhirPatient | null>(
     `${PROXY}/Patient`,
     { method: "POST", headers: writeHeaders, body: JSON.stringify(body) },
     true,
   );
+  notePatientSaved();
+  return saved;
 }
 
 /**
@@ -214,6 +245,7 @@ export async function savePatientTransaction(bundle: {
   resourceType: "Bundle";
 }): Promise<FhirPatient | null> {
   const response = await postTransaction(bundle);
+  notePatientSaved();
   return (
     (response.entry ?? [])
       .map((e) => e.resource)
@@ -245,11 +277,13 @@ export async function updatePatient(
   const headers: Record<string, string> = { ...writeHeaders };
   const versionId = patientVersionId(edited);
   if (versionId) headers["If-Match"] = `W/"${versionId}"`;
-  return fhirFetch<FhirPatient | null>(
+  const saved = await fhirFetch<FhirPatient | null>(
     `${PROXY}/Patient/${encodeURIComponent(id)}`,
     { method: "PUT", headers, body: JSON.stringify({ ...resource, id }) },
     true,
   );
+  notePatientSaved();
+  return saved;
 }
 
 export function getPatient(id: string): Promise<FhirPatient> {

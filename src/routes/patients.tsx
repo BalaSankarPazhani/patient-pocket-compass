@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { searchPatients } from "@/lib/fhir-client";
 import { sortPatientsByName, type FhirPatient } from "@/lib/patient";
+import { mergePatientPages, nextPatientPage } from "@/lib/patient-queries";
 import { useClinicName } from "@/lib/visit-queries";
 
 export const Route = createFileRoute("/patients")({
@@ -47,15 +48,14 @@ function PatientsPage() {
     queryKey: ["patients", term],
     queryFn: ({ pageParam }) => searchPatients({ name: term, pageUrl: pageParam }),
     initialPageParam: undefined as string | undefined,
-    getNextPageParam: (last) => last.nextUrl ?? undefined,
+    // Only the server's next link, and only while fewer than the total are shown (spec 09c D).
+    getNextPageParam: nextPatientPage,
   });
 
-  // Sorted by name client-side, across the pages loaded so far (50 patients per page).
-  const patients = useMemo(
-    () => sortPatientsByName(query.data?.pages.flatMap((p) => p.patients) ?? []),
-    [query.data],
-  );
-  const total = query.data?.pages[0]?.total ?? null;
+  // Each patient once, sorted by name client-side across the pages loaded so far (50 a page).
+  const merged = useMemo(() => mergePatientPages(query.data?.pages ?? []), [query.data]);
+  const patients = useMemo(() => sortPatientsByName(merged.patients), [merged]);
+  const total = merged.total;
   const isInitialLoading = query.isPending;
 
   const openCreate = () => {
