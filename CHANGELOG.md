@@ -5,6 +5,8 @@ Versions are per stage (0.x while in the challenge). Dates are IST.
 
 ## [Unreleased]
 
+## [0.13.0] — 2026-11-23 — Feedback round 1
+
 Stage 9c — feedback round 1 (spec 09c).
 
 ### Added
