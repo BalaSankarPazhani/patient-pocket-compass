@@ -78,6 +78,60 @@ describe("patient form validation", () => {
   });
 });
 
+describe("address and ABHA (spec 10 D1)", () => {
+  const schema = createPatientFormSchema("2026-11-18");
+  it("validates the demo ABHA and stores it normalised", () => {
+    const ok = schema.safeParse({ ...valid, abha: " Eliseo.Nader@SBX " });
+    expect(ok.success && ok.data.abha).toBe("eliseo.nader@sbx");
+    const num = schema.safeParse({ ...valid, abha: "91 0000 0000 0001" });
+    expect(num.success && num.data.abha).toBe("91-0000-0000-0001");
+    const real = schema.safeParse({ ...valid, abha: "eliseo@abdm" });
+    expect(real.success).toBe(false);
+    expect(!real.success && real.error.issues[0]!.message).toBe("Demo: use name@sbx");
+    expect(schema.safeParse({ ...valid, abha: "" }).success).toBe(true);
+  });
+
+  it("writes the ABHA identifier beside the MRN, and removes only it when cleared", () => {
+    const base = { ...valid, gender: "male" as const };
+    const existing: FhirPatient = {
+      resourceType: "Patient",
+      id: "p1",
+      identifier: [{ system: "https://phoenix-clinic.lovable.app/mrn", value: "SWC-0412" }],
+    };
+    const linked = buildPatientResource({ ...base, abha: "eliseo.nader@sbx" }, existing);
+    expect(linked.identifier).toEqual([
+      { system: "https://phoenix-clinic.lovable.app/mrn", value: "SWC-0412" },
+      { system: "https://phoenix-clinic.lovable.app/id/abha-demo", value: "eliseo.nader@sbx" },
+    ]);
+    expect(patientToFormValues(linked).abha).toBe("eliseo.nader@sbx");
+    expect(buildPatientResource({ ...base, abha: "" }, linked).identifier).toEqual(
+      existing.identifier,
+    );
+  });
+
+  it("keeps a structured address read the same, replaces it when changed, removes it when cleared", () => {
+    const base = { ...valid, gender: "male" as const };
+    const structured = {
+      line: ["12 Rue Romain Rolland"],
+      city: "Puducherry",
+      postalCode: "605001",
+    };
+    const existing: FhirPatient = { resourceType: "Patient", id: "p1", address: [structured] };
+    const shown = patientToFormValues(existing).address;
+    expect(shown).toBe("12 Rue Romain Rolland, Puducherry, 605001");
+    expect(buildPatientResource({ ...base, address: shown }, existing).address).toEqual([
+      structured,
+    ]);
+    expect(
+      buildPatientResource({ ...base, address: "Auroville, Tamil Nadu 605101" }, existing).address,
+    ).toEqual([{ use: "home", text: "Auroville, Tamil Nadu 605101" }]);
+    expect(buildPatientResource({ ...base, address: "" }, existing).address).toBeUndefined();
+    expect(buildPatientResource({ ...base, address: "Auroville" }).address).toEqual([
+      { use: "home", text: "Auroville" },
+    ]);
+  });
+});
+
 describe("FHIR Patient resource", () => {
   it("uses name[0].given array, name[0].family string, gender and birthDate", () => {
     const r = buildPatientResource({

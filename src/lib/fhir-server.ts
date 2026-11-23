@@ -61,7 +61,14 @@ const TIMEOUT_MS = 30_000;
 export async function fhirServerJson<T>(
   config: FhirServerConfig,
   path: string,
-  init: { method?: "GET" | "POST" | "PUT"; body?: unknown } = {},
+  init: {
+    method?: "GET" | "POST" | "PUT";
+    body?: unknown;
+    /** Ask HAPI to run the search again, not answer from its search cache. */
+    noCache?: boolean;
+    /** Optimistic locking for a PUT, e.g. `W/"3"`. */
+    ifMatch?: string;
+  } = {},
 ): Promise<T> {
   const url = path ? `${config.baseUrl}/${path}` : config.baseUrl;
   let response: Response;
@@ -72,6 +79,8 @@ export async function fhirServerJson<T>(
         accept: "application/fhir+json",
         authorization: config.authorization,
         ...(init.body !== undefined ? { "content-type": "application/fhir+json" } : {}),
+        ...(init.noCache ? { "cache-control": "no-cache" } : {}),
+        ...(init.ifMatch ? { "if-match": init.ifMatch } : {}),
       },
       ...(init.body !== undefined ? { body: JSON.stringify(init.body) } : {}),
       signal: AbortSignal.timeout(TIMEOUT_MS),

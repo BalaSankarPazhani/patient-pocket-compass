@@ -212,3 +212,24 @@ describe("auto-clear (spec 07 B1)", () => {
     screen.dispose();
   });
 });
+
+describe("OTP and consent payloads (spec 10 D3, E1)", () => {
+  const clinic = { name: "Swasthya Clinic", tagline: "", links: [] };
+  it("accepts a 6-digit OTP and a well-formed consent screen, nothing else", () => {
+    expect(isCounterPayload({ mode: "otp", clinic, code: "042917" })).toBe(true);
+    expect(isCounterPayload({ mode: "otp", clinic, code: "4291" })).toBe(false);
+    const consent = {
+      mode: "consent",
+      clinic,
+      facility: "Synthea General Hospital",
+      asker: "Dr. Anu Darshini, Swasthya Clinic",
+      step: "choices",
+      selected: "recent",
+      detail: null,
+      until: null,
+    };
+    expect(isCounterPayload(consent)).toBe(true);
+    expect(isCounterPayload({ ...consent, step: "hack" })).toBe(false);
+    expect(isCounterPayload({ ...consent, detail: { details: [], records: [] } })).toBe(false);
+  });
+});

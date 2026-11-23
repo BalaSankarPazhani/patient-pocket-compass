@@ -19,6 +19,11 @@ export interface NetworkPatient {
 }
 
 export const NETWORK_FACILITY: string = network.facility.name;
+
+/** The curated sensitive codes a consent may leave out (spec 10 E1), as deny codes. */
+export function sensitiveCodes(): { system: string; code: string; display: string }[] {
+  return network.sensitive.map(({ system, code, display }) => ({ system, code, display }));
+}
 const PATIENTS: NetworkPatient[] = network.patients;
 const IDS = new Set(PATIENTS.map((p) => p.id));
 
@@ -242,6 +247,8 @@ export function buildNetworkAuditEvent(input: {
   outcome?: "0" | "4";
   outcomeDesc?: string;
   entities?: { reference: string }[];
+  /** Put on the first entity as its name: the OTP challenge id, so its tries can be counted. */
+  entityName?: string;
   purposeTreat?: boolean;
 }) {
   return {
@@ -285,6 +292,13 @@ export function buildNetworkAuditEvent(input: {
       },
     ],
     source: { site: "Phoenix", observer: { display: "Phoenix" } },
-    ...(input.entities?.length ? { entity: input.entities.map((what) => ({ what })) } : {}),
+    ...(input.entities?.length
+      ? {
+          entity: input.entities.map((what, i) => ({
+            what,
+            ...(i === 0 && input.entityName ? { name: input.entityName } : {}),
+          })),
+        }
+      : {}),
   };
 }
