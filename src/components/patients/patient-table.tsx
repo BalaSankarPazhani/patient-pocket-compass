@@ -217,7 +217,7 @@ function EmptyState({ searchTerm }: { searchTerm: string }) {
       </p>
       <p className="mt-1 text-sm text-muted-foreground">
         {searchTerm
-          ? "Try a different name, or the full MRN (e.g. SWC-0412)."
+          ? "Try a different name, the full MRN (e.g. SWC-0412) or the mobile number (all 10 digits, or the last 4 or more)."
           : "Create the first patient to get started."}
       </p>
     </>

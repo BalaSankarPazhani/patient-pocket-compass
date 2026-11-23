@@ -39,6 +39,10 @@ export interface FhirPatient {
   telecom?: FhirContactPoint[];
   identifier?: { system?: string; value?: string }[];
   photo?: { url?: string; contentType?: string; title?: string; creation?: string }[];
+  /** The clinic that keeps this record (Swasthya's own patients, spec 10 C3). */
+  managingOrganization?: { reference?: string; display?: string };
+  /** The same person's records at other facilities (spec 10 E: `seealso`, never merged). */
+  link?: { other?: { reference?: string; display?: string }; type?: string }[];
   [key: string]: unknown;
 }
 
@@ -219,6 +223,8 @@ export function buildPatientResource(
   values: PatientFormValues,
   existing?: FhirPatient,
   today: string = todayIso(),
+  /** The clinic's Organization: a new patient (or one without any) becomes Swasthya's (spec 10 C3). */
+  clinic?: { reference: string; display?: string },
 ): FhirPatient {
   const given = splitGiven(values.given);
   const family = values.family.trim();
@@ -263,6 +269,7 @@ export function buildPatientResource(
   }
   if (telecom.length) result.telecom = telecom;
   else delete result.telecom;
+  if (clinic && !result.managingOrganization) result.managingOrganization = { ...clinic };
   return result;
 }
 
@@ -413,17 +420,30 @@ export function patientMrn(patient: Pick<FhirPatient, "identifier">): string | n
 }
 
 /**
- * What the patient list's search box asks for (spec 09c E): an MRN — "SWC-0412", "swc412",
- * "SWC-412" — searches the identifier (exact, padded to four digits); "SWC" or "SWC-" alone
- * searches nothing yet; anything else searches the name.
+ * What the patient list's search box asks for (spec 09c E, spec 10 C3): an MRN — "SWC-0412",
+ * "swc412", "SWC-412" — searches the identifier (exact, padded to four digits); "SWC" or "SWC-"
+ * alone searches nothing yet. A mobile — 10 digits (with or without +91 / 0 / spaces) — searches
+ * the number exactly; 4 to 9 digits search the end of the number; fewer digits search nothing yet.
+ * Anything else searches the name.
  */
 export function patientSearchTerm(
   input: string,
-): { by: "mrn"; value: string } | { by: "name"; value: string } | null {
+):
+  | { by: "mrn"; value: string }
+  | { by: "name"; value: string }
+  | { by: "mobile"; value: string }
+  | { by: "mobile-end"; value: string }
+  | null {
   const term = input.trim();
   if (!term) return null;
   const mrn = /^swc-?(\d{0,4})$/i.exec(term);
   if (mrn) return mrn[1] ? { by: "mrn", value: `SWC-${mrn[1].padStart(4, "0")}` } : null;
+  if (/^\+?[\d\s-]+$/.test(term)) {
+    const digits = normaliseMobile(term);
+    if (digits.length === 10) return { by: "mobile", value: mobileToTelecomValue(digits) };
+    if (digits.length >= 4 && digits.length < 10) return { by: "mobile-end", value: digits };
+    return null;
+  }
   return { by: "name", value: term };
 }
 

@@ -17,6 +17,7 @@ import {
 } from "./access-policy";
 import { NOT_CONFIGURED, isSameOrigin, readAuthConfig, requestSession } from "./auth-server";
 import { readFhirConfig } from "./fhir-server";
+import { mentionsNetworkPatient } from "./network";
 
 export const PROXY_BASE = "/api/fhir";
 
@@ -306,8 +307,10 @@ export async function proxyFhirRequest(request: Request, splat: string | undefin
     }
   }
   let text = await upstream.text();
-  // The front desk never receives what it can't read, even if a request slipped through.
-  if (session.role !== "doctor" && text) {
+  // Nobody receives a network patient's records (spec 10 C1), and the front desk nothing it
+  // can't read, even if a request slipped through. The doctor's responses are parsed only when
+  // they mention a network patient at all.
+  if (text && (session.role !== "doctor" || mentionsNetworkPatient(text))) {
     let json: unknown;
     try {
       json = JSON.parse(text);
@@ -315,7 +318,7 @@ export async function proxyFhirRequest(request: Request, splat: string | undefin
       return operationOutcome(502, "The FHIR server sent a response that isn't valid JSON.");
     }
     const filtered = filterResponse(session.role, json);
-    if (filtered.forbidden) return operationOutcome(403, "The front desk can't read this record.");
+    if (filtered.forbidden) return operationOutcome(403, filtered.reason);
     if (filtered.body !== json) text = JSON.stringify(filtered.body);
   }
   return new Response(scrubFhirText(text, baseUrl), {

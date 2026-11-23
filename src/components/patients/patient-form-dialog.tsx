@@ -46,7 +46,7 @@ import {
   type FhirPatient,
   type PatientFormValues,
 } from "@/lib/patient";
-import { useClinicProfile } from "@/lib/visit-queries";
+import { clinicProfileQuery, useClinicProfile } from "@/lib/visit-queries";
 import { cn } from "@/lib/utils";
 
 type FieldName = keyof PatientFormValues;
@@ -224,7 +224,11 @@ export function PatientForm({
 
   const mutation = useMutation({
     mutationFn: async (values: PatientFormValues) => {
-      const resource = buildPatientResource(values, patient ?? undefined);
+      const { organization } = await queryClient.fetchQuery(clinicProfileQuery);
+      const resource = buildPatientResource(values, patient ?? undefined, undefined, {
+        reference: `Organization/${organization.id}`,
+        display: String(organization["name"] ?? "Swasthya Clinic"),
+      });
       if (photo) {
         return savePatientTransaction(
           buildPatientPhotoTransaction({

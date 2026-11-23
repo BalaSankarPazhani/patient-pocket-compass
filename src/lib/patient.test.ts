@@ -95,6 +95,30 @@ describe("FHIR Patient resource", () => {
     expect(r.birthDate).toBe("1984-03-12");
   });
 
+  it("makes a new patient Swasthya's, and never moves an existing one (spec 10 C3)", () => {
+    const clinic = { reference: "Organization/org-1", display: "Swasthya Clinic" };
+    const values = {
+      initials: "",
+      given: "Mary",
+      family: "",
+      gender: "female" as const,
+      birthDate: "1984-03-12",
+    };
+    expect(
+      buildPatientResource(values, undefined, "2026-11-23", clinic).managingOrganization,
+    ).toEqual(clinic);
+    const other = { reference: "Organization/elsewhere" };
+    const existing: FhirPatient = {
+      resourceType: "Patient",
+      id: "p1",
+      managingOrganization: other,
+    };
+    expect(
+      buildPatientResource(values, existing, "2026-11-23", clinic).managingOrganization,
+    ).toEqual(other);
+    expect(buildPatientResource(values).managingOrganization).toBeUndefined();
+  });
+
   it("keeps the id and other fields when editing", () => {
     const existing: FhirPatient = {
       resourceType: "Patient",
@@ -389,6 +413,16 @@ describe("contact details", () => {
     expect(patientSearchTerm("")).toBeNull();
     expect(patientSearchTerm("Swathi")).toEqual({ by: "name", value: "Swathi" });
     expect(patientSearchTerm("SWC-04123")).toEqual({ by: "name", value: "SWC-04123" });
+  });
+
+  it("tells a mobile search: all 10 digits exactly, or the last 4 to 9 (spec 10 C3)", () => {
+    for (const typed of ["9876543210", "+91 98765 43210", "098765-43210", "919876543210"]) {
+      expect(patientSearchTerm(typed)).toEqual({ by: "mobile", value: "+919876543210" });
+    }
+    expect(patientSearchTerm("3210")).toEqual({ by: "mobile-end", value: "3210" });
+    expect(patientSearchTerm("543210")).toEqual({ by: "mobile-end", value: "543210" });
+    expect(patientSearchTerm("321")).toBeNull();
+    expect(patientSearchTerm("12345678901234")).toBeNull();
   });
 
   it("writes the date of birth with the age", () => {
