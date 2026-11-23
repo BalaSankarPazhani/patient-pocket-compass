@@ -7,7 +7,7 @@
 | Branch | `stage10-consent`, from `github/main` (after 10b is merged — `git merge --no-edit github/main` before starting; stop if 10b isn't on main) |
 | Judging criteria served | 5 Business use case (patients' rights in India's health network) · 1 Basic requirements (kept) · 2 Performance (no regressions) |
 | New dependencies | None |
-| Status | Draft for Bala's review — **one decision open (Task F3)** |
+| Status | Ready — Bala chose F3 (a) strict, the demo OTP and three presets (24 Nov) |
 
 ## Why
 
@@ -15,6 +15,14 @@ Today Dr. Anu opens a Synthea patient and sees years of visits, labs and conditi
 because they are on the same server. In a real Indian network (ABDM) that history reaches her **only when the
 patient agrees**, for a purpose and a period, and the patient can withdraw. This stage makes Phoenix behave that way,
 with standard FHIR resources, and makes the server enforce it.
+
+## Working assumption for the demo (Bala, 24 Nov) — state it in the README, the tour and security.md
+
+> **The challenge's Synthea patients stand for records held at other facilities in India's health network (ABDM).**
+> ABDM exchanges records as FHIR, so these resources are what Swasthya would receive. Swasthya sees them **only
+> through the precise consent the patient gives**, for treatment, for a limited time. In real ABDM each facility keeps
+> its own records and a gateway passes consented requests between them; our shared FHIR tenant stands in for that
+> gateway.
 
 ## The model (read first)
 
@@ -97,12 +105,24 @@ with standard FHIR resources, and makes the server enforce it.
    - **Not found:** "No records at other facilities for this ABHA." Nothing else happens.
    - **Found:** a card: *"Records found at Synthea General Hospital — E. Nader, born 1973, male. 14 visits, 6
      conditions, 9 medicines, 32 lab results, 2008–2026."* and **Confirm it's the patient** / **Not this person**.
-     Confirming starts the consent screen (E); "Not this person" stops and logs it.
+     Confirming starts the **demo OTP** (D3); "Not this person" stops and logs it.
+3. **Demo OTP — the patient proves the ABHA is theirs.** Phoenix generates a random 6-digit code (server-side, valid
+   5 minutes, 3 tries) and shows it on the counter screen (or the same-screen view) in a panel labelled **"Patient's
+   phone (demo — no SMS is sent)"**. The patient reads it out; the desk types it into **Enter the code the patient
+   received**. Right code → the consent screen (E). Wrong 3 times or expired → start again. Never send a real SMS;
+   the code never appears on the staff screen.
 
 ## Task E — The consent screen (the patient decides)
 
 1. Opens on the **counter screen** if connected, else the **same-screen patient view** (Stage 7 B), with the
-   **staff copy** alongside on the desk. Plain language, large type:
+   **staff copy** alongside on the desk. **First, three big choices** (Bala's design — simple enough for an elderly
+   patient; the desk presses what the patient says):
+   1. **Share all my records**
+   2. **Share recent records only** — records from the **last 12 months**
+   3. **Share my details only** — name, date of birth, sex (never the address unless the patient asks)
+   - plus **Don't share**, and a small **"Choose in detail…"** that opens the full screen below.
+   In all three presets: **sensitive records are left out**, access lasts **30 days**, purpose is treatment, and the
+   patient themself agrees (a guardian needs "Choose in detail…"). The detailed screen:
    - **Who asks:** "Dr. Anu Darshini, Swasthya Clinic, asks to see your records from Synthea General Hospital"
    - **Why:** "For your treatment at Swasthya Clinic" (fixed purpose)
    - **Your details (choose what to copy):** name, date of birth, sex — ticked; address, phone — **unticked**
@@ -149,7 +169,7 @@ with standard FHIR resources, and makes the server enforce it.
      patients and opens their full records under a persistent banner *"Challenge view — in a real network this needs
      the patient's consent"*, each opening logged as an `AuditEvent` ("challenge view"). Easy for judges; slightly
      weakens the story.
-   **Claudio recommends (a)**, with the tour walking judges through linking Eliseo. Codio: build (a) unless Bala says (b).
+   **Bala chose (a)** (24 Nov). Build (a).
 
 ## Task G — Withdrawal and expiry
 
@@ -162,10 +182,12 @@ with standard FHIR resources, and makes the server enforce it.
 
 ## Task H — Docs and the help
 
+- **README** (top, before anything else): the working assumption above in two sentences, and *"Their records appear
+  only with consent — the tour shows how (2 minutes)."*
 - **help.md**: front desk — "Link an ABHA and ask to share records"; doctor — "Records from other facilities";
   privacy section updated; the **tour**: as the desk, link **Eliseo Nader** (`eliseo.nader@sbx`) — register him as a
-  walk-in with an Auroville address, find his records, share conditions + medicines + labs for 30 days with address
-  **not** copied; as the doctor, see the panel; withdraw.
+  walk-in with an Auroville address, find his records, read the demo OTP off the counter view, choose **Share recent records only** (address
+  not copied); as the doctor, see the panel; withdraw.
 - **security.md**: the consent model, server enforcement, what the demo simulates (no real ABDM gateway, demo ABHA
   formats, consent captured at the counter instead of the patient's phone/OTP), purpose limitation (not in
   statistics); production steps: ABDM HIU/HIP integration, consent artefacts signed by the consent manager, OTP.
@@ -183,9 +205,10 @@ facilities or PHR apps; per-visit (care-context) selection; consent on the patie
 ## Verification
 
 Tests, tsc, build; lint ≤ 22. Demo day **2026-11-26** (dry run first; clear afterwards). Headless, one Chromium:
-1. As the desk, register `ZZTest-Nader` with ABHA `eliseo.nader@sbx`, Auroville address → discover → confirm → consent
-   (address unticked, sensitive excluded, 30 days) → one transaction: Consent + link + demographics; the local address
-   is still Auroville (assert).
+1. As the desk, register `ZZTest-Nader` with ABHA `eliseo.nader@sbx`, Auroville address → discover → confirm → demo
+   OTP (a wrong code first, then the right one; the code is absent from the staff screen's DOM) → **Share recent records
+   only** → one transaction: Consent (12-month data period, 30-day access, sensitive deny) + link + demographics; the
+   local address is still Auroville (assert). Then a second ZZTest patient through **Choose in detail…** with a guardian.
 2. As the doctor: the panel shows only the ticked classes and data period; no sensitive code present (assert); one
    `/api/shared` call; one AuditEvent per opening.
 3. Direct requests for the network patient's Conditions/Observations from either role → 403; a Bundle mixing local and
