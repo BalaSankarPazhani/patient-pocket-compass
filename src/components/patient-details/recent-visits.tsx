@@ -60,8 +60,8 @@ export function RecentVisits({ patientId }: { patientId: string }) {
         </ol>
       )}
       <p className="border-t border-border px-5 py-3 text-sm text-muted-foreground">
-        Records from other facilities would arrive through ABHA consent (ABDM). Not connected in
-        this demo.
+        Visits at Swasthya only. Records from other facilities appear in their own panel, and only
+        with the patient's consent.
       </p>
     </section>
   );

@@ -23,12 +23,17 @@ import { Route as ApiLoginInfoRouteImport } from './routes/api/login-info'
 import { Route as ApiSessionRouteImport } from './routes/api/session'
 import { Route as ApiVerifyRouteImport } from './routes/api/verify'
 import { Route as PatientIdRouteImport } from './routes/patient.$id'
+import { Route as ApiConsentIndexRouteImport } from './routes/api/consent/index'
 import { Route as ApiFhirIndexRouteImport } from './routes/api/fhir/index'
 import { Route as ApiFhirSplatRouteImport } from './routes/api/fhir/$'
 import { Route as ApiNetworkDiscoverRouteImport } from './routes/api/network/discover'
+import { Route as ApiNetworkNotThisPersonRouteImport } from './routes/api/network/not-this-person'
+import { Route as ApiNetworkOtpRouteImport } from './routes/api/network/otp'
+import { Route as ApiSharedPatientIdRouteImport } from './routes/api/shared/$patientId'
 import { Route as ApiSignEncounterIdRouteImport } from './routes/api/sign/$encounterId'
 import { Route as ApiSlipEncounterIdRouteImport } from './routes/api/slip/$encounterId'
 import { Route as VisitEncounterIdPrintRouteImport } from './routes/visit.$encounterId.print'
+import { Route as ApiConsentConsentIdWithdrawRouteImport } from './routes/api/consent/$consentId/withdraw'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -100,6 +105,11 @@ const PatientIdRoute = PatientIdRouteImport.update({
   path: '/patient/$id',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiConsentIndexRoute = ApiConsentIndexRouteImport.update({
+  id: '/api/consent/',
+  path: '/api/consent/',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiFhirIndexRoute = ApiFhirIndexRouteImport.update({
   id: '/api/fhir/',
   path: '/api/fhir/',
@@ -113,6 +123,21 @@ const ApiFhirSplatRoute = ApiFhirSplatRouteImport.update({
 const ApiNetworkDiscoverRoute = ApiNetworkDiscoverRouteImport.update({
   id: '/api/network/discover',
   path: '/api/network/discover',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiNetworkNotThisPersonRoute = ApiNetworkNotThisPersonRouteImport.update({
+  id: '/api/network/not-this-person',
+  path: '/api/network/not-this-person',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiNetworkOtpRoute = ApiNetworkOtpRouteImport.update({
+  id: '/api/network/otp',
+  path: '/api/network/otp',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiSharedPatientIdRoute = ApiSharedPatientIdRouteImport.update({
+  id: '/api/shared/$patientId',
+  path: '/api/shared/$patientId',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiSignEncounterIdRoute = ApiSignEncounterIdRouteImport.update({
@@ -130,6 +155,12 @@ const VisitEncounterIdPrintRoute = VisitEncounterIdPrintRouteImport.update({
   path: '/visit/$encounterId/print',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiConsentConsentIdWithdrawRoute =
+  ApiConsentConsentIdWithdrawRouteImport.update({
+    id: '/api/consent/$consentId/withdraw',
+    path: '/api/consent/$consentId/withdraw',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -148,10 +179,15 @@ export interface FileRoutesByFullPath {
   '/patient/$id': typeof PatientIdRoute
   '/api/fhir/$': typeof ApiFhirSplatRoute
   '/api/network/discover': typeof ApiNetworkDiscoverRoute
+  '/api/network/not-this-person': typeof ApiNetworkNotThisPersonRoute
+  '/api/network/otp': typeof ApiNetworkOtpRoute
+  '/api/shared/$patientId': typeof ApiSharedPatientIdRoute
   '/api/sign/$encounterId': typeof ApiSignEncounterIdRoute
   '/api/slip/$encounterId': typeof ApiSlipEncounterIdRoute
   '/visit/$encounterId/print': typeof VisitEncounterIdPrintRoute
+  '/api/consent/': typeof ApiConsentIndexRoute
   '/api/fhir/': typeof ApiFhirIndexRoute
+  '/api/consent/$consentId/withdraw': typeof ApiConsentConsentIdWithdrawRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -170,10 +206,15 @@ export interface FileRoutesByTo {
   '/patient/$id': typeof PatientIdRoute
   '/api/fhir/$': typeof ApiFhirSplatRoute
   '/api/network/discover': typeof ApiNetworkDiscoverRoute
+  '/api/network/not-this-person': typeof ApiNetworkNotThisPersonRoute
+  '/api/network/otp': typeof ApiNetworkOtpRoute
+  '/api/shared/$patientId': typeof ApiSharedPatientIdRoute
   '/api/sign/$encounterId': typeof ApiSignEncounterIdRoute
   '/api/slip/$encounterId': typeof ApiSlipEncounterIdRoute
   '/visit/$encounterId/print': typeof VisitEncounterIdPrintRoute
+  '/api/consent': typeof ApiConsentIndexRoute
   '/api/fhir': typeof ApiFhirIndexRoute
+  '/api/consent/$consentId/withdraw': typeof ApiConsentConsentIdWithdrawRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -193,10 +234,15 @@ export interface FileRoutesById {
   '/patient/$id': typeof PatientIdRoute
   '/api/fhir/$': typeof ApiFhirSplatRoute
   '/api/network/discover': typeof ApiNetworkDiscoverRoute
+  '/api/network/not-this-person': typeof ApiNetworkNotThisPersonRoute
+  '/api/network/otp': typeof ApiNetworkOtpRoute
+  '/api/shared/$patientId': typeof ApiSharedPatientIdRoute
   '/api/sign/$encounterId': typeof ApiSignEncounterIdRoute
   '/api/slip/$encounterId': typeof ApiSlipEncounterIdRoute
   '/visit/$encounterId/print': typeof VisitEncounterIdPrintRoute
+  '/api/consent/': typeof ApiConsentIndexRoute
   '/api/fhir/': typeof ApiFhirIndexRoute
+  '/api/consent/$consentId/withdraw': typeof ApiConsentConsentIdWithdrawRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -217,10 +263,15 @@ export interface FileRouteTypes {
     | '/patient/$id'
     | '/api/fhir/$'
     | '/api/network/discover'
+    | '/api/network/not-this-person'
+    | '/api/network/otp'
+    | '/api/shared/$patientId'
     | '/api/sign/$encounterId'
     | '/api/slip/$encounterId'
     | '/visit/$encounterId/print'
+    | '/api/consent/'
     | '/api/fhir/'
+    | '/api/consent/$consentId/withdraw'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -239,10 +290,15 @@ export interface FileRouteTypes {
     | '/patient/$id'
     | '/api/fhir/$'
     | '/api/network/discover'
+    | '/api/network/not-this-person'
+    | '/api/network/otp'
+    | '/api/shared/$patientId'
     | '/api/sign/$encounterId'
     | '/api/slip/$encounterId'
     | '/visit/$encounterId/print'
+    | '/api/consent'
     | '/api/fhir'
+    | '/api/consent/$consentId/withdraw'
   id:
     | '__root__'
     | '/'
@@ -261,10 +317,15 @@ export interface FileRouteTypes {
     | '/patient/$id'
     | '/api/fhir/$'
     | '/api/network/discover'
+    | '/api/network/not-this-person'
+    | '/api/network/otp'
+    | '/api/shared/$patientId'
     | '/api/sign/$encounterId'
     | '/api/slip/$encounterId'
     | '/visit/$encounterId/print'
+    | '/api/consent/'
     | '/api/fhir/'
+    | '/api/consent/$consentId/withdraw'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -284,10 +345,15 @@ export interface RootRouteChildren {
   PatientIdRoute: typeof PatientIdRoute
   ApiFhirSplatRoute: typeof ApiFhirSplatRoute
   ApiNetworkDiscoverRoute: typeof ApiNetworkDiscoverRoute
+  ApiNetworkNotThisPersonRoute: typeof ApiNetworkNotThisPersonRoute
+  ApiNetworkOtpRoute: typeof ApiNetworkOtpRoute
+  ApiSharedPatientIdRoute: typeof ApiSharedPatientIdRoute
   ApiSignEncounterIdRoute: typeof ApiSignEncounterIdRoute
   ApiSlipEncounterIdRoute: typeof ApiSlipEncounterIdRoute
   VisitEncounterIdPrintRoute: typeof VisitEncounterIdPrintRoute
+  ApiConsentIndexRoute: typeof ApiConsentIndexRoute
   ApiFhirIndexRoute: typeof ApiFhirIndexRoute
+  ApiConsentConsentIdWithdrawRoute: typeof ApiConsentConsentIdWithdrawRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -390,6 +456,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof PatientIdRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/consent/': {
+      id: '/api/consent/'
+      path: '/api/consent'
+      fullPath: '/api/consent/'
+      preLoaderRoute: typeof ApiConsentIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/fhir/': {
       id: '/api/fhir/'
       path: '/api/fhir'
@@ -409,6 +482,27 @@ declare module '@tanstack/react-router' {
       path: '/api/network/discover'
       fullPath: '/api/network/discover'
       preLoaderRoute: typeof ApiNetworkDiscoverRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/network/not-this-person': {
+      id: '/api/network/not-this-person'
+      path: '/api/network/not-this-person'
+      fullPath: '/api/network/not-this-person'
+      preLoaderRoute: typeof ApiNetworkNotThisPersonRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/network/otp': {
+      id: '/api/network/otp'
+      path: '/api/network/otp'
+      fullPath: '/api/network/otp'
+      preLoaderRoute: typeof ApiNetworkOtpRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/shared/$patientId': {
+      id: '/api/shared/$patientId'
+      path: '/api/shared/$patientId'
+      fullPath: '/api/shared/$patientId'
+      preLoaderRoute: typeof ApiSharedPatientIdRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/sign/$encounterId': {
@@ -432,6 +526,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof VisitEncounterIdPrintRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/consent/$consentId/withdraw': {
+      id: '/api/consent/$consentId/withdraw'
+      path: '/api/consent/$consentId/withdraw'
+      fullPath: '/api/consent/$consentId/withdraw'
+      preLoaderRoute: typeof ApiConsentConsentIdWithdrawRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -452,10 +553,15 @@ const rootRouteChildren: RootRouteChildren = {
   PatientIdRoute: PatientIdRoute,
   ApiFhirSplatRoute: ApiFhirSplatRoute,
   ApiNetworkDiscoverRoute: ApiNetworkDiscoverRoute,
+  ApiNetworkNotThisPersonRoute: ApiNetworkNotThisPersonRoute,
+  ApiNetworkOtpRoute: ApiNetworkOtpRoute,
+  ApiSharedPatientIdRoute: ApiSharedPatientIdRoute,
   ApiSignEncounterIdRoute: ApiSignEncounterIdRoute,
   ApiSlipEncounterIdRoute: ApiSlipEncounterIdRoute,
   VisitEncounterIdPrintRoute: VisitEncounterIdPrintRoute,
+  ApiConsentIndexRoute: ApiConsentIndexRoute,
   ApiFhirIndexRoute: ApiFhirIndexRoute,
+  ApiConsentConsentIdWithdrawRoute: ApiConsentConsentIdWithdrawRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
