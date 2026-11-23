@@ -26,6 +26,13 @@ or batch entry, filtering its responses (architecture.md §4, `src/lib/access-po
 | `DELETE /api/session` | same `Origin` | Clears the cookie (Sign out) |
 | `GET /api/slip/{encounterId}[?print=1]` | signed in | One server batch: the visit-record searches (below) + `Provenance?target=Encounter/{id}&_sort=-recorded&_count=1` + `Practitioner?identifier=…|anu-darshini` + `PractitionerRole?identifier=…&_include=PractitionerRole:organization` (+ with `print=1`, `AuditEvent?entity=Encounter/{id}&type=110106&date=lt<now>&_summary=count`), cut to what the slip shows, with the signature block (the image as a `data:` URL only when the signature matches; then one more `GET Binary/{id}`). 404 no such visit, 409 not finished, 403 for the front desk unless it is the patient's latest finished visit (`Encounter?patient={id}&status=finished&_sort=-date&_count=1&_elements=id`). With `print=1` it also writes the opening's AuditEvent (below) and, after the first, returns the reprint label |
 | `POST /api/sign/{encounterId}` | doctor, same `Origin` | Loads the visit (same batch), computes the HMAC, and `PUT Provenance/rx-{code}` (below) unless the latest Provenance already matches (returns its code; 200) — 201 when written; `GET Provenance/rx-{code}` first, a different signature under that id extends the code by two characters. 503 without `SIGNING_SECRET`, 403 for the front desk |
+| `POST /api/network/discover` `{abha, patientId?}` | signed in, same `Origin` | The simulated network (spec 10 A, D-045): finds the ABHA in `src/data/network.json` and, if found, one server batch — `Patient/{network id}?_elements=name,gender,birthDate`, `_summary=count` of `Encounter`, `Condition`, `MedicationRequest`, `Observation?category=laboratory`, `Immunization`, `AllergyIntolerance` (`patient=`), and the first and latest `Encounter` (`_sort=date` / `-date`, `_count=1`, `_elements=period`) → `{profile: {facility, name (initial + family), birthYear, gender, counts, from, to}}`, else 404 "No records found for this ABHA". Never sooner than 300 ms. Writes an AuditEvent (below) |
+| `POST /api/network/otp` `{action: "start", patientId}` | signed in, same `Origin` | Reads the local Patient; its saved ABHA must be in the network. Returns `{challenge, code, expiresAt}` — the code is for the patient view only. `{action: "verify", challenge, code}`: counts wrong tries (`AuditEvent?subtype=…/audit\|otp&entity-name=<challenge id>&outcome=4&_summary=count`, `Cache-Control: no-cache`), writes the try's AuditEvent, → `{proof}` / 400 (`triesLeft`) / 410 expired / 429 after 3 |
+| `POST /api/network/not-this-person` `{patientId}` | signed in, same `Origin` | AuditEvent only |
+| `POST /api/consent` `{patientId, proof?, choice}` or `{patientId, declined: true}` | signed in, same `Origin` | Declined: AuditEvent only. Agreed: reads the clinic Organization (`Organization?identifier=…\|swasthya-clinic`) and the network Patient, then ONE transaction — `POST RelatedPerson` (guardian), `POST Consent`, `PUT Patient/{id}` with `If-Match` (link + ticked details), `POST AuditEvent` → 201 `{consentId, until}`. Without `proof` only for an already linked patient |
+| `GET /api/consent?patient={id}` | signed in | One batch: `Patient/{id}`, `Consent?patient=Patient/{id}&_sort=-date&_count=10` → `{linked, consent: {id, inForce, status, until, classes}}`. Asked only for a linked patient (the desk) |
+| `POST /api/consent/{id}/withdraw` | signed in, same `Origin` | `GET Consent/{id}`, `PUT` with `If-Match`: `status` inactive, `provision.period.end` now; AuditEvent |
+| `GET /api/shared/{patientId}` | doctor | One batch (`Patient/{id}` + the Consents), then — only if a Consent is in force — ONE batch of the permitted searches for the linked network patient, each with `_elements` and the data period: `Encounter?…&date=ge`, `Condition?…&_sort=-recorded-date`, `MedicationRequest?…&authoredon=ge`, `Observation?…&category=laboratory&date=ge`, `AllergyIntolerance?…`, `Immunization?…&date=ge`; denied codes and records before the period dropped on the server; AuditEvent (purpose TREAT). → `{state: "active", facility, until, groups[]}` or `{state: "ended", endedOn}` / `{state: "none"}` |
 | `GET /api/verify?code=` | anyone | `GET Provenance/rx-{code}` (404/410 → unknown), then the visit batch to recompute the HMAC: `{result: "valid", issued, doctor, clinic, patient (initials), medicines (count)}`, `{result: "changed"}` or `{result: "unknown"}` — no sooner than 300 ms |
 
 ## 1. Identifier and tag systems (owned by Phoenix)
@@ -35,7 +42,10 @@ or batch entry, filtering its responses (architecture.md §4, `src/lib/access-po
 | `https://phoenix-clinic.lovable.app/id` | Organization, Location, Practitioner, PractitionerRole | `swasthya-clinic`, `swasthya-opd`, `anu-darshini`, `sheikh-rahman`, `anu-darshini-doctor`, `sheikh-rahman-frontdesk` |
 | `https://phoenix-clinic.lovable.app/id` | Demo cast records (seed only) | `<MRN>/condition/<snomed>`, `<MRN>/medication/<slug>`, `<MRN>/lab/<loinc>/<date>`, `<MRN>/smoking`, `<MRN>/visit/<date>` (Encounter), `<MRN>/vitals/<date>/<loinc>` |
 | `https://phoenix-clinic.lovable.app/token` | Appointment.identifier | `YYYY-MM-DD/N` (clinic-local day; N shown as the token) |
-| `https://phoenix-clinic.lovable.app/mrn` | Patient.identifier (clinic demo patients) | `SWC-0101` … `SWC-0110` (cast), `SWC-0111` on (history patients) |
+| `https://phoenix-clinic.lovable.app/mrn` | Patient.identifier (clinic demo patients) | `SWC-0101` … `SWC-0110` (cast), `SWC-0111` on (history patients), `SWC-0901` Clarinda O'Connell, `SWC-0902` Ezekiel Walter (local records, spec 10 B) |
+| `https://phoenix-clinic.lovable.app/id/abha-demo` | Patient.identifier | A demo ABHA address (`firstname.lastname@sbx`) or number (`91-0000-XXXX-XXXX`); never the real ABDM system |
+| `https://phoenix-clinic.lovable.app/id` | Consent.identifier (seed only) | `consent/<MRN>/seed` (Clarinda's seeded consent) |
+| `https://phoenix-clinic.lovable.app/audit` | AuditEvent.subtype (type `audit-event-type|rest`) | `discover` — and the consent steps (spec 10) |
 | `https://phoenix-clinic.lovable.app/id/registration` | Practitioner.identifier (Dr. Anu), `type.text` "Medical council registration" | `DEMO-0001` (demo) |
 | `https://phoenix-clinic.lovable.app/tag` | meta.tag | `demo` (demo-day visits and today's vitals), `demo-cast` (clinic demo patients and all their records), `demo-history` (the 60-day history for the dashboard: generated patients and every visit record, including the cast's past visits) |
 
@@ -81,7 +91,7 @@ same person.
 
 | Screen / use | Request | Notes |
 |---|---|---|
-| Patients list | `GET Patient?_count=50&_sort=given,_id&_total=accurate&_elements=name,gender,birthDate,photo,identifier[&name=<q> \| &identifier=<mrn system>\|SWC-0412]` | `SWC-…` (any case, with or without the dash) searches the MRN. Paging only via `link[relation=next]` (HAPI's `_offset` links: without `_sort` pages overlap, D-040); `Cache-Control: no-cache` only on a first page within 60 s of a save; deduped by id; results are SUBSETTED and never saved |
+| Patients list | `GET Patient?organization.identifier=https://phoenix-clinic.lovable.app/id\|swasthya-clinic&_count=50&_sort=given,_id&_total=accurate&_elements=name,gender,birthDate,photo,identifier[&name=<q> \| &identifier=<mrn system>\|SWC-0412 \| &phone=%2B91<10 digits>]` | Swasthya's register only (spec 10 C3; the one chained parameter the front desk may use — measured the same ~280 ms as `organization=Organization/<id>`, and needs no clinic lookup first). `SWC-…` (any case, with or without the dash) searches the MRN; 10 digits search the mobile exactly. **The last 4–9 digits** can't be searched on HAPI (tokens match exactly; `_filter`, `:contains` on tokens and full text are off): `GET Patient?organization.identifier=…&_elements=telecom&_count=1000&_sort=_id` (~0.4 s, ~22 kB gzipped for 465 patients), matched in the browser, then `GET Patient?organization.identifier=…&_id=<matches>&_sort=given,_id&_elements=…` — two requests, up to 50 rows, no paging. Paging only via `link[relation=next]` (HAPI's `_offset` links: without `_sort` pages overlap, D-040); `Cache-Control: no-cache` only on a first page within 60 s of a save; deduped by id; results are SUBSETTED and never saved |
 | Patient (details, edit) | `GET Patient/{id}` | Full resource; edit uses its `meta.versionId` |
 | Vitals | `GET Observation?subject=Patient/{id}&category=vital-signs&code=<LOINC list>&_count=200` | 85354-9 (BP panel; components 8480-6 / 8462-4) also 55284-4, 8867-4, 8310-5, 9279-1, 59408-5 / 2708-6, 8302-2, 29463-7, 39156-5 |
 | Active conditions (**doctor**) | `GET Condition?patient={id}&clinical-status=active&_count=200` | History view drops `clinical-status` |
@@ -289,6 +299,35 @@ for titles); the form reads them back from the part of `name.text` before the gi
 The proxy refuses any `Provenance` or `AuditEvent` write from the browser (403), and reads every `Binary/{id}` as
 FHIR JSON first: a restricted one is 403 for the front desk; the doctor gets its bytes with
 `Cache-Control: private, no-store`. Other images: decoded and served as before.
+
+## 4b. The simulated network (spec 10, D-045)
+
+- **Network patients** are the 10 Synthea patients listed in `src/data/network.json` (never Claudio Ponti). The proxy
+  refuses (403) any request whose path, search parameter or written body names one — every type, both roles — and
+  drops from every response any resource that is a network Patient or has a `reference` to one anywhere (a local
+  Patient's own `link` excepted). `Consent` is written only by the server.
+- **Swasthya's patients** have `managingOrganization` = the clinic Organization; the app sets it on every new
+  patient (`buildPatientResource`), `seed-network-cast.mjs` on Claudio Ponti if missing.
+- **Discover AuditEvent**: `type` `http://terminology.hl7.org/CodeSystem/audit-event-type|rest`, `subtype`
+  `https://phoenix-clinic.lovable.app/audit|discover`, `action` R, `outcome` 0 (found) or 4 (not found), `agent.who`
+  the role's PractitionerRole by identifier (`…/id|anu-darshini-doctor` or `…|sheikh-rahman-frontdesk`),
+  `entity` the local Patient when one was given. Never the ABHA.
+- **Consent (spec 10 E2, D-046)**: as built by `buildConsent` (`src/lib/consent.ts`): `status` active, `scope`
+  consentscope `patient-privacy`, `category` LOINC 59284-0, `patient`, `dateTime`, `performer` (Patient or the
+  guardian's `RelatedPerson`, relationship v3-RoleCode PRN/CHILD/SPS/O), `organization` Swasthya, `policyRule`
+  `https://phoenix-clinic.lovable.app/policy|network-share-demo`, `verification[0]` verified with the extension
+  `…/StructureDefinition/consent-verification-method` = "approved at the clinic counter (assisted)", `provision`:
+  `type` permit, `period`, `actor` (v3-ParticipationType IRCP → Swasthya), `purpose` v3-ActReason TREAT, `class`
+  (`http://hl7.org/fhir/resource-types`: Patient when details are copied, Encounter, Condition, MedicationRequest,
+  Observation = lab results, AllergyIntolerance, Immunization), `dataPeriod.start` (absent = all), and a nested
+  `provision` of `type` deny with the sensitive codes. Withdrawn: `status` inactive, `period.end` = the withdrawal.
+- **Audit subtypes** (`https://phoenix-clinic.lovable.app/audit`): `discover`, `not-this-person`, `otp` (entity name
+  = the challenge id; outcome 4 = wrong code), `consent`, `consent-declined`, `consent-withdrawn`, `shared-read`
+  (`purposeOfEvent` TREAT).
+- **Seeded consent (Clarinda, `SWC-0901`)**: `Consent` (R4) active, scope patient-privacy, category LOINC 59284-0,
+  `provision` permit for TREAT, recipient Swasthya, classes Patient + Condition + MedicationRequest + Observation,
+  30 days, with a nested `deny` of the curated sensitive codes (`network.json` → `sensitive`); the local Patient's
+  `link` (`seealso`) → her Synthea Patient.
 
 ## 5. Errors
 

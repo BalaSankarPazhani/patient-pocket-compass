@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { ABHA_SYSTEM, parseAbha, patientAbha } from "./abha";
 import { binaryImageUrl } from "./fhir-client";
 
 export const GENDERS = ["male", "female", "other", "unknown"] as const;
@@ -39,6 +40,11 @@ export interface FhirPatient {
   telecom?: FhirContactPoint[];
   identifier?: { system?: string; value?: string }[];
   photo?: { url?: string; contentType?: string; title?: string; creation?: string }[];
+  /** The clinic that keeps this record (Swasthya's own patients, spec 10 C3). */
+  managingOrganization?: { reference?: string; display?: string };
+  address?: unknown[];
+  /** The same person's records at other facilities (spec 10 E: `seealso`, never merged). */
+  link?: { other?: { reference?: string; display?: string }; type?: string }[];
   [key: string]: unknown;
 }
 
@@ -62,7 +68,13 @@ export interface PatientFormValues {
   mobile?: string;
   /** Lower-cased email, or "" for none. Undefined leaves telecom as is. */
   email?: string;
+  /** The home address as one line (Patient.address[0]), or "" for none. Undefined leaves it. */
+  address?: string;
+  /** Demo ABHA address or number (spec 10 D1), normalised, or "" for none. Undefined leaves it. */
+  abha?: string;
 }
+
+export const ADDRESS_MAX = 200;
 
 export const EARLIEST_BIRTH_DATE = "1900-01-01";
 export const MAX_AGE = 120;
@@ -175,6 +187,24 @@ export function createPatientFormSchema(
         .default("")
         .transform(normaliseEmail)
         .refine((v) => v === "" || isValidEmail(v), "Enter an email like name@example.com."),
+      address: z
+        .string()
+        .default("")
+        .transform((v) => v.trim().replace(/\s+/g, " "))
+        .refine(
+          (v) => v.length <= ADDRESS_MAX,
+          `The address must be ${ADDRESS_MAX} characters or fewer.`,
+        ),
+      abha: z
+        .string()
+        .default("")
+        .transform((v, ctx) => {
+          if (!v.trim()) return "";
+          const parsed = parseAbha(v);
+          if (parsed.ok) return parsed.value;
+          ctx.addIssue({ code: z.ZodIssueCode.custom, message: parsed.message });
+          return z.NEVER;
+        }),
     })
     .superRefine((v, ctx) => {
       if (v.birthMode === "age") {
@@ -219,6 +249,8 @@ export function buildPatientResource(
   values: PatientFormValues,
   existing?: FhirPatient,
   today: string = todayIso(),
+  /** The clinic's Organization: a new patient (or one without any) becomes Swasthya's (spec 10 C3). */
+  clinic?: { reference: string; display?: string },
 ): FhirPatient {
   const given = splitGiven(values.given);
   const family = values.family.trim();
@@ -263,10 +295,55 @@ export function buildPatientResource(
   }
   if (telecom.length) result.telecom = telecom;
   else delete result.telecom;
+  if (values.address !== undefined) setAddress(result, existing, values.address);
+  if (values.abha !== undefined) {
+    const others = (result.identifier ?? []).filter((i) => i.system !== ABHA_SYSTEM);
+    const identifier = values.abha
+      ? [...others, { system: ABHA_SYSTEM, value: values.abha }]
+      : others;
+    if (identifier.length) result.identifier = identifier;
+    else delete result.identifier;
+  }
+  if (clinic && !result.managingOrganization) result.managingOrganization = { ...clinic };
   return result;
 }
 
 const isMobile = (t: FhirContactPoint) => t.system === "phone" && t.use === "mobile";
+
+type FhirAddress = {
+  text?: string;
+  line?: string[];
+  city?: string;
+  district?: string;
+  state?: string;
+  postalCode?: string;
+  [key: string]: unknown;
+};
+
+/** The first address as one line: its text, else its parts joined. "" when there is none. */
+export function patientAddress(patient: Pick<FhirPatient, "address">): string {
+  const a = (patient.address as FhirAddress[] | undefined)?.[0];
+  if (!a) return "";
+  if (a.text?.trim()) return a.text.trim();
+  return [...(a.line ?? []), a.city, a.district, a.state, a.postalCode]
+    .filter((x) => typeof x === "string" && x.trim())
+    .join(", ");
+}
+
+/**
+ * Patient.address[0] for the typed line: unchanged when it reads the same, replaced by
+ * `{ text }` when changed, removed when cleared. Other addresses are kept.
+ */
+function setAddress(result: FhirPatient, existing: FhirPatient | undefined, typed: string) {
+  const list = [...((existing?.address as FhirAddress[] | undefined) ?? [])];
+  const current = existing ? patientAddress(existing) : "";
+  if (typed === current) return;
+  if (!typed) list.splice(0, 1);
+  else if (list.length) list[0] = { use: "home", text: typed };
+  else list.push({ use: "home", text: typed });
+  if (list.length) result.address = list;
+  else delete result.address;
+}
 
 /** Sets the first matching contact point's value, adds one, or removes it when `value` is "". */
 function setContact(
@@ -388,6 +465,8 @@ export function patientToFormValues(
   age: string;
   mobile: string;
   email: string;
+  address: string;
+  abha: string;
 } {
   const gender = GENDERS.find((g) => g === patient.gender) ?? "";
   const estimated = isBirthDateEstimated(patient);
@@ -401,6 +480,8 @@ export function patientToFormValues(
     age: age !== null ? String(age) : "",
     mobile: mobile.startsWith("+91") ? mobile.slice(3) : mobile,
     email: patient.telecom?.find((t) => t.system === "email")?.value ?? "",
+    address: patientAddress(patient),
+    abha: patientAbha(patient) ?? "",
   };
 }
 
@@ -413,17 +494,30 @@ export function patientMrn(patient: Pick<FhirPatient, "identifier">): string | n
 }
 
 /**
- * What the patient list's search box asks for (spec 09c E): an MRN — "SWC-0412", "swc412",
- * "SWC-412" — searches the identifier (exact, padded to four digits); "SWC" or "SWC-" alone
- * searches nothing yet; anything else searches the name.
+ * What the patient list's search box asks for (spec 09c E, spec 10 C3): an MRN — "SWC-0412",
+ * "swc412", "SWC-412" — searches the identifier (exact, padded to four digits); "SWC" or "SWC-"
+ * alone searches nothing yet. A mobile — 10 digits (with or without +91 / 0 / spaces) — searches
+ * the number exactly; 4 to 9 digits search the end of the number; fewer digits search nothing yet.
+ * Anything else searches the name.
  */
 export function patientSearchTerm(
   input: string,
-): { by: "mrn"; value: string } | { by: "name"; value: string } | null {
+):
+  | { by: "mrn"; value: string }
+  | { by: "name"; value: string }
+  | { by: "mobile"; value: string }
+  | { by: "mobile-end"; value: string }
+  | null {
   const term = input.trim();
   if (!term) return null;
   const mrn = /^swc-?(\d{0,4})$/i.exec(term);
   if (mrn) return mrn[1] ? { by: "mrn", value: `SWC-${mrn[1].padStart(4, "0")}` } : null;
+  if (/^\+?[\d\s-]+$/.test(term)) {
+    const digits = normaliseMobile(term);
+    if (digits.length === 10) return { by: "mobile", value: mobileToTelecomValue(digits) };
+    if (digits.length >= 4 && digits.length < 10) return { by: "mobile-end", value: digits };
+    return null;
+  }
   return { by: "name", value: term };
 }
 

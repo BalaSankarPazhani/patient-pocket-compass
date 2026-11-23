@@ -32,6 +32,7 @@ import {
 import { toClinicIso } from "@/lib/clinic-time";
 import { patientQuery } from "@/lib/patient-queries";
 import {
+  ADDRESS_MAX,
   EARLIEST_BIRTH_DATE,
   GENDERS,
   MAX_AGE,
@@ -46,7 +47,7 @@ import {
   type FhirPatient,
   type PatientFormValues,
 } from "@/lib/patient";
-import { useClinicProfile } from "@/lib/visit-queries";
+import { clinicProfileQuery, useClinicProfile } from "@/lib/visit-queries";
 import { cn } from "@/lib/utils";
 
 type FieldName = keyof PatientFormValues;
@@ -62,6 +63,8 @@ const EMPTY: Draft = {
   age: "",
   mobile: "",
   email: "",
+  address: "",
+  abha: "",
 };
 const GENDER_LABELS: Record<(typeof GENDERS)[number], string> = {
   male: "Male",
@@ -224,7 +227,11 @@ export function PatientForm({
 
   const mutation = useMutation({
     mutationFn: async (values: PatientFormValues) => {
-      const resource = buildPatientResource(values, patient ?? undefined);
+      const { organization } = await queryClient.fetchQuery(clinicProfileQuery);
+      const resource = buildPatientResource(values, patient ?? undefined, undefined, {
+        reference: `Organization/${organization.id}`,
+        display: String(organization["name"] ?? "Swasthya Clinic"),
+      });
       if (photo) {
         return savePatientTransaction(
           buildPatientPhotoTransaction({
@@ -513,6 +520,35 @@ export function PatientForm({
           />
         </Field>
       </div>
+
+      <Field id="address" label="Address" hint="Optional" error={errors.address}>
+        <Input
+          id="address"
+          autoComplete="off"
+          value={draft.address}
+          onChange={(e) => setField("address", e.target.value)}
+          placeholder="e.g. Auroville, Tamil Nadu 605101"
+          maxLength={ADDRESS_MAX}
+          aria-invalid={Boolean(errors.address)}
+        />
+      </Field>
+
+      <Field id="abha" label="ABHA address or number" hint="Optional" error={errors.abha}>
+        <Input
+          id="abha"
+          autoComplete="off"
+          value={draft.abha}
+          onChange={(e) => setField("abha", e.target.value)}
+          placeholder="e.g. name@sbx"
+          maxLength={40}
+          aria-invalid={Boolean(errors.abha)}
+          aria-describedby="abha-hint"
+        />
+        <p id="abha-hint" className="text-sm text-muted-foreground">
+          The patient's health ID. With it, the clinic can ask for their records from other
+          facilities — only if they agree. Demo: use name@sbx.
+        </p>
+      </Field>
 
       {!isEdit && onUseExisting && <PossibleMatches draft={draft} onUse={onUseExisting} />}
 

@@ -5,6 +5,10 @@ import {
   FhirRequestError,
   buildFollowUpsToBookUrl,
   buildPatientSearchUrl,
+  buildRegisterPhonesUrl,
+  buildRegisterRowsUrl,
+  mobileEndMatches,
+  searchPatients,
   buildPatientsByIdUrl,
   clinicMessage,
   isVersionConflict,
@@ -89,6 +93,86 @@ describe("patient search", () => {
     expect(params("SWC-0412").get("name")).toBeNull();
     expect(params("SWC-").get("identifier")).toBeNull();
     expect(params("Swathi").get("name")).toBe("Swathi");
+  });
+
+  it("lists Swasthya's own patients only (spec 10 C3)", () => {
+    for (const term of ["", "ma", "swc412", "9876543210"]) {
+      const params = new URL(buildPatientSearchUrl(term), "http://x").searchParams;
+      expect(params.get("organization.identifier")).toBe(
+        "https://phoenix-clinic.lovable.app/id|swasthya-clinic",
+      );
+    }
+    for (const url of [buildRegisterPhonesUrl(), buildRegisterRowsUrl(["a", "b"])]) {
+      expect(new URL(url, "http://x").searchParams.get("organization.identifier")).toBe(
+        "https://phoenix-clinic.lovable.app/id|swasthya-clinic",
+      );
+    }
+  });
+
+  it("searches all 10 digits of a mobile exactly on the server", () => {
+    const params = new URL(buildPatientSearchUrl("98765 43210"), "http://x").searchParams;
+    expect(params.get("phone")).toBe("+919876543210");
+    expect(params.get("name")).toBeNull();
+  });
+
+  it("finds the last 4+ digits among the register's numbers, then fetches those rows", async () => {
+    const urls: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => {
+        urls.push(url);
+        const params = new URL(url, "http://x").searchParams;
+        const body =
+          params.get("_elements") === "telecom"
+            ? {
+                resourceType: "Bundle",
+                entry: [
+                  {
+                    resource: {
+                      resourceType: "Patient",
+                      id: "p1",
+                      telecom: [{ system: "phone", value: "+919876543210" }],
+                    },
+                  },
+                  {
+                    resource: {
+                      resourceType: "Patient",
+                      id: "p2",
+                      telecom: [{ system: "phone", value: "+919000003210" }],
+                    },
+                  },
+                  {
+                    resource: {
+                      resourceType: "Patient",
+                      id: "p3",
+                      telecom: [{ system: "email", value: "x3210@example.com" }],
+                    },
+                  },
+                  { resource: { resourceType: "Patient", id: "p4" } },
+                ],
+              }
+            : {
+                resourceType: "Bundle",
+                entry: (params.get("_id") ?? "")
+                  .split(",")
+                  .map((id) => ({ resource: { resourceType: "Patient", id } })),
+              };
+        return new Response(JSON.stringify(body), { status: 200 });
+      }),
+    );
+    expect(
+      mobileEndMatches(
+        [{ id: "x", telecom: [{ system: "phone", value: "+915000000101" }] }],
+        "0101",
+      ),
+    ).toEqual(["x"]);
+    const page = await searchPatients({ name: "3210" });
+    expect(page.patients.map((p) => p.id)).toEqual(["p1", "p2"]);
+    expect(page.nextUrl).toBeNull();
+    expect(page.total).toBe(2);
+    expect(urls).toHaveLength(2);
+    expect(new URL(urls[1]!, "http://x").searchParams.get("_id")).toBe("p1,p2");
+    vi.unstubAllGlobals();
   });
 });
 

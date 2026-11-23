@@ -19,7 +19,7 @@ Plan to the Medblocks FHIR challenge: demo-ready **Nov 25 (T-7)**, video **Dec 1
 | **7** | **Front desk and patient-facing: swimlanes, Show to patient / counter screen, letterhead and hours (Part 1); payment QR and images (2); patient photo (3); dictating medicines (4)** | 0.10.0 | 📝 Parts 1–4 in review |
 | **8** | **Login and roles the server enforces (Part 1); slip openings audited, prescriptions signed (Provenance + server HMAC), the signature image restricted (2); public verification `/verify` (3)** | 0.11.0 | 📝 Parts 1–3 in review |
 | **9** | **Practice dashboard (doctor): visits, waits, busy hours, diagnoses, follow-ups, money by setting; 60-day demo history** | — | 📝 in review |
-| 10 | Waiting-room TV; MedGemma "check during this visit" (optional, off by default) — if time | — | ⏳ if time |
+| **10** | **Records from other facilities only with the patient's consent: simulated network, server enforcement, Swasthya's register (Part 1); ABHA, demo OTP, consent screen (2); the doctor's shared panel, withdrawal, expiry, audit (3)** | 0.15.0 | 📝 in review |
 | H | Hardening: accessibility pass, performance audit on the live app, empty/error states, tenant clean, docs final | 1.0.0 | ⏳ Nov 28–30 |
 | V | Demo video (≈3 min, one clinic evening), README final, submission | — | ⏳ Dec 1–2 |
 
@@ -83,3 +83,9 @@ SMS/WhatsApp token updates; offline-tolerant front desk; separate dev tenant; SM
 summary** written by the doctor from past visits — the proper way to hand over older records (the front desk
 reprints only the latest prescription); **Aadhaar eSign or a DSC** (digital signature certificate, IT Act) with the
 doctor's own key instead of the clinic's HMAC; a QR code on the slip for `/verify` (needs a library).
+
+**After the challenge — real ABDM:** register as an HIU/HIP with ABDM, verify ABHAs through ABDM and the patient's
+own OTP, consent requests approved in the patient's consent manager (signed consent artefacts instead of a
+counter-captured `Consent`), encrypted health-information exchange instead of the shared tenant; per-visit
+(care-context) selection; sharing Swasthya's own records **out** to other facilities and to the patient's PHR app.
+Emergency ("break-glass") access is not part of ABDM and stays out.

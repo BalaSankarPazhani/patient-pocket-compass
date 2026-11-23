@@ -23,7 +23,7 @@ desk). All patients and records are synthetic.
 
 | ID | Requirement | Status | Delivered by |
 |---|---|---|---|
-| CH-1 | List patients with name, gender, date of birth | Done | 0.1.0; photos 0.4.0 |
+| CH-1 | List patients with name, gender, date of birth | Done — the clinic's register (Swasthya's patients; the Synthea patients are another facility's, reached by consent, D-045) | 0.1.0; photos 0.4.0; 10 |
 | CH-2 | Create patients with validated fields (DOB not in future, fixed gender set) | Done | 0.1.0 |
 | CH-3 | Edit patients and save back to the server | Done | 0.1.0; safe edit 0.2.0 |
 | CH-4 | Search patients by name (server-side, partial) | Done | 0.1.0 |
@@ -82,11 +82,14 @@ accessible · visual design and UX · business use case. Submission includes a d
 | CL-40 | Practice dashboard for the doctor: last 7 / 30 / 90 days against the period before — visits, new patients, median wait and consult, no-show rate, follow-ups kept; visits per day, busiest hours, waiting time, top diagnoses, follow-ups with the overdue patients linked; every chart also as a table; aggregates only (names only in the overdue list) | Done (unreleased) | 09 |
 | CL-41 | The dashboard shows money exactly as far as the payment setting records it: nothing when Off, visits marked paid for "Mark as paid only", collections, Cash vs UPI and waived visits for "Record amounts"; doctor only | Done (unreleased) | 09 |
 | CL-42 | Follow-up calls for the front desk on Appointments: due and overdue follow-ups, one row per patient (several open ones: the newest is booked, the older ones superseded), with the patient (name, MRN), reason, window and full mobile; Book · No answer (noted on the follow-up, "Tried 23 Nov") · Declined (cancelled, its own outcome on the dashboard); overdue first, older than 60 days and later than 14 days behind buttons. The doctor's "To book" starts collapsed to a one-line summary | Done (unreleased) | 09c |
-| CL-43 | Patients list: Patient · MRN · Gender · Date of birth with age, the whole row opens the patient, search by name or MRN, the register's count as subtitle, every patient exactly once however many pages are loaded; edit from the patient's profile | Done (unreleased) | 09c |
+| CL-43 | Patients list: Patient · MRN · Gender · Date of birth with age, the whole row opens the patient, search by name, MRN or mobile (10 digits, or the last 4+; spec 10), only Swasthya's own patients, the register's count as subtitle, every patient exactly once however many pages are loaded; edit from the patient's profile | Done (unreleased) | 09c |
 | CL-44 | One menu bar, every destination icon + label (Queue · Patients · Appointments · Practice · Counter screen · Settings · Help; Practice and Settings for the doctor); a Menu button below 1024 px | Done (unreleased) | 09c, 10a |
 | CL-45 | In-app help for both roles (`/help`): task-based text from `docs/help/help.md`, the role's own section first, the other role's on request; a ? link beside each main page's title and in the Finish visit and Checkout panels opens the right task | Done (unreleased) | 10a |
 | CL-46 | A public 10-minute tour for judges (`/tour`), linked from the sign-in page and the README | Done (unreleased) | 10a |
 | CL-47 | The front desk reprints a patient's latest prescription from the patient page (**Print latest prescription**, with the visit's date), shown only when that latest finished visit is the clinic's own; recorded and labelled like any reprint (CL-38) | Done (unreleased) | 10b |
+| CL-48 | Records from other facilities reach Phoenix only with the patient's consent, enforced by the server for both roles; the patient starts discovery with their ABHA (demo formats); every network step is audited | Done (unreleased) | 10 |
+| CL-49 | The desk links a patient's ABHA: discover, confirm, a demo OTP shown only on the patient's side (3 tries, 5 minutes), then the patient's choice — Share all · recent (12 months) · details only · Don't share, or in detail (details, record types, sensitive left out, from, for how long, a guardian) — recorded in one transaction as a FHIR `Consent`, `Patient.link` and the ticked details | Done (unreleased) | 10 |
+| CL-50 | The doctor sees "From other facilities" for a consenting patient: only the consented types, period and non-sensitive records, labelled with facility and date, separate from the clinic's record and statistics; withdrawal (desk or doctor), expiry ("Sharing ended … ask again") | Done (unreleased) | 10 |
 
 ## 5. Non-functional requirements
 
@@ -109,8 +112,10 @@ ServiceRequests on the visit only), electronic prescriptions (the slip is printe
 DSC), medicine stock, brand names,
 drug-interaction and dose checks (by weight, age or kidney function), paediatric dosing, SMS/WhatsApp reminders,
 multi-clinic, offline mode, Tamil and other localisation (planned later; the UI font already supports Tamil).
-**ABHA / ABDM** (health ID linking, consent-based exchange with other facilities) is not connected in this demo;
-the patient page says so under Recent visits, and architecture.md §8 describes how it would fit.
+**Real ABHA / ABDM** is not connected: Phoenix simulates the network on its own server (D-045) — demo ABHAs
+(`…@sbx`), a demo OTP shown on the patient's side instead of an SMS, consent captured at the counter instead of the
+patient's consent manager. Emergency ("break-glass") access, sharing Swasthya's records out, and per-visit
+(care-context) selection are out of scope (roadmap.md).
 
 ### Known limitations
 

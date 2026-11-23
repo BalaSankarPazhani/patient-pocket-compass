@@ -7,6 +7,7 @@
  * everything except the rules that hold for everyone (no DELETE, no _history, nobody writes
  * Provenance or AuditEvent).
  */
+import { mentionsNetworkPatient, referencesNetworkPatient } from "./network";
 import type { SessionRole } from "./session";
 
 export type Verdict = { allow: true } | { allow: false; status: 400 | 403 | 405; reason: string };
@@ -20,6 +21,15 @@ const deny = (status: 400 | 403 | 405, reason: string): Verdict => ({
 
 /** Only the server's own endpoints write these (spec 08 E, D4). */
 const NOBODY_WRITES = new Set(["Provenance", "AuditEvent"]);
+/** Only POST /api/consent records a patient's consent (spec 10 E2). */
+const CONSENT_TYPE = "Consent";
+
+/** Spec 10 C1: the network's records reach Phoenix only through the patient's consent. */
+export const NETWORK_REFUSAL =
+  "Records from other facilities are shared only with the patient's consent";
+
+/** The one chained search the front desk may use: the register's "Swasthya's patients". */
+const DESK_CHAINED_PARAMS: Record<string, string> = { Patient: "organization.identifier" };
 
 /** Front desk: read and write. */
 const DESK_READ_WRITE = new Set(["Patient", "Appointment", "Encounter", "Invoice"]);
@@ -94,6 +104,8 @@ export function checkRequest(role: SessionRole, req: PolicyRequest): Verdict {
   if (segments.some((s) => s.startsWith("_history"))) {
     return deny(403, "Version history isn't available through Phoenix.");
   }
+  const network = networkVerdict(req.path, req.params, method, req.body);
+  if (!network.allow) return network;
 
   if (segments.length === 0) {
     if (method === "GET") {
@@ -126,6 +138,9 @@ function checkOne(
   if (writing && (NOBODY_WRITES.has(type) || NOBODY_WRITES.has(String(bodyType)))) {
     return deny(403, "Signature and audit records are written only by the clinic's server.");
   }
+  if (writing && (type === CONSENT_TYPE || bodyType === CONSENT_TYPE)) {
+    return deny(403, "A patient's consent is recorded only by the clinic's server.");
+  }
   if (
     writing &&
     body !== undefined &&
@@ -156,7 +171,7 @@ function checkOne(
       return deny(403, "The front desk can read a stored image only by its id.");
     }
     if (id === undefined) {
-      const paramVerdict = checkDeskSearch(params);
+      const paramVerdict = checkDeskSearch(type, params);
       if (!paramVerdict.allow) return paramVerdict;
       if (type === "Observation" && !requiresVitalSigns(params)) {
         return deny(403, "The front desk may search Observations only with category=vital-signs.");
@@ -190,8 +205,31 @@ function checkOne(
   return deny(405, `${method} isn't allowed through Phoenix.`);
 }
 
+/**
+ * Spec 10 C1, both roles: no address, search parameter or written body may point at a network
+ * patient (the network Patient itself included, F3 (a)); `_include`/`_revinclude` that reach one
+ * are caught on the way back by filterResponse. A Patient body may keep its own `link`.
+ */
+function networkVerdict(
+  path: string,
+  params: URLSearchParams,
+  method: string,
+  body: unknown,
+): Verdict {
+  const refused = deny(403, NETWORK_REFUSAL);
+  if (mentionsNetworkPatient(path)) return refused;
+  for (const [key, value] of params) {
+    if (mentionsNetworkPatient(key) || mentionsNetworkPatient(value)) return refused;
+  }
+  const writing = method === "POST" || method === "PUT" || method === "PATCH";
+  if (writing && body !== undefined && (body as Resource)?.resourceType !== "Bundle") {
+    if (referencesNetworkPatient(body)) return refused;
+  }
+  return ALLOW;
+}
+
 /** Every search parameter of a front-desk search. */
-function checkDeskSearch(params: URLSearchParams): Verdict {
+function checkDeskSearch(type: string, params: URLSearchParams): Verdict {
   for (const [key, value] of params) {
     if (key.startsWith("_has")) {
       return deny(403, "The front desk can't search by other records (_has).");
@@ -199,7 +237,7 @@ function checkDeskSearch(params: URLSearchParams): Verdict {
     if (DESK_FORBIDDEN_PARAMS.has(key.split(":")[0]!)) {
       return deny(403, `The front desk can't use ${key.split(":")[0]}.`);
     }
-    if (key.includes(".")) {
+    if (key.includes(".") && DESK_CHAINED_PARAMS[type] !== key) {
       return deny(403, "The front desk can't use chained search parameters.");
     }
     if (key.startsWith("_include") || key.startsWith("_revinclude")) {
@@ -263,11 +301,14 @@ function checkBundle(role: SessionRole, body: unknown): Verdict {
   for (const [i, e] of parsed.entries()) {
     const label = `Entry ${i + 1} (${e.method || "?"} ${e.path.split("/")[0] || "?"})`;
     const segments = e.path ? e.path.split("/") : [];
+    const network = networkVerdict(e.path, e.params, e.method, e.resource);
     let verdict: Verdict;
     if (!e.path || segments.some((s) => s === "" || s === "." || s === "..")) {
       verdict = deny(400, "has no valid address.");
     } else if (segments.some((s) => s.startsWith("_history"))) {
       verdict = deny(403, "Version history isn't available through Phoenix.");
+    } else if (!network.allow) {
+      verdict = network;
     } else if (e.method === "DELETE") {
       // The desk's delete is checked again by the proxy: it must be the current photo of the
       // Patient this Bundle updates (deskPhotoDeletes).
@@ -343,42 +384,59 @@ export function deskMayRead(resource: Resource): boolean {
   return true;
 }
 
-export type FilterResult = { forbidden: true } | { forbidden: false; body: unknown };
+export type FilterResult =
+  { forbidden: true; reason: string } | { forbidden: false; body: unknown };
+
+const DESK_CANT_READ = "The front desk can't read this record.";
+
+/** Why this role may not receive this resource, or null when it may. */
+function unreadable(role: SessionRole, resource: Resource): string | null {
+  if (referencesNetworkPatient(resource)) return NETWORK_REFUSAL;
+  if (role !== "doctor" && !deskMayRead(resource)) return DESK_CANT_READ;
+  return null;
+}
 
 /**
- * A response as the front desk may see it: Bundle entries of types it can't read (and
- * Observations that aren't vital signs) are dropped, nested Bundles (batch responses) too, and
- * `total` is lowered by the dropped matches when present. A single resource it can't read is
- * forbidden. Other roles get the body unchanged.
+ * A response as this role may see it. Both roles: anything of a network patient's (spec 10 C1)
+ * is dropped. The front desk also loses entries of types it can't read (and Observations that
+ * aren't vital signs). Nested Bundles (batch responses) are filtered too, and `total` is lowered
+ * by the dropped matches when present. A single resource the role can't read is forbidden.
  */
 export function filterResponse(role: SessionRole, body: unknown): FilterResult {
-  if (role === "doctor") return { forbidden: false, body };
   const resource = body as Resource | null;
   if (!resource || typeof resource !== "object") return { forbidden: false, body };
   if (resource.resourceType === "OperationOutcome") return { forbidden: false, body };
-  if (resource.resourceType === "Bundle") return { forbidden: false, body: filterBundle(resource) };
-  return deskMayRead(resource) ? { forbidden: false, body } : { forbidden: true };
+  if (resource.resourceType === "Bundle") {
+    return { forbidden: false, body: filterBundle(role, resource) };
+  }
+  const reason = unreadable(role, resource);
+  return reason ? { forbidden: true, reason } : { forbidden: false, body };
 }
 
-function filterBundle(bundle: Resource): Resource {
+function filterBundle(role: SessionRole, bundle: Resource): Resource {
   const entries = Array.isArray(bundle["entry"])
     ? (bundle["entry"] as { resource?: Resource; search?: { mode?: string } }[])
     : null;
   if (!entries) return bundle;
   let droppedMatches = 0;
+  let dropped = false;
   const kept: typeof entries = [];
   for (const entry of entries) {
     const r = entry?.resource;
     if (!r || r.resourceType === "OperationOutcome") {
       kept.push(entry);
     } else if (r.resourceType === "Bundle") {
-      kept.push({ ...entry, resource: filterBundle(r) });
-    } else if (deskMayRead(r)) {
+      const inner = filterBundle(role, r);
+      if (inner !== r) dropped = true;
+      kept.push(inner === r ? entry : { ...entry, resource: inner });
+    } else if (!unreadable(role, r)) {
       kept.push(entry);
-    } else if (entry.search?.mode !== "include") {
-      droppedMatches += 1;
+    } else {
+      dropped = true;
+      if (entry.search?.mode !== "include") droppedMatches += 1;
     }
   }
+  if (!dropped) return bundle;
   const out: Resource = { ...bundle, entry: kept };
   if (typeof bundle["total"] === "number") {
     out["total"] = Math.max(0, (bundle["total"] as number) - droppedMatches);

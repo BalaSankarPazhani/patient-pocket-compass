@@ -1,8 +1,10 @@
 #!/usr/bin/env node
 // Creates a realistic clinic morning for the demo from Swasthya Clinic's own patients (the demo
 // cast, seeded by seed-demo-patients.mjs): 3 done, 1 with doctor, 3 ready for doctor, 2 with
-// front desk and 1 booked later, plus two earlier-registered patients (public/photos/manifest.json)
-// booked later and one Synthea no-show, with arrivals and statusHistory over the past ~2 hours.
+// front desk and 1 booked later, plus three more of Swasthya's own patients — Clarinda O'Connell
+// and Claudio Ponti booked later, Ezekiel Walter a no-show — with arrivals and statusHistory over
+// the past ~2 hours. Clarinda and Ezekiel are their LOCAL Swasthya records (seed-network-cast.mjs,
+// spec 10 B), never the Synthea records of the same people at another facility.
 // Each cast patient's reason is their `visitReason`; those past the front desk also get today's
 // vital signs (`todaysVitals`) on today's Encounter, so the doctor sees today's numbers and trend.
 // Every resource it creates carries meta.tag https://phoenix-clinic.lovable.app/tag|demo.
@@ -47,8 +49,8 @@ const q = (s) => encodeURIComponent(s);
 
 // Minutes relative to "now". Doctor sees one patient at a time; done visits take 8–15 min.
 // [stage, who, type, arrived, triaged, called in, finished | start for booked]
-// `who` is a cast MRN (reason = the cast's visitReason) or [photo file, reason] for a patient
-// registered earlier (Synthea / Claudio Ponti, found through public/photos/manifest.json).
+// `who` is a cast MRN (reason = the cast's visitReason), [MRN, reason] for a local record made by
+// seed-network-cast.mjs, or [photo file, reason] for Claudio Ponti (public/photos/manifest.json).
 const PLAN = [
   ["done", "SWC-0109", "WALKIN", -120, -112, -95, -85], // S. Nikhil Kumar
   ["done", "SWC-0102", "ROUTINE", -105, -96, -80, -68], // Aishwarya Nair
@@ -60,9 +62,9 @@ const PLAN = [
   ["front-desk", "SWC-0110", "WALKIN", -15], // V. Joseph
   ["front-desk", "SWC-0101", "WALKIN", -6], // Aditya Varma
   ["booked", "SWC-0105", "ROUTINE", 30], // M. Maragatham
-  ["booked", ["clarinda-oconnell.webp", "Thyroid report review"], "ROUTINE", 60],
+  ["booked", ["SWC-0901", "Thyroid report review"], "ROUTINE", 60], // Clarinda O'Connell (linked)
   ["booked", ["claudio-ponti.webp", "General check-up"], "ROUTINE", 90],
-  ["no-show", ["ezekiel-walter.webp", "Cut on left hand, needs dressing"], "ROUTINE", -60],
+  ["no-show", ["SWC-0902", "Cut on left hand, needs dressing"], "ROUTINE", -60], // Ezekiel Walter
 ];
 
 /** Stages whose patients are past the front desk, so today's vitals have been taken. */
@@ -166,6 +168,11 @@ async function seed(date) {
         throw new Error(`demo cast patient ${who} not found: run seed-demo-patients.mjs first`);
       }
       plan.push({ stage, type, mins, patient, reason: entry.visitReason, cast: entry });
+    } else if (/^SWC-\d{4}$/.test(who[0])) {
+      const [mrn, reason] = who;
+      const patient = await findCastPatient(mrn);
+      if (!patient) throw new Error(`${mrn} not found: run seed-network-cast.mjs first`);
+      plan.push({ stage, type, mins, patient, reason, cast: null });
     } else {
       const [file, reason] = who;
       const m = manifest.find((x) => x.file === file);

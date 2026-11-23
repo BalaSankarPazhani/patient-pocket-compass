@@ -437,9 +437,10 @@ describe("filterResponse (defence in depth)", () => {
   });
 
   it("forbids a single resource the desk can't read; passes OperationOutcomes", () => {
-    expect(filterResponse("frontdesk", { ...lab, id: "l1" })).toEqual({ forbidden: true });
+    expect(filterResponse("frontdesk", { ...lab, id: "l1" })).toMatchObject({ forbidden: true });
     expect(filterResponse("frontdesk", { resourceType: "MedicationRequest" })).toEqual({
       forbidden: true,
+      reason: "The front desk can't read this record.",
     });
     expect(filterResponse("frontdesk", { ...vital, id: "v1" }).forbidden).toBe(false);
     expect(filterResponse("frontdesk", { resourceType: "OperationOutcome" }).forbidden).toBe(false);
@@ -456,7 +457,7 @@ describe("filterResponse (defence in depth)", () => {
       },
     };
     expect(isRestricted(sig)).toBe(true);
-    expect(filterResponse("frontdesk", sig)).toEqual({ forbidden: true });
+    expect(filterResponse("frontdesk", sig)).toMatchObject({ forbidden: true });
     const out = filterResponse("frontdesk", {
       resourceType: "Bundle",
       entry: [{ resource: sig }],
@@ -479,5 +480,215 @@ describe("filterResponse (defence in depth)", () => {
       body: Record<string, unknown>;
     };
     expect("total" in out.body).toBe(false);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// Spec 10 C: records from other facilities, only through consent — both roles.
+
+describe("network patients' records (spec 10 C1, C2, F3 a)", () => {
+  const NET = "2c167999-289d-95fa-5c27-7d8b8d35348c"; // Eliseo Nader at Synthea General Hospital
+  const LOCAL = "local-patient-1";
+
+  it.each<[string, number, number]>([
+    // line, doctor, front desk
+    [`GET Patient/${NET}`, 403, 403],
+    [`GET Patient?_id=${NET}`, 403, 403],
+    [`GET Patient?_id=${LOCAL},${NET}`, 403, 403],
+    [`GET Patient/${NET}/$everything`, 403, 403],
+    [`GET Patient/${NET}/Condition`, 403, 403],
+    [`GET Condition?patient=${NET}`, 403, 403],
+    [`GET Condition?patient=Patient/${NET}&clinical-status=active`, 403, 403],
+    [`GET Observation?subject=Patient/${NET}&category=vital-signs`, 403, 403],
+    [`GET Observation?patient=${NET}&category=laboratory`, 403, 403],
+    [`GET MedicationRequest?patient=${NET}`, 403, 403],
+    [`GET Encounter?patient=${NET}`, 403, 403],
+    [`GET Encounter?subject:Patient=${NET}`, 403, 403],
+    [`GET Immunization?patient=${NET}`, 403, 403],
+    [`GET AllergyIntolerance?patient=${NET}`, 403, 403],
+    [`GET Procedure?subject=Patient/${NET}`, 403, 403],
+    [`GET DiagnosticReport?patient=${NET}`, 403, 403],
+    [`GET DocumentReference?subject=Patient/${NET}`, 403, 403],
+    [`GET CarePlan?patient=${NET}`, 403, 403],
+    [`GET Claim?patient=${NET}`, 403, 403],
+    [`GET ExplanationOfBenefit?patient=${NET}`, 403, 403],
+    [`GET Provenance?target=Patient/${NET}`, 403, 403],
+    [`GET Patient?_has:Condition:patient:_id=${NET}`, 403, 403],
+    [`GET Patient?link=Patient/${NET}`, 403, 403],
+    [`GET Encounter?patient.identifier=x&_id=${NET}`, 403, 403],
+    [`GET ?_type=Condition&patient=${NET}`, 403, 403],
+    // Writes that point at the network: refused for everyone.
+    [`PUT Patient/${NET}`, 403, 403],
+    // The local register, and the one chained search the desk may use for it.
+    [
+      `GET Patient?organization.identifier=https://phoenix-clinic.lovable.app/id|swasthya-clinic&_count=50`,
+      200,
+      200,
+    ],
+    [`GET Patient?general-practitioner.identifier=x`, 200, 403],
+    [`GET Encounter?organization.identifier=x`, 200, 403],
+    [`GET Condition?patient=${LOCAL}`, 200, 403],
+    [`GET Patient/${LOCAL}`, 200, 200],
+  ])("%s → doctor %i, front desk %i", (line, doctor, desk) => {
+    expect(check("doctor", line)).toBe(doctor);
+    expect(check("frontdesk", line)).toBe(desk);
+  });
+
+  it("refuses writes whose body points at a network patient, for both roles", () => {
+    const condition = { resourceType: "Condition", subject: { reference: `Patient/${NET}` } };
+    const vitalOfNet = { ...vital, subject: { reference: `Patient/${NET}` } };
+    expect(check("doctor", "POST Condition", condition)).toBe(403);
+    expect(check("frontdesk", "POST Observation", vitalOfNet)).toBe(403);
+    expect(
+      check("frontdesk", "POST Appointment", {
+        resourceType: "Appointment",
+        participant: [{ actor: { reference: `Patient/${NET}` } }],
+      }),
+    ).toBe(403);
+    const reason = checkRequest("doctor", req("POST Condition", condition));
+    expect(reason).toEqual({
+      allow: false,
+      status: 403,
+      reason: "Records from other facilities are shared only with the patient's consent",
+    });
+  });
+
+  it("lets a local Patient keep its link to the network record when it is saved", () => {
+    const linked = {
+      resourceType: "Patient",
+      id: LOCAL,
+      link: [{ other: { reference: `Patient/${NET}` }, type: "seealso" }],
+    };
+    expect(check("frontdesk", `PUT Patient/${LOCAL}`, linked)).toBe(200);
+    expect(check("doctor", `PUT Patient/${LOCAL}`, linked)).toBe(200);
+  });
+
+  it("nobody writes a Consent directly — only POST /api/consent does", () => {
+    for (const role of ["doctor", "frontdesk"] as const) {
+      expect(check(role, "POST Consent", { resourceType: "Consent" })).toBe(403);
+      expect(check(role, "PUT Consent/c1", { resourceType: "Consent", id: "c1" })).toBe(403);
+      expect(check(role, `PUT Patient/${LOCAL}`, { resourceType: "Consent" })).toBe(403);
+    }
+    expect(check("doctor", "GET Consent?patient=local-patient-1")).toBe(200);
+    expect(check("frontdesk", "GET Consent?patient=local-patient-1")).toBe(403);
+  });
+
+  it("refuses a transaction or batch with any entry reaching the network", () => {
+    const batch = (url: string, method = "GET", resource?: unknown) => ({
+      resourceType: "Bundle",
+      type: "batch",
+      entry: [
+        { request: { method: "GET", url: `Patient/${LOCAL}` } },
+        { request: { method, url }, ...(resource ? { resource } : {}) },
+      ],
+    });
+    for (const role of ["doctor", "frontdesk"] as const) {
+      expect(check(role, "POST ", batch(`Encounter?patient=${NET}`))).toBe(403);
+      expect(check(role, "POST ", batch(`Patient/${NET}`))).toBe(403);
+      expect(
+        check(
+          role,
+          "POST ",
+          batch("Observation", "POST", { ...vital, subject: { reference: `Patient/${NET}` } }),
+        ),
+      ).toBe(403);
+    }
+    const ok = checkRequest("doctor", req("POST ", batch(`Condition?patient=${LOCAL}`)));
+    expect(ok.allow).toBe(true);
+  });
+
+  describe("response filtering: _include, _revinclude, _has and mixed Bundles", () => {
+    const local = (type: string, id: string, extra: object = {}) => ({
+      resourceType: type,
+      id,
+      subject: { reference: `Patient/${LOCAL}` },
+      ...extra,
+    });
+    const ofNet = (type: string, id: string, extra: object = {}) => ({
+      resourceType: type,
+      id,
+      subject: { reference: `Patient/${NET}` },
+      ...extra,
+    });
+    const mixed = {
+      resourceType: "Bundle",
+      type: "searchset",
+      total: 4,
+      entry: [
+        { resource: { ...vital, ...local("Observation", "v-local") }, search: { mode: "match" } },
+        { resource: { ...vital, ...ofNet("Observation", "v-net") }, search: { mode: "match" } },
+        {
+          resource: {
+            resourceType: "Appointment",
+            id: "a-net",
+            participant: [{ actor: { reference: `Patient/${NET}` } }],
+          },
+          search: { mode: "match" },
+        },
+        {
+          resource: {
+            resourceType: "Patient",
+            id: LOCAL,
+            link: [{ other: { reference: `Patient/${NET}` }, type: "seealso" }],
+          },
+          search: { mode: "match" },
+        },
+        // _include=Patient:link / _include=Observation:patient brought the network Patient in.
+        { resource: { resourceType: "Patient", id: NET }, search: { mode: "include" } },
+        // _revinclude=Provenance:target
+        {
+          resource: {
+            resourceType: "Provenance",
+            id: "pv",
+            target: [{ reference: `Patient/${NET}` }],
+          },
+          search: { mode: "include" },
+        },
+      ],
+    };
+
+    it("drops every network entry for both roles; keeps the local Patient with its link", () => {
+      for (const role of ["doctor", "frontdesk"] as const) {
+        const out = filterResponse(role, mixed) as { forbidden: false; body: typeof mixed };
+        expect(out.body.entry.map((e) => e.resource.id)).toEqual(["v-local", LOCAL]);
+        expect(out.body.total).toBe(2);
+        expect(JSON.stringify(out.body.entry.map((e) => e.resource.id))).not.toContain(NET);
+      }
+    });
+
+    it("inside batch responses too (e.g. _has and _revinclude in a batch)", () => {
+      const batchResponse = {
+        resourceType: "Bundle",
+        type: "batch-response",
+        entry: [
+          { resource: mixed, response: { status: "200 OK" } },
+          { resource: ofNet("Condition", "c-net"), response: { status: "200 OK" } },
+        ],
+      };
+      const out = filterResponse("doctor", batchResponse) as {
+        forbidden: false;
+        body: { entry: { resource?: { id?: string; entry?: { resource: { id: string } }[] } }[] };
+      };
+      expect(out.body.entry[0]!.resource!.entry!.map((e) => e.resource.id)).toEqual([
+        "v-local",
+        LOCAL,
+      ]);
+      expect(out.body.entry).toHaveLength(1);
+    });
+
+    it("forbids a single network record or the network Patient, for both roles", () => {
+      for (const role of ["doctor", "frontdesk"] as const) {
+        expect(filterResponse(role, { resourceType: "Patient", id: NET })).toEqual({
+          forbidden: true,
+          reason: "Records from other facilities are shared only with the patient's consent",
+        });
+        expect(filterResponse(role, ofNet("Encounter", "e-net")).forbidden).toBe(true);
+      }
+    });
+
+    it("leaves a Bundle with nothing to drop as the same object (no re-serialising)", () => {
+      const clean = { resourceType: "Bundle", entry: [{ resource: local("Condition", "c1") }] };
+      expect((filterResponse("doctor", clean) as { body: unknown }).body).toBe(clean);
+    });
   });
 });

@@ -18,6 +18,8 @@ import {
   buildVisitNoteUrl,
   buildVitalsUrl,
   getPatient,
+  getSharedRecords,
+  getSharingStatus,
   searchAll,
   searchBundleResources,
   type PatientPage,
@@ -31,6 +33,32 @@ export function patientQuery(id: string) {
   return queryOptions({
     queryKey: patientDetailKey(id),
     queryFn: () => getPatient(id),
+  });
+}
+
+/**
+ * Is sharing in force for a linked patient (spec 10 G)? Asked only for a patient linked to records
+ * elsewhere, so other patients' pages send nothing new.
+ */
+export function sharingStatusQuery(id: string) {
+  return queryOptions({
+    queryKey: [...patientDetailKey(id), "sharing"],
+    queryFn: () => getSharingStatus(id),
+  });
+}
+
+/**
+ * The doctor's "From other facilities" (spec 10 F1): the server re-checks the consent and records
+ * every opening, so it is asked once per page opening — never on focus, never prefetched.
+ */
+export function sharedRecordsQuery(id: string) {
+  return queryOptions({
+    queryKey: [...patientDetailKey(id), "shared"],
+    queryFn: () => getSharedRecords(id),
+    staleTime: 0,
+    gcTime: 0,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
   });
 }
 

@@ -16,6 +16,9 @@ import {
   type Reference,
 } from "./visits";
 import type { VisitRecord } from "./visit-record";
+import type { ConsentChoice } from "./consent";
+import type { SharedResponse, SharingStatus } from "./consent-server";
+import type { NetworkProfile } from "./network";
 
 /** Browser-side calls to the backend FHIR proxy. */
 const PROXY = "/api/fhir";
@@ -161,26 +164,83 @@ export interface PatientPage {
 /** Fields the patient list shows. id and meta always come back. Never save these results. */
 const LIST_ELEMENTS = "name,gender,birthDate,photo,identifier";
 
+/** Swasthya Clinic's Organization, by its Phoenix identifier (seed-clinic.mjs). */
+export const CLINIC_ORGANIZATION_IDENTIFIER =
+  "https://phoenix-clinic.lovable.app/id|swasthya-clinic";
+
 /**
- * The patient list search (by name, or by MRN for "SWC-…", spec 09c E), in a fixed order. HAPI pages this search by `_offset`, running it
- * again for every page, so without `_sort` pages overlap and patients go missing (spec 09c D:
- * 473 rows, 395 unique). Measured on the tenant: `given,_id` pages cleanly; any sort with both
- * `family` and `given` silently returns 44 of 473; `family,_id` puts everyone without a family
- * name last, in id order.
+ * The register: Swasthya's own patients only (spec 10 C3), by the clinic Organization's
+ * identifier (a chained search, so the list needn't wait for the clinic's records to load:
+ * measured the same time as `organization=Organization/<id>`). Patients of other facilities in
+ * the network never appear here.
+ */
+function registerParams(): URLSearchParams {
+  return new URLSearchParams({ "organization.identifier": CLINIC_ORGANIZATION_IDENTIFIER });
+}
+
+/**
+ * The patient list search (by name, MRN or mobile, spec 09c E, 10 C3), in a fixed order. HAPI
+ * pages this search by `_offset`, running it again for every page, so without `_sort` pages
+ * overlap and patients go missing (spec 09c D: 473 rows, 395 unique). Measured on the tenant:
+ * `given,_id` pages cleanly; any sort with both `family` and `given` silently returns 44 of 473;
+ * `family,_id` puts everyone without a family name last, in id order. The end of a mobile
+ * number can't be searched on the server (see searchPatients).
  */
 export function buildPatientSearchUrl(name: string): string {
-  const params = new URLSearchParams({
-    _count: String(PAGE_SIZE),
-    _sort: "given,_id",
-    // HAPI leaves Bundle.total out of a first page unless asked (measured: ~same time with it);
-    // the subtitle, "50 of 474" and the end of paging need it.
-    _total: "accurate",
-    _elements: LIST_ELEMENTS,
-  });
+  const params = registerParams();
+  params.set("_count", String(PAGE_SIZE));
+  params.set("_sort", "given,_id");
+  // HAPI leaves Bundle.total out of a first page unless asked (measured: ~same time with it);
+  // the subtitle, "50 of 474" and the end of paging need it.
+  params.set("_total", "accurate");
+  params.set("_elements", LIST_ELEMENTS);
   const term = patientSearchTerm(name);
   if (term?.by === "name") params.set("name", term.value);
   if (term?.by === "mrn") params.set("identifier", `${MRN_SYSTEM}|${term.value}`);
+  if (term?.by === "mobile") params.set("phone", term.value);
   return `${PROXY}/Patient?${params.toString()}`;
+}
+
+/**
+ * Every register patient's contact numbers, ids only otherwise: the one way to find "the last 4
+ * digits" (HAPI matches a phone token only exactly; `_filter`, `:contains` on tokens and full
+ * text search are off on this server). Measured: 462 patients, ~22 kB gzipped, ~0.4 s.
+ */
+export function buildRegisterPhonesUrl(): string {
+  const params = registerParams();
+  params.set("_elements", "telecom");
+  params.set("_count", "1000"); // HAPI's largest page
+  params.set("_sort", "_id");
+  return `${PROXY}/Patient?${params.toString()}`;
+}
+
+/** The register's rows for these ids (a mobile-end search's matches), in the list's order. */
+export function buildRegisterRowsUrl(ids: string[]): string {
+  const params = registerParams();
+  params.set("_id", ids.join(","));
+  params.set("_count", String(ids.length));
+  params.set("_sort", "given,_id");
+  params.set("_total", "accurate");
+  params.set("_elements", LIST_ELEMENTS);
+  return `${PROXY}/Patient?${params.toString()}`;
+}
+
+/** The most rows a mobile-end search shows: more matches means "type more digits". */
+export const MOBILE_END_MAX = PAGE_SIZE;
+
+/** Ids of patients whose mobile ends with these digits. */
+export function mobileEndMatches(
+  patients: { id?: string; telecom?: { system?: string; use?: string; value?: string }[] }[],
+  digits: string,
+): string[] {
+  return patients.flatMap((p) =>
+    p.id &&
+    (p.telecom ?? []).some(
+      (t) => t.system === "phone" && (t.value ?? "").replace(/\D/g, "").endsWith(digits),
+    )
+      ? [p.id]
+      : [],
+  );
 }
 
 /** HAPI reuses a search's results for this long, so a list fetched right after a save may lag. */
@@ -202,6 +262,8 @@ export async function searchPatients(opts: {
   pageUrl?: string | undefined;
   now?: number;
 }): Promise<PatientPage> {
+  const term = opts.pageUrl ? null : patientSearchTerm(opts.name);
+  if (term?.by === "mobile-end") return searchByMobileEnd(term.value);
   const url = opts.pageUrl ?? buildPatientSearchUrl(opts.name);
   const fresh = !opts.pageUrl && (opts.now ?? Date.now()) - patientSavedAt < SEARCH_CACHE_MS;
   const bundle = await fhirFetch<Bundle>(
@@ -220,6 +282,21 @@ export async function searchPatients(opts: {
     nextUrl: next && next.startsWith(PROXY) ? next : null,
     total: typeof bundle.total === "number" ? bundle.total : null,
   };
+}
+
+/**
+ * "The last 4+ digits" (spec 10 C3): the register's numbers, matched here, then the matching rows
+ * — two requests, one page, no "Load more".
+ */
+async function searchByMobileEnd(digits: string): Promise<PatientPage> {
+  const { resources } = await searchAll<FhirPatient>(buildRegisterPhonesUrl());
+  const ids = mobileEndMatches(resources, digits).slice(0, MOBILE_END_MAX);
+  if (ids.length === 0) return { patients: [], nextUrl: null, total: 0 };
+  const bundle = await fhirFetch<Bundle>(buildRegisterRowsUrl(ids));
+  const patients = (bundle.entry ?? [])
+    .map((e) => e.resource)
+    .filter((r): r is FhirPatient => r?.resourceType === "Patient");
+  return { patients, nextUrl: null, total: patients.length };
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1034,3 +1111,93 @@ export async function searchPages<T extends { resourceType?: string }>(
   }
   return { resources, truncated: Boolean(next) };
 }
+
+// ---------------------------------------------------------------------------------------------
+// Records from other facilities (spec 10): the network and consent endpoints, not FHIR.
+
+/** One JSON call to a Phoenix endpoint; errors as FhirRequestError with the server's message. */
+async function appJson<T>(method: "GET" | "POST", path: string, body?: unknown): Promise<T> {
+  let response: Response;
+  try {
+    response = await fetch(path, {
+      method,
+      headers: {
+        accept: "application/json",
+        ...(body !== undefined ? { "content-type": "application/json" } : {}),
+      },
+      ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+    });
+  } catch {
+    throw new FhirRequestError(
+      0,
+      "Couldn't reach the server. Check your connection and try again.",
+    );
+  }
+  if (response.status === 401) signInAgain();
+  let json: unknown = null;
+  try {
+    json = await response.json();
+  } catch {
+    json = null;
+  }
+  if (!response.ok) {
+    const error = (json as { error?: unknown } | null)?.error;
+    throw new FhirRequestError(
+      response.status,
+      typeof error === "string" ? error : statusMessage(response.status),
+    );
+  }
+  return json as T;
+}
+
+/** The network patient's minimal profile for this ABHA, or null when none (404). */
+export async function discoverRecords(
+  abha: string,
+  patientId: string,
+): Promise<NetworkProfile | null> {
+  try {
+    return (
+      await appJson<{ profile: NetworkProfile }>("POST", "/api/network/discover", {
+        abha,
+        patientId,
+      })
+    ).profile;
+  } catch (error) {
+    if (error instanceof FhirRequestError && error.status === 404) return null;
+    throw error;
+  }
+}
+
+/** Starts the demo OTP: the code is for the patient view only, never the staff screen. */
+export const startOtp = (patientId: string) =>
+  appJson<{ challenge: string; code: string; expiresAt: string }>("POST", "/api/network/otp", {
+    action: "start",
+    patientId,
+  });
+
+/** The typed code → a proof the patient owns the ABHA (400 wrong, 410 expired, 429 too many). */
+export const verifyOtp = (challenge: string, code: string) =>
+  appJson<{ proof: string }>("POST", "/api/network/otp", { action: "verify", challenge, code });
+
+export const reportNotThisPerson = (patientId: string) =>
+  appJson<{ ok: true }>("POST", "/api/network/not-this-person", { patientId });
+
+/** Records the patient's consent (one transaction on the server). */
+export const recordConsent = (input: {
+  patientId: string;
+  proof?: string;
+  choice: ConsentChoice;
+}) => appJson<{ consentId: string | null; until: string }>("POST", "/api/consent", input);
+
+export const declineConsent = (patientId: string) =>
+  appJson<{ declined: true }>("POST", "/api/consent", { patientId, declined: true });
+
+export const getSharingStatus = (patientId: string) =>
+  appJson<SharingStatus>("GET", `/api/consent?patient=${encodeURIComponent(patientId)}`);
+
+/** The doctor's shared view; the server re-checks the consent and records the opening. */
+export const getSharedRecords = (patientId: string) =>
+  appJson<SharedResponse>("GET", `/api/shared/${encodeURIComponent(patientId)}`);
+
+export const withdrawSharing = (consentId: string) =>
+  appJson<{ withdrawn: true }>("POST", `/api/consent/${encodeURIComponent(consentId)}/withdraw`);

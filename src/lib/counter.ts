@@ -63,7 +63,51 @@ export interface PrescriptionPayload {
   followUp: string | null;
 }
 
-export type CounterPayload = IdlePayload | EnrolmentPayload | CheckoutPayload | PrescriptionPayload;
+/**
+ * The demo OTP (spec 10 D3), shown as the patient's phone would show the SMS. Only ever on the
+ * patient view (counter window or the same-screen overlay), never on the staff screen.
+ */
+export interface OtpPayload {
+  mode: "otp";
+  clinic: CounterClinic;
+  /** 6 digits. */
+  code: string;
+}
+
+/** The consent screen as the patient sees it (spec 10 E1): the desk presses what they say. */
+export interface ConsentPayload {
+  mode: "consent";
+  clinic: CounterClinic;
+  /** "Synthea General Hospital". */
+  facility: string;
+  /** "Dr. Anu Darshini, Swasthya Clinic". */
+  asker: string;
+  step: "choices" | "detail" | "done" | "declined";
+  /** The big choice the desk pressed, while confirming it. */
+  selected: "all" | "recent" | "details" | null;
+  /** The detailed screen's choices, as plain lines. */
+  detail: {
+    details: string[];
+    records: string[];
+    sensitiveLeftOut: boolean;
+    from: string;
+    duration: string;
+    agreedBy: string;
+  } | null;
+  /** "24 Dec 2026" once recorded. */
+  until: string | null;
+}
+
+export type CounterPayload =
+  | IdlePayload
+  | EnrolmentPayload
+  | CheckoutPayload
+  | PrescriptionPayload
+  | OtpPayload
+  | ConsentPayload;
+
+/** The OTP and consent screens stay up longer: the patient reads and decides (5 minutes). */
+export const COUNTER_LONG_IDLE_MS = 5 * 60_000;
 
 export type CounterMessage =
   | { type: "hello" }
@@ -208,6 +252,27 @@ export function isCounterPayload(v: unknown): v is CounterPayload {
         (qr === null || (typeof qr === "object" && safePhoto(qr.src as string) !== null))
       );
     }
+    case "otp":
+      return str(p["code"]) && /^\d{6}$/.test(p["code"] as string);
+    case "consent": {
+      const d = p["detail"] as Record<string, unknown> | null;
+      return (
+        str(p["facility"]) &&
+        str(p["asker"]) &&
+        ["choices", "detail", "done", "declined"].includes(p["step"] as string) &&
+        (p["selected"] === null ||
+          ["all", "recent", "details"].includes(p["selected"] as string)) &&
+        strOrNull(p["until"]) &&
+        (d === null ||
+          (typeof d === "object" &&
+            strArray(d["details"]) &&
+            strArray(d["records"]) &&
+            typeof d["sensitiveLeftOut"] === "boolean" &&
+            str(d["from"]) &&
+            str(d["duration"]) &&
+            str(d["agreedBy"])))
+      );
+    }
     case "prescription":
       return (
         Array.isArray(p["medicines"]) &&
@@ -263,7 +328,10 @@ export function createCounterScreen(
       stop();
       idleNow = payload.mode === "idle";
       onChange(payload);
-      if (payload.mode !== "idle") timer = setTimeout(idle, idleMs);
+      if (payload.mode !== "idle") {
+        const long = payload.mode === "otp" || payload.mode === "consent";
+        timer = setTimeout(idle, long ? Math.max(idleMs, COUNTER_LONG_IDLE_MS) : idleMs);
+      }
     },
     clear(next?: CounterClinic) {
       if (next) clinic = next;

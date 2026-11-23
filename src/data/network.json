@@ -1,0 +1,188 @@
+{
+  "note": "Phoenix's simulated health network (spec 10 A): the challenge's Synthea patients stand for records held at another facility in India's health network (ABDM). Demo ABHA addresses use ABDM's sandbox suffix @sbx and numbers start 91-0000- (not a real range). No secrets: the FHIR ids are already public in public/photos/manifest.json.",
+  "facility": {
+    "name": "Synthea General Hospital"
+  },
+  "patients": [
+    {
+      "id": "2c167999-289d-95fa-5c27-7d8b8d35348c",
+      "abha": "eliseo.nader@sbx",
+      "abhaNumber": "91-0000-0000-0001"
+    },
+    {
+      "id": "35b353dd-402b-571a-d67a-af0a104d0854",
+      "abha": "jody.monahan@sbx",
+      "abhaNumber": "91-0000-0000-0002"
+    },
+    {
+      "id": "46976cf7-b0bf-be20-39a5-9f425a52886d",
+      "abha": "lindsay.zieme@sbx",
+      "abhaNumber": "91-0000-0000-0003"
+    },
+    {
+      "id": "46ee9d82-b52c-856d-069b-5064ff052225",
+      "abha": "shalanda.treutel@sbx",
+      "abhaNumber": "91-0000-0000-0004"
+    },
+    {
+      "id": "4f083ce3-f12b-bb4b-7353-e17f0cd55b0a",
+      "abha": "ezekiel.walter@sbx",
+      "abhaNumber": "91-0000-0000-0005"
+    },
+    {
+      "id": "6fbddf55-7096-b883-7cd3-260f27953080",
+      "abha": "clarinda.oconnell@sbx",
+      "abhaNumber": "91-0000-0000-0006"
+    },
+    {
+      "id": "aee7bbe1-0c45-c028-1e62-1f4cdb30c273",
+      "abha": "wilfredo.fritsch@sbx",
+      "abhaNumber": "91-0000-0000-0007"
+    },
+    {
+      "id": "bff9d9d5-ee3d-d852-9c67-36d8361a4a4a",
+      "abha": "rosario.ortiz@sbx",
+      "abhaNumber": "91-0000-0000-0008"
+    },
+    {
+      "id": "c86c400e-ff88-a1e3-2e23-caa4d8311f47",
+      "abha": "cristobal.montero@sbx",
+      "abhaNumber": "91-0000-0000-0009"
+    },
+    {
+      "id": "d3727ff2-5d7b-347f-d78c-edc4323cf890",
+      "abha": "eunice.fay@sbx",
+      "abhaNumber": "91-0000-0000-0010"
+    }
+  ],
+  "sensitiveNote": "Left out of sharing when the patient ticks 'Leave out sensitive records' (spec 10 E1): mental health, sexual and reproductive health, HIV. Curated by hand; the codes marked inSynthea occur in the network's Synthea records (checked 2026-11-23).",
+  "sensitive": [
+    {
+      "system": "http://snomed.info/sct",
+      "code": "73595000",
+      "display": "Stress (finding)",
+      "group": "mental health",
+      "inSynthea": true
+    },
+    {
+      "system": "http://snomed.info/sct",
+      "code": "10939881000119105",
+      "display": "Unhealthy alcohol drinking behavior (finding)",
+      "group": "mental health",
+      "inSynthea": true
+    },
+    {
+      "system": "http://snomed.info/sct",
+      "code": "706893006",
+      "display": "Victim of intimate partner abuse (finding)",
+      "group": "mental health",
+      "inSynthea": true
+    },
+    {
+      "system": "http://snomed.info/sct",
+      "code": "424393004",
+      "display": "Reports of violence in the environment (finding)",
+      "group": "mental health",
+      "inSynthea": true
+    },
+    {
+      "system": "http://snomed.info/sct",
+      "code": "35489007",
+      "display": "Depressive disorder (disorder)",
+      "group": "mental health"
+    },
+    {
+      "system": "http://snomed.info/sct",
+      "code": "370143000",
+      "display": "Major depressive disorder (disorder)",
+      "group": "mental health"
+    },
+    {
+      "system": "http://snomed.info/sct",
+      "code": "197480006",
+      "display": "Anxiety disorder (disorder)",
+      "group": "mental health"
+    },
+    {
+      "system": "http://snomed.info/sct",
+      "code": "72892002",
+      "display": "Normal pregnancy (finding)",
+      "group": "sexual and reproductive health",
+      "inSynthea": true
+    },
+    {
+      "system": "http://snomed.info/sct",
+      "code": "161744009",
+      "display": "Past pregnancy history of miscarriage (situation)",
+      "group": "sexual and reproductive health",
+      "inSynthea": true
+    },
+    {
+      "system": "http://snomed.info/sct",
+      "code": "424441002",
+      "display": "Prenatal initial visit (regime/therapy)",
+      "group": "sexual and reproductive health",
+      "inSynthea": true
+    },
+    {
+      "system": "http://snomed.info/sct",
+      "code": "424619006",
+      "display": "Prenatal visit (regime/therapy)",
+      "group": "sexual and reproductive health",
+      "inSynthea": true
+    },
+    {
+      "system": "http://www.nlm.nih.gov/research/umls/rxnorm",
+      "code": "748856",
+      "display": "Yaz 28 Day (oral contraceptive)",
+      "group": "sexual and reproductive health",
+      "inSynthea": true
+    },
+    {
+      "system": "http://www.nlm.nih.gov/research/umls/rxnorm",
+      "code": "748879",
+      "display": "Levora 0.15/30 28 Day (oral contraceptive)",
+      "group": "sexual and reproductive health",
+      "inSynthea": true
+    },
+    {
+      "system": "http://www.nlm.nih.gov/research/umls/rxnorm",
+      "code": "749762",
+      "display": "Seasonique (oral contraceptive)",
+      "group": "sexual and reproductive health",
+      "inSynthea": true
+    },
+    {
+      "system": "http://www.nlm.nih.gov/research/umls/rxnorm",
+      "code": "831533",
+      "display": "Errin 28 Day (oral contraceptive)",
+      "group": "sexual and reproductive health",
+      "inSynthea": true
+    },
+    {
+      "system": "http://www.nlm.nih.gov/research/umls/rxnorm",
+      "code": "978950",
+      "display": "Natazia 28 Day (oral contraceptive)",
+      "group": "sexual and reproductive health",
+      "inSynthea": true
+    },
+    {
+      "system": "http://snomed.info/sct",
+      "code": "86406008",
+      "display": "Human immunodeficiency virus infection (disorder)",
+      "group": "HIV"
+    },
+    {
+      "system": "http://snomed.info/sct",
+      "code": "165816005",
+      "display": "Human immunodeficiency virus positive (finding)",
+      "group": "HIV"
+    },
+    {
+      "system": "http://snomed.info/sct",
+      "code": "62479008",
+      "display": "Acquired immune deficiency syndrome (disorder)",
+      "group": "HIV"
+    }
+  ]
+}

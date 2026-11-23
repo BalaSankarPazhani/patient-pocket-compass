@@ -4,6 +4,7 @@ import { Link, createFileRoute, useNavigate } from "@tanstack/react-router";
 import { ArrowLeft, UserX } from "lucide-react";
 
 import { AppShell } from "@/components/app-shell";
+import { OtherFacilities } from "@/components/network/other-facilities";
 import { ConditionsTable, MedicationsTable } from "@/components/patient-details/clinical-tables";
 import { FinishVisitPanel } from "@/components/patient-details/finish-visit-panel";
 import { LabsPanel } from "@/components/patient-details/labs-panel";
@@ -18,6 +19,7 @@ import { SendOutDialog } from "@/components/patient-details/send-out-dialog";
 import { Button } from "@/components/ui/button";
 import { useRole } from "@/hooks/use-role";
 import { useTodaysVisit } from "@/hooks/use-todays-visit";
+import { hasOtherFacilities } from "@/lib/consent";
 import { FhirRequestError } from "@/lib/fhir-client";
 import { patientQuery as patientQueryOptions } from "@/lib/patient-queries";
 import { patientDisplayName } from "@/lib/patient";
@@ -82,6 +84,15 @@ const LAYOUT =
 /** The front desk's page has no right-hand column (no reminders or recent visits, spec 08 B4). */
 const DESK_LAYOUT =
   "grid grid-cols-[minmax(0,1fr)] gap-6 [grid-template-areas:'header'_'tiles'_'charts']";
+/**
+ * With records from other facilities (spec 10): their own section, apart from Swasthya's — after
+ * the labs for the doctor, under the header for the desk. Only for patients with an ABHA or a link.
+ */
+const NETWORK_LAYOUT =
+  "grid grid-cols-[minmax(0,1fr)] gap-6 [grid-template-areas:'header'_'reminders'_'tiles'_'note'_'problems'_'labs'_'network'_'visits'_'charts'] " +
+  "lg:grid-cols-[minmax(0,1fr)_22rem] lg:[grid-template-areas:'header_reminders'_'tiles_reminders'_'note_reminders'_'problems_reminders'_'labs_visits'_'network_visits'_'charts_visits']";
+const DESK_NETWORK_LAYOUT =
+  "grid grid-cols-[minmax(0,1fr)] gap-6 [grid-template-areas:'header'_'network'_'tiles'_'charts']";
 
 function PatientDetailsPage() {
   const { id } = Route.useParams();
@@ -96,6 +107,7 @@ function PatientDetailsPage() {
   const patientQuery = useQuery(patientQueryOptions(id));
   const patient = patientQuery.data;
   const displayName = patient ? patientDisplayName(patient) : null;
+  const network = hasOtherFacilities(patient);
   const { name: clinicName } = useClinicName();
   // The patient loads client-side, so head() can only give the fallback title. React rewrites
   // <title> only when the route's title string changes, so this survives until navigation.
@@ -160,7 +172,18 @@ function PatientDetailsPage() {
         )}
       >
         {backLink}
-        <div className={cn("mt-3", role === "front-desk" ? DESK_LAYOUT : LAYOUT)}>
+        <div
+          className={cn(
+            "mt-3",
+            role === "front-desk"
+              ? network
+                ? DESK_NETWORK_LAYOUT
+                : DESK_LAYOUT
+              : network
+                ? NETWORK_LAYOUT
+                : LAYOUT,
+          )}
+        >
           <div className="[grid-area:header]">
             <PatientHeader patientId={id} visit={visit} now={now} />
           </div>
@@ -169,6 +192,11 @@ function PatientDetailsPage() {
           {doctor && (
             <div className="self-start [grid-area:reminders]">
               <RemindersPanel patientId={id} now={now} />
+            </div>
+          )}
+          {network && role && (
+            <div className="[grid-area:network]">
+              <OtherFacilities patientId={id} role={role} />
             </div>
           )}
           <div className="[grid-area:tiles]">

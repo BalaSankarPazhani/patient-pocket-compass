@@ -101,8 +101,8 @@ function PatientsPage() {
               <Input
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search by name or MRN"
-                aria-label="Search patients by name or MRN"
+                placeholder="Search by name, MRN or mobile"
+                aria-label="Search patients by name, MRN or mobile"
                 className="pl-9 pr-9"
                 maxLength={100}
               />

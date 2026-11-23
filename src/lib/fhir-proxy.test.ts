@@ -452,6 +452,46 @@ describe("FHIR proxy", () => {
       expect(doc.status).toBe(200);
     });
 
+    it("refuses and filters network patients' records for the doctor too (spec 10 C1)", async () => {
+      const NET = "2c167999-289d-95fa-5c27-7d8b8d35348c";
+      const fetchMock = upstream({ resourceType: "Bundle" });
+      const direct = await proxyFhirRequest(
+        signedIn("doctor", `http://app/api/fhir/Condition?patient=${NET}`),
+        "Condition",
+      );
+      expect(direct.status).toBe(403);
+      expect(await outcome(direct)).toMatch(/shared only with the patient's consent/);
+      expect(fetchMock).not.toHaveBeenCalled();
+
+      upstream({
+        resourceType: "Bundle",
+        total: 2,
+        entry: [
+          {
+            resource: { resourceType: "Condition", id: "c1", subject: { reference: "Patient/p1" } },
+            search: { mode: "match" },
+          },
+          {
+            resource: {
+              resourceType: "Condition",
+              id: "c2",
+              subject: { reference: `Patient/${NET}` },
+            },
+            search: { mode: "match" },
+          },
+        ],
+      });
+      const res = await proxyFhirRequest(
+        signedIn("doctor", "http://app/api/fhir/Condition?code=44054006"),
+        "Condition",
+      );
+      const text = await res.text();
+      expect(text).not.toContain(NET);
+      const body = JSON.parse(text) as { total: number; entry: { resource: { id: string } }[] };
+      expect(body.entry.map((e) => e.resource.id)).toEqual(["c1"]);
+      expect(body.total).toBe(1);
+    });
+
     it("refuses a desk transaction containing a Condition, naming the entry", async () => {
       const fetchMock = upstream({ resourceType: "Bundle" });
       const tx = {
