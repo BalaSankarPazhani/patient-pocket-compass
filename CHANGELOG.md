@@ -5,6 +5,8 @@ Versions are per stage (0.x while in the challenge). Dates are IST.
 
 ## [Unreleased]
 
+## [0.14.1] — 2026-11-24 — Busy-day queue and desk reprints
+
 Stage 10b — fixes (spec 10b).
 
 ### Added
