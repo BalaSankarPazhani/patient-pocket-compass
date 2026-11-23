@@ -49,6 +49,9 @@ render. All query keys sit under `["patients", …]` or the visit/day keys so sa
 ## 3. Data flow and performance
 
 - **Client-side fetching** with React Query (the proxy is a relative URL, so pages fetch after hydration).
+- **Hydration**: route components are lazy chunks and hydrate after the root, which may already hold the session.
+  Anything rendered from client-only state waits for `useHydrated()` (`src/hooks/use-hydrated.ts`): `useRole()` is
+  null on the server and in the hydrating render, so role-dependent parts appear one render later, never mismatched.
 - **Compression** (D-038): the host's Cloudflare edge gzips `application/json` (not `application/fhir+json`), so the
   proxy sends FHIR JSON as `application/json` and every server endpoint answers in that type; no route compresses
   or sets `Content-Encoding` itself (the host forbids it). Server → HAPI is gzipped too (`fetch()` negotiates and
@@ -58,7 +61,9 @@ render. All query keys sit under `["patients", …]` or the visit/day keys so sa
 - **Queue**: one search — today's Appointments with `_include=Appointment:patient`,
   `_revinclude=Encounter:appointment`, `_revinclude:iterate=Observation:encounter` (the visit's vitals) and
   `_revinclude:iterate=Appointment:supporting-info` (follow-ups asked for today), trimmed with type-qualified
-  `_elements` — refetched every 15 s while visible. The front desk's swimlanes are a view over the same data
+  `_elements` — refetched every 15 s while visible. `_count=1000`, because HAPI counts includes against `_count`
+  and silently drops the rest; a full page (or an include pointing at a missing Encounter) is completed with plain
+  searches (D-044). The front desk's swimlanes are a view over the same data
   (`groupByLane`). The first load also reads the clinic profile (once per session, cached 10 min; the shell needs the
   clinic's name) and, front desk in "Record amounts" mode, today's Invoices.
 - **Patient-facing view and counter screen**: no FHIR at all. Staff screens build a ready-made payload

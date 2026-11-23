@@ -83,9 +83,10 @@ When the doctor finishes, the patient appears under **Checkout**.
 5. **Complete checkout**. The patient moves to **Done**.
 
 ### Reprints
-A patient who lost their slip can get the **latest** prescription again: open the patient, then the visit, then
-**Print**. The slip is marked **Copy · reprinted** with the time. Older prescriptions are available only from the
-doctor — book an appointment.
+A patient who lost their slip can get the **latest** prescription again: open the patient (**Patients**, search by
+name or MRN) and press **Print latest prescription** next to **Edit** — it shows the date of that visit. The slip
+opens in a new tab; press **Print**. It is marked **Copy · reprinted** with the time. Older prescriptions are
+available only from the doctor — book an appointment.
 
 ### Follow-up calls
 **Appointments → Follow-up calls** lists patients the doctor asked to come back, overdue first, with their mobile

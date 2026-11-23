@@ -49,7 +49,7 @@ describe("the day query", () => {
         "&_include=Appointment:patient&_revinclude=Encounter:appointment" +
         "&_revinclude:iterate=Observation:encounter" +
         "&_revinclude:iterate=Appointment:supporting-info" +
-        "&_elements=Patient.name,Patient.gender,Patient.birthDate,Patient.photo&_count=200",
+        "&_elements=Patient.name,Patient.gender,Patient.birthDate,Patient.photo&_count=1000",
     );
     expect(dayVisitsQuery("2026-11-19").queryKey).toEqual(["visits", "day", "2026-11-19"]);
   });

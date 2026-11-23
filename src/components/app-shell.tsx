@@ -1,4 +1,4 @@
-import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useLocation } from "@tanstack/react-router";
 import {
@@ -23,6 +23,7 @@ import {
   useCounterConnected,
   useCounterSupported,
 } from "@/hooks/use-counter";
+import { useHydrated } from "@/hooks/use-hydrated";
 import { useRole, type Role } from "@/hooks/use-role";
 import {
   AlertDialog,
@@ -162,20 +163,6 @@ function sectionFor(pathname: string, from: unknown): Section {
     return from;
   }
   return "queue";
-}
-
-const noSubscribe = () => () => {};
-
-/**
- * False while hydrating, true after. The server renders the bar without a session; the session
- * can arrive before a lazy route hydrates, so role-dependent parts wait for this (no mismatch).
- */
-function useHydrated(): boolean {
-  return useSyncExternalStore(
-    noSubscribe,
-    () => true,
-    () => false,
-  );
 }
 
 /** Who is signed in, and Sign out (spec 08 A7; replaces the role switcher, D-011). */

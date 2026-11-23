@@ -346,3 +346,14 @@ with role tags, paragraphs, one-level lists, bold, italics, code — into React 
 Markdown library (no new dependency). Anything outside the subset throws, and a test parses the real file, so a
 broken help fails the build's tests instead of rendering wrong. **Consequence:** `/help` and `/tour` make no FHIR
 requests; a change that renames a button or a flow updates `help.md` in the same branch (AGENTS.md).
+
+## D-044 — The queue's day search is one page sized for its includes, completed by plain searches when full (2026-11-23)
+HAPI counts `_include`/`_revinclude` results against `_count` and drops what doesn't fit, with no `next` link; a
+search with includes that spans pages gets none on page 1 (scar-tissue, 21 and 23 Nov). At `_count=200` a 40-visit
+day with full vitals (460 entries) came back as 200: no Patients at all, 17 of 40 Encounters, 135 of 320 vitals.
+**Decision (spec 10b):** one page of `_count=1000` (~80 visits at ~12 entries), still ONE request on a normal day.
+If the page comes back full, or an included Observation or follow-up points at an Encounter that isn't there, the
+includes are fetched again without includes — Encounters by appointment and missing Patients by id, then the vitals
+and follow-ups of those Encounters (paged, sorted by `_id`) — two more round trips, only then. A Patient missing on
+its own is fetched by id. **Consequence:** a day past ~80 visits costs 3 round trips instead of 1; more than 1000
+appointments in a day (not a single-doctor clinic) would still need paging of the matches.
