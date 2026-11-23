@@ -357,3 +357,16 @@ includes are fetched again without includes — Encounters by appointment and mi
 and follow-ups of those Encounters (paged, sorted by `_id`) — two more round trips, only then. A Patient missing on
 its own is fetched by id. **Consequence:** a day past ~80 visits costs 3 round trips instead of 1; more than 1000
 appointments in a day (not a single-doctor clinic) would still need paging of the matches.
+
+## D-045 — The health network is simulated on the server; records are linked, never merged (2026-11-24)
+The challenge's 10 Synthea patients sat in the clinic's register with years of other hospitals' visits, as if the
+clinic owned them; in India's network (ABDM) another facility's records reach a clinic only through the patient's
+consent. **Decision (spec 10, Bala: F3 (a) strict):** the Synthea patients stand for records at another facility,
+"Synthea General Hospital". The network's index (`src/data/network.json`: FHIR id, demo ABHA address `…@sbx` and
+number `91-0000-…`) lives on the server only. Discovery is patient-initiated: `POST /api/network/discover` with the
+ABHA the patient gives returns a minimal profile, read with the server's token, audited. The proxy refuses every
+request that points at a network patient and drops their records from every response, for both roles — the
+network `Patient` included. Swasthya's register is `managingOrganization` = Swasthya. A local record is linked to
+the network record (`Patient.link`, type `seealso`), never merged: each keeps its own address. **Consequence:** the
+Week 1 "list all patients" is met by Swasthya's register; judges meet the network through the consent story
+(Clarinda is seeded; Eliseo Nader can be linked at the desk); the shared tenant stands in for ABDM's gateway.

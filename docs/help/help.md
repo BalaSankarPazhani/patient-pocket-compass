@@ -20,7 +20,7 @@ Pick what you want to do.
 
 ### The menu
 - **Queue** — today's patients, from arrival to leaving.
-- **Patients** — the clinic's register. Search by name or MRN (the clinic number, e.g. SWC-0103).
+- **Patients** — the clinic's register: Swasthya's own patients. Search by name, MRN (the clinic number, e.g. SWC-0103) or mobile (all 10 digits, or the last 4 or more).
 - **Appointments** — any day's bookings, and follow-ups to arrange.
 - **Practice** (doctor) — how the clinic is doing: visits, waiting times, follow-ups, money.
 - **Counter screen** — opens a second window for a screen on the desk, facing the patient you're serving. Optional.

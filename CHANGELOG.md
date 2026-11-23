@@ -5,6 +5,39 @@ Versions are per stage (0.x while in the challenge). Dates are IST.
 
 ## [Unreleased]
 
+Stage 10 — records from other facilities, only with the patient's consent (spec 10). Part 1: the simulated
+network, the seed, server enforcement and the register.
+
+### Added
+- **A simulated health network** (D-045). The challenge's 10 Synthea patients stand for records held at another
+  facility in India's health network (ABDM), "Synthea General Hospital"; Swasthya keeps its own records. The
+  network's index is `src/data/network.json` (no secrets; demo ABHA addresses `firstname.lastname@sbx`, numbers
+  `91-0000-…`) and is never sent to the browser. **`POST /api/network/discover`** (both roles): an ABHA address or
+  number → the network patient's minimal profile (given-name initial + family name, birth year, sex, counts of
+  visits, conditions, medicines, labs, immunizations and allergies, years of the first and latest visit), read in
+  one server batch, or 404 "No records found for this ABHA". Never answers in under 300 ms; every call writes an
+  `AuditEvent` (subtype `discover`, the role as agent).
+- **`scripts/seed-network-cast.mjs`** (spec 10 B): local Swasthya records for Clarinda O'Connell (`SWC-0901`, linked
+  to her Synthea record, with a seeded active Consent: conditions, medicines, labs, 30 days, sensitive records left
+  out) and Ezekiel Walter (`SWC-0902`, not linked); Claudio Maria Ponti gets `managingOrganization` = Swasthya.
+  Idempotent, `--dry-run`, reads Synthea records and never writes them. `seed-demo-day.mjs` books the local records.
+- **Search the register by mobile**: all 10 digits (an exact server search), or the last 4 or more.
+
+### Changed
+- **The Patients list is Swasthya's register**: only patients whose `managingOrganization` is Swasthya Clinic
+  (`organization.identifier=…|swasthya-clinic`, still one search, sorted `given,_id`, paged). The Synthea patients
+  are no longer listed. Patients registered in the app now get `managingOrganization` = Swasthya.
+
+### Security
+- **Records from other facilities only through consent, enforced by the proxy for both roles** (spec 10 C,
+  F3 (a)). Any address, search parameter or written body that points at a network patient is refused with 403
+  "Records from other facilities are shared only with the patient's consent" — the network `Patient` itself
+  included, every clinical type, `_has`, transactions and batches entry by entry. Every response is filtered:
+  entries of a network patient (brought in by `_include`, `_revinclude`, a code search or a batch) are dropped and
+  `total` lowered; a single such record is 403. A local Patient's own `link` to the network record is allowed. The
+  doctor's responses are parsed only when they mention a network patient id. Nobody writes a `Consent` through the
+  proxy.
+
 ## [0.14.1] — 2026-11-24 — Busy-day queue and desk reprints
 
 Stage 10b — fixes (spec 10b).

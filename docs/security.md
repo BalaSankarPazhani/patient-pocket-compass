@@ -40,6 +40,16 @@ and what is knowingly not — so nobody mistakes the prototype for a production 
   entry and refused whole at the first failing entry (named); DELETE entries only for `Binary/<id>`. **Responses
   are filtered too**: the desk never receives a resource of a type it can't read, or a non-vital Observation, even
   through an include. The doctor has full read/write except the rules for everyone.
+- **Records from other facilities only through consent (spec 10, D-045).** The challenge's Synthea patients stand
+  for records held at another facility in India's health network (ABDM); Phoenix's shared FHIR tenant stands in for
+  ABDM's gateway. The proxy refuses, for **both roles**, any request that points at a network patient (path, any
+  search parameter — `_id`, `patient`, `subject`, `_has`, chains — or a written body; transactions entry by entry)
+  with 403 "Records from other facilities are shared only with the patient's consent", the network `Patient`
+  itself included. Every response is filtered for both roles: a network Patient, or anything with a reference to
+  one (an `_include`, `_revinclude`, code search or batch can bring them), is dropped and `total` lowered; a single
+  such record is 403. Discovery starts only from the ABHA the patient gives (`POST /api/network/discover`, demo
+  formats `name@sbx` / `91-0000-…`), returns a minimal profile and is audited; the network's index never reaches
+  the browser. Nobody writes a `Consent` through the proxy.
 - **The slip has its own door.** The desk can't read diagnoses or medicines, so the prescription slip (print page,
   checkout summary, counter) comes from `GET /api/slip/<encounterId>`, which the server builds with its own token
   and cuts to what the slip shows (never the complaint or findings). The desk may open only the patient's **latest
