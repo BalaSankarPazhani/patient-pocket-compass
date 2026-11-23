@@ -14,13 +14,25 @@ import {
 } from "lucide-react";
 
 import {
+  acknowledgeCounterNotice,
   clearCounter,
+  counterNoticeSeen,
   openCounterWindow,
   setCounterClinic,
   useCounterConnected,
   useCounterSupported,
 } from "@/hooks/use-counter";
 import { useRole, type Role } from "@/hooks/use-role";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -227,8 +239,49 @@ function CounterConnected() {
 const COUNTER_LABEL = "Counter screen";
 const COUNTER_TITLE = "Open the counter screen (for a second monitor)";
 
+/**
+ * Opening the counter screen: the first time on a device, a notice says where it belongs (on
+ * the desk, facing the patient being served, never in a waiting room) before the window opens.
+ */
+function useOpenCounter(): [() => void, ReactNode] {
+  const [noticeOpen, setNoticeOpen] = useState(false);
+  const open = () => (counterNoticeSeen() ? openCounterWindow() : setNoticeOpen(true));
+  const notice = (
+    <AlertDialog open={noticeOpen} onOpenChange={setNoticeOpen}>
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>Counter screen</AlertDialogTitle>
+          <AlertDialogDescription>
+            Place this screen on the desk, facing the patient you&rsquo;re serving &mdash; not in
+            the waiting room. It shows one patient&rsquo;s details.
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel className="h-11">Cancel</AlertDialogCancel>
+          <AlertDialogAction
+            className="h-11"
+            onClick={() => {
+              acknowledgeCounterNotice();
+              openCounterWindow();
+            }}
+          >
+            Open counter screen
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+  );
+  return [open, notice];
+}
+
+type MenuProps = {
+  items: (Destination | "counter")[];
+  section: Section;
+  onCounter: () => void;
+};
+
 /** The bar's items, icon + label, from 1024 px up. */
-function MenuBar({ items, section }: { items: (Destination | "counter")[]; section: Section }) {
+function MenuBar({ items, section, onCounter }: MenuProps) {
   return (
     <nav aria-label="Main" className="-ml-3 hidden w-full pb-1 lg:block">
       <ul className="flex items-center gap-0.5">
@@ -237,7 +290,7 @@ function MenuBar({ items, section }: { items: (Destination | "counter")[]; secti
             {item === "counter" ? (
               <button
                 type="button"
-                onClick={openCounterWindow}
+                onClick={onCounter}
                 title={COUNTER_TITLE}
                 className={cn(
                   navItem,
@@ -273,7 +326,7 @@ function MenuBar({ items, section }: { items: (Destination | "counter")[]; secti
 }
 
 /** Below 1024 px: the same items, labelled, behind a Menu button. */
-function MenuButton({ items, section }: { items: (Destination | "counter")[]; section: Section }) {
+function MenuButton({ items, section, onCounter }: MenuProps) {
   return (
     <nav aria-label="Main" className="ml-auto lg:hidden">
       <DropdownMenu modal={false}>
@@ -292,7 +345,7 @@ function MenuButton({ items, section }: { items: (Destination | "counter")[]; se
             item === "counter" ? (
               <DropdownMenuItem
                 key="counter"
-                onSelect={openCounterWindow}
+                onSelect={onCounter}
                 className="min-h-11 gap-3 text-base"
               >
                 <MonitorUp className="h-4 w-4" aria-hidden="true" />
@@ -337,6 +390,7 @@ export function AppShell({ children, title }: { children: ReactNode; title?: str
   const name = letterhead.name;
   const shortName = letterhead.shortName || name;
   const items = menuFor(role, counter);
+  const [openCounter, counterNotice] = useOpenCounter();
 
   // head() runs at SSR without the clinic's records; the name replaces "Phoenix" once loaded.
   // React rewrites <title> only when the route's own title string changes.
@@ -367,15 +421,16 @@ export function AppShell({ children, title }: { children: ReactNode; title?: str
               )}
             </span>
           </div>
-          <MenuButton items={items} section={section} />
+          <MenuButton items={items} section={section} onCounter={openCounter} />
 
           <div className="ml-auto flex flex-wrap items-center justify-end gap-x-3 gap-y-1">
             <CounterConnected />
             {hydrated && <SignedIn />}
           </div>
-          <MenuBar items={items} section={section} />
+          <MenuBar items={items} section={section} onCounter={openCounter} />
         </div>
       </header>
+      {counterNotice}
       <KolamStrip />
       {children}
     </div>

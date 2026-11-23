@@ -123,6 +123,7 @@ function Idle({ clinic, now }: { clinic: CounterClinic; now: Date }) {
           {clinic.name}
         </p>
       )}
+      <p className="text-[24px] text-[#6b5650]">For the patient at the desk</p>
       {clinic.tagline && <p className="text-[32px] italic">{clinic.tagline}</p>}
       <h1 className="font-display text-[48px] leading-tight">Welcome</h1>
       <p>{counterDate(now)}</p>
