@@ -32,7 +32,7 @@ flowchart LR
 | Layer | Where | Responsibility |
 |---|---|---|
 | Routes (pages) | `src/routes/` | `/login` (public, noindex: one Sign in form, `src/components/login/sign-in-form.tsx`) · `/verify` (public, noindex: check a prescription's code) · `/tour` (public, noindex: the judges' tour) · `/help` (both roles: the help, no FHIR requests) · `/` Queue (front desk: swimlanes or list; doctor: list) · `/patients` · `/appointments` · `/patient/$id` · `/settings` (doctor) · `/visit/$encounterId/print` (A5 slip, no shell) · `/counter` (patient-facing second screen, no shell, noindex, public) |
-| Server routes | `src/routes/api/` | `fhir/$` (proxy) · `session` (GET who / POST sign in / DELETE sign out) · `login-info` (public: clinic line, configured?, demo accounts — name, username, password — only with `DEMO_SHOW_PASSWORDS=true`) · `slip/$encounterId` (the slip, built with the server's token; `?print=1` records the opening) · `sign/$encounterId` (doctor: sign the prescription) · `verify` (public: valid / changed / unknown) · `network/discover` (both roles: an ABHA → the network patient's minimal profile, audited) |
+| Server routes | `src/routes/api/` | `fhir/$` (proxy) · `session` (GET who / POST sign in / DELETE sign out) · `login-info` (public: clinic line, configured?, demo accounts — name, username, password — only with `DEMO_SHOW_PASSWORDS=true`) · `slip/$encounterId` (the slip, built with the server's token; `?print=1` records the opening) · `sign/$encounterId` (doctor: sign the prescription) · `verify` (public: valid / changed / unknown) · `network/discover` (both roles: an ABHA → the network patient's minimal profile, audited) · `network/otp`, `network/not-this-person` · `consent` (GET status, POST record or decline) · `consent/$consentId/withdraw` · `shared/$patientId` (doctor: the consented records, filtered on the server) |
 | Shell | `src/components/app-shell.tsx` | Top bar with the clinic's name (from its Organization), one menu bar with every destination as icon + label — Queue · Patients · Appointments · Practice (doctor) · Counter screen · Settings (doctor) — behind a **Menu** button below 1024 px, the counter's connected chip, the signed-in person and **Sign out**, kolam strip; sets tab titles "<Page> · <clinic>". The root's `SessionGate` sends anyone signed out to `/login?next=…` |
 | Components | `src/components/patients`, `patient-details`, … | Render rows prepared by the lib layer |
 | FHIR client | `src/lib/fhir-client.ts` | Every URL the browser builds; fetch wrapper; error mapping (`FhirRequestError`, version conflicts) |
@@ -89,6 +89,10 @@ render. All query keys sit under `["patients", …]` or the visit/day keys so sa
   queue query, shared with the queue, to find today's visit. History views and a finished visit's note load only on
   demand. The reminders panel derives everything from these (no request). Parallel GETs rather than one FHIR `batch`:
   see decisions.md D-021.
+- **Records from other facilities (Stage 10)**: nothing for a patient without an ABHA or link. A linked patient adds
+  one request once the Patient is in: the doctor `GET /api/shared/<id>` (once per page opening — never on focus,
+  never prefetched, each one audited), the desk `GET /api/consent?patient=<id>`. Recording or withdrawing a consent
+  refreshes only the Patient and these, not the clinical sections.
 - **Finishing a visit**: one `POST /api/fhir` transaction (note, diagnoses, medicines, the follow-up request,
   Encounter); the saved note goes straight into the cache, and the patient's lists are marked stale (refetched when
   next shown). The visit then waits at **Checkout**.
@@ -180,9 +184,12 @@ only. Lovable's `src/components/ui/*` are restyled through tokens, never edited.
 
 ## 8. Interoperability and consent (future: ABDM)
 
-Not connected in this demo; the patient page says so under Recent visits. In India, records move between
-facilities through the **Ayushman Bharat Digital Mission (ABDM)**, and Phoenix's FHIR R4 data model is chosen so
-that it could join it without remodelling:
+**Simulated in this demo (Stage 10, D-045–D-047).** The challenge's Synthea patients stand for records at another
+facility; Phoenix's server plays the network and the gateway: discovery by the ABHA the patient gives, a demo OTP on
+the patient's side, the patient's choice recorded as a FHIR `Consent` with `Patient.link` (records linked, never
+merged), and the doctor's "From other facilities" panel served by `/api/shared`, which re-checks the Consent and
+filters on the server. The proxy refuses and filters network records for both roles. In India, records move
+between facilities through the **Ayushman Bharat Digital Mission (ABDM)**; for the real thing:
 
 - **ABHA linking at registration.** The patient's ABHA number / address would be verified and stored as a
   `Patient.identifier` (with the ABDM system), alongside the clinic MRN; the duplicate check would then use it.

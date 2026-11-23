@@ -46,6 +46,8 @@ should come back.
    patients). Phoenix records it as an estimate.
 4. Mobile and email are optional. As you type, Phoenix shows **Possible existing patients** with the same name or
    number — check them before creating a duplicate.
+   **Address** and **ABHA address or number** (the patient's health ID) are optional too. In this demo an ABHA looks
+   like `name@sbx`.
 5. **Add photo** (optional): take a picture with the webcam or a phone camera. Tick the consent box — the patient must
    agree. The photo helps the doctor recognise returning patients.
 6. **Show to patient** lets the patient read what you typed and correct spellings before you save.
@@ -88,6 +90,22 @@ name or MRN) and press **Print latest prescription** next to **Edit** — it sho
 opens in a new tab; press **Print**. It is marked **Copy · reprinted** with the time. Older prescriptions are
 available only from the doctor — book an appointment.
 
+### Link an ABHA and ask to share records
+A patient may have records at other hospitals. Phoenix sees them only if the patient agrees.
+1. Save the patient's **ABHA address or number** (**Edit**). The patient page then shows **From other facilities**.
+2. Press **Look for records at other facilities**. If there are some, a card names the hospital, the patient's
+   initial, birth year and what is there. Ask: is this you? **Confirm it's the patient**, or **Not this person**.
+3. **Send the code to the patient**: a 6-digit code appears on the patient's side — the counter screen, or press
+   **Show the patient's phone** (demo: no SMS is sent). It is never on your screen. The patient reads it out; type it
+   in **Enter the code the patient received** and press **Check the code**. Three wrong codes, or 5 minutes: start again.
+4. The patient sees three big choices — **Share all my records**, **Share recent records only** (the last 12
+   months), **Share my details only** — or **Don't share**. Press what they say, then **Patient agreed** (or
+   **Patient declined**). Every choice leaves sensitive records out and lasts 30 days. **Choose in detail…** sets
+   each part, including someone agreeing for the patient (a parent, a son or daughter).
+5. Their address and phone here stay as they are unless the patient asks to copy them.
+
+**Withdraw sharing** on the patient page stops it at once. When sharing has ended, **Ask to share again**.
+
 ### Follow-up calls
 **Appointments → Follow-up calls** lists patients the doctor asked to come back, overdue first, with their mobile
 number. Call them during quiet hours, then press:
@@ -114,6 +132,14 @@ At a glance: who they are, allergies, **Today's vitals against the last visit**,
 lab trends (HbA1c, creatinine, and more), recent visits, and vital-sign charts. **Check during this visit** lists
 rule-based reminders — for example an HbA1c that's overdue or rising. They are simple rules, not advice: verify before
 acting.
+
+### Records from other facilities
+If the patient agreed to share records from another hospital, the patient page shows **From other facilities**:
+their visits, conditions, medicines, lab results and so on — only what they chose, from the period they chose,
+never sensitive records they left out — each with the hospital and date, and until when sharing lasts. These are
+**not part of Swasthya's record**: they are not in your problem list, medicines, reminders, charts, the slip or
+Practice. Copy anything you rely on into your note. **Withdraw sharing** stops it; when sharing has ended, **Ask to
+share again**.
 
 ### Finish the visit
 Press **Finish visit**.
@@ -165,7 +191,11 @@ only here and at the desk.
 - The front desk never sees diagnoses, medicines or notes; the server refuses them, whatever the screen shows.
 - The counter screen never shows a diagnosis.
 - Photos need the patient's consent.
-- Records from other hospitals arrive only with the patient's consent (ABHA) — not connected in this demo.
+- Records from other hospitals are shown only with the patient's consent, only to the doctor, only what they chose,
+  for treatment and for a limited time; every look is recorded. The patient can withdraw at any time. They never
+  count in the clinic's statistics.
+- In this demo the other hospital is simulated: the challenge's Synthea patients stand for records held elsewhere in
+  India's health network (ABDM), and ABHAs end in `@sbx`.
 
 ---
 
@@ -184,9 +214,17 @@ Phoenix is an EHR for a one-doctor clinic in India — the fictional **Swasthya 
 5. Back as the front desk: **Checkout**, then **Print prescription** — a letterhead, the medicines in plain words, a signature and a
    verification code. Check the code at **/verify**.
 6. As the doctor: **Practice** — 60 days of clinic history in charts.
-7. Open your browser's network tab on the queue: **one request** for the whole day, compressed.
+7. **Records from other facilities, only with consent (2 minutes).** As the front desk, register **Eliseo Nader**
+   as a walk-in with the address *Auroville, Tamil Nadu 605101* and ABHA `eliseo.nader@sbx`. On his page press
+   **Look for records at other facilities** → **Confirm it's the patient** → **Send the code to the patient**, read
+   the code off the counter screen (**Counter screen** in the menu), type it in, and press **Share recent records
+   only** → **Patient agreed**. His address stays Auroville. As the doctor, open him: **From other facilities**, then
+   **Withdraw sharing**. Clarinda O'Connell already shares hers.
+8. Open your browser's network tab on the queue: **one request** for the whole day, compressed.
 
 **What is real FHIR:** every record is a standard FHIR R4 resource on the challenge server — Patient, Appointment,
 Encounter, Observation, Condition, MedicationRequest, ServiceRequest, DocumentReference, Invoice, Provenance,
-AuditEvent. **What is simulated:** ABHA/ABDM record sharing, the demo payment QR (it pays no one) and the demo
+AuditEvent. **What is simulated:** the health network — the challenge's Synthea patients stand for another hospital's records,
+reached only through the patient's consent (stored as a FHIR `Consent`, enforced by the server), with demo ABHAs and
+a demo code instead of ABDM's gateway and SMS — the demo payment QR (it pays no one) and the demo
 signature (an invented scribble).

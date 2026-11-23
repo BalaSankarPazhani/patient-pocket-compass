@@ -370,3 +370,21 @@ network `Patient` included. Swasthya's register is `managingOrganization` = Swas
 the network record (`Patient.link`, type `seealso`), never merged: each keeps its own address. **Consequence:** the
 Week 1 "list all patients" is met by Swasthya's register; judges meet the network through the consent story
 (Clarinda is seeded; Eliseo Nader can be linked at the desk); the shared tenant stands in for ABDM's gateway.
+
+## D-046 — Consent is a FHIR `Consent`, enforced in the proxy and in `/api/shared` (2026-11-24)
+**Decision (spec 10 E–G):** the patient's choice is an R4 `Consent` (scope patient-privacy, category LOINC
+59284-0, `provision` permit for v3-ActReason TREAT, Swasthya as recipient, `class` = the resource types,
+`dataPeriod`, `period`, a nested `deny` of curated sensitive codes; performer the patient or a `RelatedPerson`),
+written only by `POST /api/consent` in one transaction with `Patient.link` and the ticked details. Three presets
+(all · last 12 months · details only), each leaving sensitive records out, for 30 days, agreed by the patient; the
+detailed screen for anything else. The demo OTP is stateless on the server: HMAC-signed challenge and proof tokens,
+wrong tries counted as AuditEvents. The doctor's view is server-side: `/api/shared` re-checks the Consent on every
+call and returns display rows, never FHIR resources. **Consequence:** the browser can never widen a consent; expiry
+follows the server clock (a browser clock shift doesn't simulate it); one request and one AuditEvent per opening.
+
+## D-047 — Shared records stay out of the clinic's record and its statistics (2026-11-24)
+The patient consented to *treatment at Swasthya*, not to analysis. **Decision (spec 10 F2):** shared records appear
+only in the "From other facilities" panel, labelled with facility and date ("Not part of Swasthya's record"); they
+are never merged into problems, medicines, reminders, vitals charts, the slip or the dashboard (the dashboard is
+anchored on Swasthya's Appointments, D-036, and the proxy drops network records anyway). Anything the doctor relies
+on is copied into her own note, which is Swasthya's.

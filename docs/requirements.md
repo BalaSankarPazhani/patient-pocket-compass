@@ -87,7 +87,9 @@ accessible · visual design and UX · business use case. Submission includes a d
 | CL-45 | In-app help for both roles (`/help`): task-based text from `docs/help/help.md`, the role's own section first, the other role's on request; a ? link beside each main page's title and in the Finish visit and Checkout panels opens the right task | Done (unreleased) | 10a |
 | CL-46 | A public 10-minute tour for judges (`/tour`), linked from the sign-in page and the README | Done (unreleased) | 10a |
 | CL-47 | The front desk reprints a patient's latest prescription from the patient page (**Print latest prescription**, with the visit's date), shown only when that latest finished visit is the clinic's own; recorded and labelled like any reprint (CL-38) | Done (unreleased) | 10b |
-| CL-48 | Records from other facilities reach Phoenix only with the patient's consent, enforced by the server for both roles; the patient starts discovery with their ABHA (demo formats); every network step is audited | Part 1 done (unreleased): network, discovery endpoint, enforcement, register | 10 |
+| CL-48 | Records from other facilities reach Phoenix only with the patient's consent, enforced by the server for both roles; the patient starts discovery with their ABHA (demo formats); every network step is audited | Done (unreleased) | 10 |
+| CL-49 | The desk links a patient's ABHA: discover, confirm, a demo OTP shown only on the patient's side (3 tries, 5 minutes), then the patient's choice — Share all · recent (12 months) · details only · Don't share, or in detail (details, record types, sensitive left out, from, for how long, a guardian) — recorded in one transaction as a FHIR `Consent`, `Patient.link` and the ticked details | Done (unreleased) | 10 |
+| CL-50 | The doctor sees "From other facilities" for a consenting patient: only the consented types, period and non-sensitive records, labelled with facility and date, separate from the clinic's record and statistics; withdrawal (desk or doctor), expiry ("Sharing ended … ask again") | Done (unreleased) | 10 |
 
 ## 5. Non-functional requirements
 
@@ -110,8 +112,10 @@ ServiceRequests on the visit only), electronic prescriptions (the slip is printe
 DSC), medicine stock, brand names,
 drug-interaction and dose checks (by weight, age or kidney function), paediatric dosing, SMS/WhatsApp reminders,
 multi-clinic, offline mode, Tamil and other localisation (planned later; the UI font already supports Tamil).
-**ABHA / ABDM** (health ID linking, consent-based exchange with other facilities) is not connected in this demo;
-the patient page says so under Recent visits, and architecture.md §8 describes how it would fit.
+**Real ABHA / ABDM** is not connected: Phoenix simulates the network on its own server (D-045) — demo ABHAs
+(`…@sbx`), a demo OTP shown on the patient's side instead of an SMS, consent captured at the counter instead of the
+patient's consent manager. Emergency ("break-glass") access, sharing Swasthya's records out, and per-visit
+(care-context) selection are out of scope (roadmap.md).
 
 ### Known limitations
 

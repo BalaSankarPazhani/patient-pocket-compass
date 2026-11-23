@@ -60,7 +60,10 @@ Photos must be published to production **before** `seed-photos.mjs --apply` (the
 
 - **T-7 (Nov 25):** demo-ready build live. After this only fixes.
 - **T-1 (Dec 1):** record the demo video; README and docs final; clean the tenant (no `ZZTest`, no stale demo
-  days); no publishing after this until after the demo.
+  days); no publishing after this until after the demo. Patients linked to a network record (tour runs, tests) take
+  the network's name when the patient agrees to copy it, so a `ZZTest` name may be gone: find them by
+  `Patient?link=Patient/<network id>` (script, server token) and delete them with their Consents, RelatedPersons and
+  AuditEvents by id — never Clarinda (`SWC-0901`).
 - **Dec 2 evening:** submit the form (hard deadline Dec 3, 10:29 IST).
 - **Demo day, morning:** history: `seed-demo-history.mjs --clear`, then `seed-demo-history.mjs`, so the 30 days
   end yesterday (or do it on Dec 2); check the cast is there (`seed-demo-patients.mjs` and `seed-network-cast.mjs` report all `unchanged`; Clarinda's

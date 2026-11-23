@@ -50,6 +50,16 @@ and what is knowingly not — so nobody mistakes the prototype for a production 
   such record is 403. Discovery starts only from the ABHA the patient gives (`POST /api/network/discover`, demo
   formats `name@sbx` / `91-0000-…`), returns a minimal profile and is audited; the network's index never reaches
   the browser. Nobody writes a `Consent` through the proxy.
+- **Consent, then only what it allows (spec 10 D–G, D-046).** Linking needs the patient to prove the ABHA with a
+  6-digit code (demo: shown only on the patient view; 5 minutes; 3 wrong tries counted on the server, so replaying an
+  old challenge gains nothing; challenge and proof are HMAC-signed tokens, the code itself is never in them). The
+  consent is recorded by `POST /api/consent` with the server's token, in one transaction (Consent, link, the ticked
+  details, AuditEvent). The doctor's records come only from `GET /api/shared/<patient>` (doctor only), which re-reads
+  the Consent on every call — active, purpose treatment, inside its period, by the **server's** clock — and fetches
+  only the permitted types and data period, dropping denied (sensitive) codes on the server. Each opening is an
+  AuditEvent with purpose TREAT. Withdrawal (either role) sets the Consent inactive and ends its period now; the
+  link stays. **Purpose limitation (D-047):** shared records never enter Swasthya's own lists, reminders, charts,
+  slip or the Practice dashboard (which reads only Swasthya's Appointments and Encounters).
 - **The slip has its own door.** The desk can't read diagnoses or medicines, so the prescription slip (print page,
   checkout summary, counter) comes from `GET /api/slip/<encounterId>`, which the server builds with its own token
   and cuts to what the slip shows (never the complaint or findings). The desk may open only the patient's **latest
@@ -147,7 +157,7 @@ and what is knowingly not — so nobody mistakes the prototype for a production 
 | Shared tenant between dev and prod | Test data visible to judges | `ZZTest` naming, demo tags, cleanup before demo | Separate tenants per environment |
 | No audit trail of ordinary writes: slip openings (AuditEvent) and signatures (Provenance) are recorded since Stage 8, other writes are not; there is no screen to read the AuditEvents | Most changes can't be attributed | Two shared demo accounts anyway | `AuditEvent` / `Provenance` on every write; an audit-log screen |
 | The signature is the clinic's HMAC, not a legal e-signature (§4) | A copy of a genuine slip verifies; whoever holds `SIGNING_SECRET` can sign | Demo; the slip says "Digitally signed", `/verify` exposes nothing clinical | Aadhaar eSign or a DSC with the doctor's own key |
-| No consent model | — | Synthetic data | `Consent` resources, purpose-of-use |
+| **Consent captured at the counter (spec 10)**: the desk presses what the patient says; the "OTP" is shown on the patient view, not sent to their phone; the consent is a FHIR `Consent` written by Phoenix's server, not a signed artefact from the patient's consent manager | Whoever has the desk login could record a consent the patient didn't give | Demo network only (Synthea records); every step is audited (discover, OTP tries, consent, each opening, withdrawal) | ABDM: OTP to the patient's phone, consent approved in their PHR/consent manager, signed consent artefacts, HIU/HIP integration |
 | Clinical free text: visit notes, free-text diagnoses and medicines are stored as typed | Real patient details could be typed into a shared demo tenant whose passwords are public | Synthetic data only — never type real patients' details, in testing or in the demo | Authenticated, audited writes; a real tenant per clinic |
 | Patient photos: the cast's are public files; photos taken in Phoenix are `Binary`s, served by the proxy to signed-in staff only (since Stage 8) — but the demo passwords are public | Anyone who signs in with the demo passwords can fetch them (by id) | Cast photos are AI-generated faces of non-existent people; photos taken in the app are of test patients only (`ZZTest`), never real people, and are stored only with the consent box ticked | Per-user accounts; photos only for staff of that clinic |
 | **Dictation audio** (notes, and since 07 G the medicines) goes to the browser vendor's speech service (Chrome/Edge: Google/Microsoft) when the doctor taps the mic | Spoken clinical details leave the clinic, outside Phoenix's control | Demo data only — never dictate real patients; the button says so in its tooltip and is hidden where the browser has no speech recognition | On-device or self-hosted speech recognition under a data-processing agreement |

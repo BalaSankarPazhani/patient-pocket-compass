@@ -1,5 +1,10 @@
 # Phoenix — clinic EHR on FHIR R4
 
+> **Working assumption for the demo:** the challenge's Synthea patients stand for records held at another facility in
+> India's health network (ABDM), and Swasthya Clinic sees them only through the precise consent the patient gives —
+> for treatment, for a limited time. **Their records appear only with consent — the
+> [tour](https://phoenix-clinic.lovable.app/tour) shows how (2 minutes).**
+
 Phoenix runs the outpatient day of **Swasthya Clinic, Pondicherry**: a queue home page, appointments and walk-ins
 with daily tokens, check-in through to the doctor, and an at-a-glance patient view — all stored as FHIR R4
 resources (Patient, Appointment, Encounter, Observation, Condition, MedicationRequest) on the Medblocks challenge

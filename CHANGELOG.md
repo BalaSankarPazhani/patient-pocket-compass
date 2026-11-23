@@ -5,8 +5,9 @@ Versions are per stage (0.x while in the challenge). Dates are IST.
 
 ## [Unreleased]
 
-Stage 10 — records from other facilities, only with the patient's consent (spec 10). Part 1: the simulated
-network, the seed, server enforcement and the register.
+Stage 10 — records from other facilities, only with the patient's consent (spec 10): the simulated network, the
+seed, server enforcement and the register (Part 1); ABHA, demo OTP and the consent screen (Part 2); the doctor's
+shared panel, withdrawal, expiry and audit (Part 3).
 
 ### Added
 - **A simulated health network** (D-045). The challenge's 10 Synthea patients stand for records held at another
@@ -23,6 +24,28 @@ network, the seed, server enforcement and the register.
   Idempotent, `--dry-run`, reads Synthea records and never writes them. `seed-demo-day.mjs` books the local records.
 - **Search the register by mobile**: all 10 digits (an exact server search), or the last 4 or more.
 
+- **ABHA on the patient form** (Part 2): optional **ABHA address or number** (demo `name@sbx` or `91-0000-…`; a
+  real-looking `@abdm` is refused with "Demo: use name@sbx"), stored as an identifier
+  `https://phoenix-clinic.lovable.app/id/abha-demo`; and an optional **Address** line.
+- **Look for records at other facilities** (patient page, for a patient with an ABHA): the found card (initial,
+  birth year, sex, counts, years), **Confirm it's the patient** / **Not this person** (logged).
+- **Demo OTP**: a 6-digit code shown only on the patient view — "Patient's phone (demo — no SMS is sent)" on the
+  counter screen, or the same-screen view — never on the staff screen; 5 minutes, 3 tries, then start again.
+- **The consent screen** (spec 10 E): on the counter (or the same-screen view) with the staff copy on the desk —
+  **Share all my records**, **Share recent records only** (12 months), **Share my details only**, **Don't share**,
+  and **Choose in detail…** (details to copy, record types, leave out sensitive records, from, for how long, who
+  agrees — the patient or someone for them). **Patient agreed** writes one transaction: `Consent`, a `RelatedPerson`
+  for a guardian, `Patient.link` (`seealso`), the ticked details (the local address stays), an AuditEvent.
+  **Patient declined** writes only an AuditEvent.
+- **From other facilities** for the doctor (Part 3): the consented records only — types, period, sensitive left
+  out — each with the facility and date, "Shared by the patient · for treatment · until …", separate from
+  Swasthya's record ("Not part of Swasthya's record. Copy anything you rely on into your note."). Served by
+  `GET /api/shared/<id>`, which re-checks the Consent every call; one request and one AuditEvent per opening.
+- **Withdraw sharing** (desk or doctor) and expiry: "Sharing ended on … — ask the patient to share again", with
+  **Ask to share again** (no new code for a linked patient).
+- Help: "Link an ABHA and ask to share records" (desk), "Records from other facilities" (doctor), privacy, and a tour
+  step; the README states the working assumption (D-045–D-047).
+
 ### Changed
 - **The Patients list is Swasthya's register**: only patients whose `managingOrganization` is Swasthya Clinic
   (`organization.identifier=…|swasthya-clinic`, still one search, sorted `given,_id`, paged). The Synthea patients
@@ -37,6 +60,8 @@ network, the seed, server enforcement and the register.
   `total` lowered; a single such record is 403. A local Patient's own `link` to the network record is allowed. The
   doctor's responses are parsed only when they mention a network patient id. Nobody writes a `Consent` through the
   proxy.
+- Recent visits no longer says ABDM is "not connected"; it says other facilities' records appear in their own
+  panel, only with consent.
 
 ## [0.14.1] — 2026-11-24 — Busy-day queue and desk reprints
 
