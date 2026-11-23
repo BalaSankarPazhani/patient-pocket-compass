@@ -72,8 +72,19 @@ describe("updatePatient", () => {
 describe("patient search", () => {
   it("asks only for the fields the list shows", () => {
     const url = new URL(buildPatientSearchUrl("ma"), "http://x");
-    expect(url.searchParams.get("_elements")).toBe("name,gender,birthDate,photo");
+    expect(url.searchParams.get("_elements")).toBe("name,gender,birthDate,photo,identifier");
     expect(url.searchParams.get("name")).toBe("ma");
+    expect(url.searchParams.get("_sort")).toBe("given,_id");
+  });
+
+  it("searches the MRN for SWC-…, with or without the dash, and the name otherwise", () => {
+    const params = (term: string) => new URL(buildPatientSearchUrl(term), "http://x").searchParams;
+    expect(params("swc412").get("identifier")).toBe(
+      "https://phoenix-clinic.lovable.app/mrn|SWC-0412",
+    );
+    expect(params("SWC-0412").get("name")).toBeNull();
+    expect(params("SWC-").get("identifier")).toBeNull();
+    expect(params("Swathi").get("name")).toBe("Swathi");
   });
 });
 

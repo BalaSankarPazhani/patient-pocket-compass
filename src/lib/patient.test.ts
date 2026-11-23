@@ -12,6 +12,8 @@ import {
   patientEmail,
   patientMobile,
   patientMrn,
+  patientSearchTerm,
+  birthAndAgeText,
   patientPhotoSrc,
   buildPatientPhotoTransaction,
   buildPatientResource,
@@ -370,6 +372,30 @@ describe("contact details", () => {
     expect(edit.safeParse({ ...values, mobile: "5000000102" }).success).toBe(false);
     expect(edit.safeParse({ ...values, mobile: "9876543210" }).success).toBe(true);
     expect(createPatientFormSchema("2026-11-18").safeParse(values).success).toBe(false);
+  });
+
+  it("tells an MRN search from a name search", () => {
+    expect(patientSearchTerm(" SWC-0412 ")).toEqual({ by: "mrn", value: "SWC-0412" });
+    expect(patientSearchTerm("swc412")).toEqual({ by: "mrn", value: "SWC-0412" });
+    expect(patientSearchTerm("Swc-7")).toEqual({ by: "mrn", value: "SWC-0007" });
+    expect(patientSearchTerm("SWC")).toBeNull();
+    expect(patientSearchTerm("")).toBeNull();
+    expect(patientSearchTerm("Swathi")).toEqual({ by: "name", value: "Swathi" });
+    expect(patientSearchTerm("SWC-04123")).toEqual({ by: "name", value: "SWC-04123" });
+  });
+
+  it("writes the date of birth with the age", () => {
+    const exact: FhirPatient = { resourceType: "Patient", birthDate: "1984-03-12" };
+    expect(birthAndAgeText(exact, "2026-11-23")).toBe("12 Mar 1984 · 42 y");
+    const estimated: FhirPatient = {
+      resourceType: "Patient",
+      birthDate: "1967",
+      _birthDate: {
+        extension: [{ url: BIRTHDATE_ESTIMATED_URL, valueBoolean: true }],
+      },
+    };
+    expect(birthAndAgeText(estimated, "2026-11-23")).toBe("about 1967 · ~59 y");
+    expect(birthAndAgeText({ resourceType: "Patient" }, "2026-11-23")).toBe("—");
   });
 
   it("reads the clinic MRN, and nothing for other identifiers", () => {

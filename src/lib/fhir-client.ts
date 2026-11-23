@@ -1,5 +1,11 @@
 import type { FhirObservation } from "./clinical";
-import { isSubsetted, patientVersionId, type FhirPatient } from "./patient";
+import {
+  MRN_SYSTEM,
+  isSubsetted,
+  patientSearchTerm,
+  patientVersionId,
+  type FhirPatient,
+} from "./patient";
 import { isFollowUp, type FhirAppointment, type FhirEncounter } from "./visits";
 import type { VisitRecord } from "./visit-record";
 
@@ -131,10 +137,10 @@ export interface PatientPage {
 }
 
 /** Fields the patient list shows. id and meta always come back. Never save these results. */
-const LIST_ELEMENTS = "name,gender,birthDate,photo";
+const LIST_ELEMENTS = "name,gender,birthDate,photo,identifier";
 
 /**
- * The patient list search, in a fixed order. HAPI pages this search by `_offset`, running it
+ * The patient list search (by name, or by MRN for "SWC-…", spec 09c E), in a fixed order. HAPI pages this search by `_offset`, running it
  * again for every page, so without `_sort` pages overlap and patients go missing (spec 09c D:
  * 473 rows, 395 unique). Measured on the tenant: `given,_id` pages cleanly; any sort with both
  * `family` and `given` silently returns 44 of 473; `family,_id` puts everyone without a family
@@ -146,8 +152,9 @@ export function buildPatientSearchUrl(name: string): string {
     _sort: "given,_id",
     _elements: LIST_ELEMENTS,
   });
-  const term = name.trim();
-  if (term) params.set("name", term);
+  const term = patientSearchTerm(name);
+  if (term?.by === "name") params.set("name", term.value);
+  if (term?.by === "mrn") params.set("identifier", `${MRN_SYSTEM}|${term.value}`);
   return `${PROXY}/Patient?${params.toString()}`;
 }
 

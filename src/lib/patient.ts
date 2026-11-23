@@ -412,6 +412,21 @@ export function patientMrn(patient: Pick<FhirPatient, "identifier">): string | n
   return patient.identifier?.find((i) => i.system === MRN_SYSTEM)?.value ?? null;
 }
 
+/**
+ * What the patient list's search box asks for (spec 09c E): an MRN — "SWC-0412", "swc412",
+ * "SWC-412" — searches the identifier (exact, padded to four digits); "SWC" or "SWC-" alone
+ * searches nothing yet; anything else searches the name.
+ */
+export function patientSearchTerm(
+  input: string,
+): { by: "mrn"; value: string } | { by: "name"; value: string } | null {
+  const term = input.trim();
+  if (!term) return null;
+  const mrn = /^swc-?(\d{0,4})$/i.exec(term);
+  if (mrn) return mrn[1] ? { by: "mrn", value: `SWC-${mrn[1].padStart(4, "0")}` } : null;
+  return { by: "name", value: term };
+}
+
 /** The patient's mobile number as stored (e.g. "+919876543210"), or null. */
 export function patientMobile(patient: FhirPatient): string | null {
   return patient.telecom?.find(isMobile)?.value ?? null;
@@ -600,6 +615,13 @@ export function patientAgeText(patient: FhirPatient, today: string = todayIso())
   const age = ageInYears(patient.birthDate, today);
   if (age === null) return null;
   return isBirthDateEstimated(patient) ? `~${age}` : String(age);
+}
+
+/** "12 Mar 1984 · 42 y", or "about 1967 · ~59 y" for an estimate; "—" when unknown. */
+export function birthAndAgeText(patient: FhirPatient, today: string = todayIso()): string {
+  const born = formatBirthDate(patient.birthDate, isBirthDateEstimated(patient));
+  const age = patientAgeText(patient, today);
+  return age === null ? born : `${born} · ${age} y`;
 }
 
 // ---------------------------------------------------------------------------------------------
