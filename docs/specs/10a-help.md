@@ -68,6 +68,17 @@ puts it in the app, checks every word against the real screens, and fixes three 
 CHANGELOG, requirements.md (help, tour), README (tour link), AGENTS.md: *"When a change renames a button or changes a
 flow, update `docs/help/help.md` in the same branch."*
 
+## Task F — Counter screen privacy (Bala, 23 Nov)
+
+1. `docs/help/help.md`: replace "The counter screen (optional)" with Claudio's paragraph; in the tour don't suggest a
+   waiting-room display.
+2. Opening **Counter screen** shows a one-time notice per device before the window opens: "Place this screen on the
+   desk, facing the patient you're serving — not in the waiting room. It shows one patient's details."
+   **[Open counter screen] [Cancel]**. Remember the acknowledgement per device (localStorage in try/catch).
+3. The `/counter` idle view adds a small line under the clinic name: "For the patient at the desk".
+4. security.md: the counter screen is for one patient at the desk; a waiting-room display must never show it
+   (DPDP Act 2023 / medical confidentiality, not HIPAA).
+
 ## Verification
 
 Tests, tsc, build; lint ≤ 22. Screenshots: `/help` as each role at 1280 and 375, `/tour`, the login link, two context
