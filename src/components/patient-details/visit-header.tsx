@@ -1,9 +1,11 @@
+import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { CheckCheck, DoorOpen, Loader2, LogOut, TriangleAlert } from "lucide-react";
+import { CheckCheck, DoorOpen, Loader2, LogOut, Pencil, TriangleAlert } from "lucide-react";
 
 import { sourceAnchor } from "@/components/patient-details/reveal";
 import { SectionError } from "@/components/patient-details/section-state";
 import { PatientAvatar } from "@/components/patients/patient-avatar";
+import { PatientFormDialog } from "@/components/patients/patient-form-dialog";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { StageChip } from "@/components/visits/stage-chip";
@@ -18,6 +20,7 @@ import {
   patientDisplayName,
   patientEmail,
   patientMobile,
+  patientMrn,
   tokenInitials,
   type FhirPatient,
 } from "@/lib/patient";
@@ -124,6 +127,7 @@ export function PatientHeader({ patientId, visit, now }: HeaderProps) {
   // allergies line only mounts then); the line's own useQuery shares this request. Doctor only:
   // the front desk can't read allergies (spec 08 B2).
   useQuery({ ...allergiesQuery(patientId), enabled: role === "doctor" });
+  const [editing, setEditing] = useState(false);
 
   if (query.error) {
     return (
@@ -160,6 +164,7 @@ export function PatientHeader({ patientId, visit, now }: HeaderProps) {
   const age = patientAgeText(patient);
   const mobile = patientMobile(patient);
   const email = patientEmail(patient);
+  const mrn = patientMrn(patient);
 
   return (
     <section
@@ -172,11 +177,7 @@ export function PatientHeader({ patientId, visit, now }: HeaderProps) {
       <div className="flex flex-wrap items-start gap-x-5 gap-y-4">
         <PatientAvatar patient={patient} size="lg" />
         <div className="min-w-0 flex-1">
-          {!visit && (
-            <p className="eyebrow">
-              Patient · <span className="break-all normal-case tracking-normal">{patientId}</span>
-            </p>
-          )}
+          {mrn && <p className="eyebrow tabular-nums">{mrn}</p>}
           <h1 className="font-display text-3xl leading-tight tracking-tight text-foreground sm:text-4xl">
             {name}
           </h1>
@@ -191,6 +192,15 @@ export function PatientHeader({ patientId, visit, now }: HeaderProps) {
             </p>
           )}
         </div>
+        {/* Both roles edit demographics here (spec 09c F); the dialog loads its own fresh copy. */}
+        <Button
+          variant="outline"
+          className="h-11 px-4 text-base"
+          onClick={() => setEditing(true)}
+          aria-label={`Edit ${name}`}
+        >
+          <Pencil /> Edit
+        </Button>
         {visit && (
           <div className="flex basis-full items-center gap-3 sm:basis-auto sm:flex-col sm:items-end sm:gap-1.5">
             <span className="font-display text-4xl leading-none text-foreground">
@@ -271,6 +281,7 @@ export function PatientHeader({ patientId, visit, now }: HeaderProps) {
       )}
 
       {role === "doctor" && <AllergiesLine patientId={patientId} />}
+      <PatientFormDialog open={editing} onOpenChange={setEditing} patientId={patientId} />
     </section>
   );
 }

@@ -198,7 +198,6 @@ function BookFollowUpForm({
   return (
     <div className="space-y-5">
       <DialogHeader>
-        <p className="eyebrow">PUT Appointment (proposed → booked)</p>
         <DialogTitle className="font-display text-2xl tracking-tight">
           Book follow-up{name ? ` · ${name}` : ""}
         </DialogTitle>

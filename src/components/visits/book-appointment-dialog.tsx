@@ -166,7 +166,6 @@ function BookingForm({
   return (
     <form onSubmit={onSubmit} noValidate className="space-y-6">
       <DialogHeader>
-        <p className="eyebrow">POST Appointment{type === "walk-in" ? " + Encounter" : ""}</p>
         <DialogTitle className="font-display text-2xl tracking-tight">Book appointment</DialogTitle>
         <DialogDescription>
           {type === "walk-in"

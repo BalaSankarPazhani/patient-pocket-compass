@@ -4,6 +4,7 @@ import {
   binaryImageUrl,
   FhirRequestError,
   buildPatientSearchUrl,
+  clinicMessage,
   isVersionConflict,
   updatePatient,
 } from "./fhir-client";
@@ -104,5 +105,21 @@ describe("binaryImageUrl (spec 07 F3)", () => {
     expect(binaryImageUrl("https://evil.example/Binary/1")).toBeNull();
     expect(binaryImageUrl("Patient/1")).toBeNull();
     expect(binaryImageUrl(null)).toBeNull();
+  });
+});
+
+describe("clinicMessage (spec 09c F: no internal ids on screen)", () => {
+  it("drops HAPI codes, record references and ids from server messages", () => {
+    expect(
+      clinicMessage(
+        "HAPI-0989: Trying to update Patient/8f2c1d9e-1111-4222-8333-944455556666/_history/3 but this is not the current version",
+      ),
+    ).toBe("Trying to update the record but this is not the current version");
+    expect(clinicMessage("Failed in partition 'd012e8fb-bc19-4519-885e-669100026505-2'")).toBe(
+      "Failed in partition '…'",
+    );
+    expect(clinicMessage("Your role can't read Condition.")).toBe(
+      "Your role can't read Condition.",
+    );
   });
 });

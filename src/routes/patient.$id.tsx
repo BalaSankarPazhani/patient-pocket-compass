@@ -143,7 +143,7 @@ function PatientDetailsPage() {
             <UserX className="mx-auto h-8 w-8 text-muted-foreground" />
             <h1 className="mt-3 font-display text-2xl text-foreground">Patient not found</h1>
             <p className="mt-1 text-sm text-muted-foreground">
-              There's no patient with id <span className="font-mono">{id}</span> on the FHIR server.
+              This patient isn't in the register. The link may be old, or the record was removed.
             </p>
           </div>
         </main>

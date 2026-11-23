@@ -37,13 +37,27 @@ interface OperationOutcome {
   issue?: { severity?: string; diagnostics?: string; details?: { text?: string } }[];
 }
 
+/**
+ * A server message as the clinic may see it (spec 09c F): no HAPI codes, no record references
+ * ("Patient/123", with any _history) and no ids (UUIDs, which can include internal partition ids).
+ */
+export function clinicMessage(text: string): string {
+  return text
+    .replace(/\bHAPI-\d+:\s*/g, "")
+    .replace(/\b[A-Z][A-Za-z]+\/[A-Za-z0-9\-.]{1,64}(\/_history\/[A-Za-z0-9\-.]+)?/g, "the record")
+    .replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(-\d+)?/gi, "…")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
 function outcomeMessage(body: unknown): string | null {
   if (!body || typeof body !== "object") return null;
   const outcome = body as Partial<OperationOutcome>;
   if (outcome.resourceType !== "OperationOutcome") return null;
   const messages = (outcome.issue ?? [])
     .map((i) => i.diagnostics || i.details?.text)
-    .filter((m): m is string => Boolean(m));
+    .filter((m): m is string => Boolean(m))
+    .map(clinicMessage);
   return messages.length ? messages.join(" ") : null;
 }
 
