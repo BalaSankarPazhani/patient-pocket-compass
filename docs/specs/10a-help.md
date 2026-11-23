@@ -112,7 +112,7 @@ Screenshots in `docs/specs/10a-screens/`.
 
 ### Task 0 — three 9c fixes
 
-1. **Missing MRNs — the data was fine.** All 463 clinic patients on the tenant have an `SWC-` MRN (only the 10
+1. **Missing MRNs — the data was fine.** All 462 clinic patients on the tenant have an `SWC-` MRN (only the 10
    Synthea patients and Claudio Maria Ponti have none). HAPI counts `_include`d resources against `_count` and drops
    what doesn't fit **without a `next` link**: the call list's search at `_count=100` returned 58 follow-ups + 42 of
    their 47 patients = 100. The 5 left out (Marie Josephine, P. Revathi, E. Lakshmi, L. Muthu, Manoj Kurian) fell back
