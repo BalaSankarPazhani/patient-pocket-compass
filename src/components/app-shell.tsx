@@ -4,6 +4,7 @@ import { Link, useLocation } from "@tanstack/react-router";
 import {
   BarChart3,
   CalendarDays,
+  CircleHelp,
   ClipboardList,
   LogOut,
   Menu,
@@ -87,13 +88,13 @@ function KolamStrip() {
 const navItem = "inline-flex min-h-11 items-center gap-2 rounded-full px-3 text-base";
 const focusRing = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F3E3CF]";
 
-export type Section = "queue" | "patients" | "appointments" | "practice" | "settings";
+export type Section = "queue" | "patients" | "appointments" | "practice" | "settings" | "help";
 
 type Destination = {
   value: Section;
   label: string;
   icon: LucideIcon;
-  to: "/" | "/patients" | "/appointments" | "/practice" | "/settings";
+  to: "/" | "/patients" | "/appointments" | "/practice" | "/settings" | "/help";
   doctorOnly?: boolean;
 };
 
@@ -129,8 +130,11 @@ const SETTINGS: Destination = {
 
 /**
  * The menu bar in order (spec 09c A): Queue · Patients · Appointments · Practice · Counter
- * screen · Settings. "counter" opens the counter window instead of navigating.
+ * screen · Settings · Help (10a). "counter" opens the counter window instead of navigating.
  */
+// The help (spec 10a B): both roles, at the end.
+const HELP: Destination = { value: "help", label: "Help", icon: CircleHelp, to: "/help" };
+
 const MENU: (Destination | "counter")[] = [
   QUEUE,
   PATIENTS,
@@ -138,6 +142,7 @@ const MENU: (Destination | "counter")[] = [
   PRACTICE,
   "counter",
   SETTINGS,
+  HELP,
 ];
 
 function menuFor(role: Role | null, counter: boolean): (Destination | "counter")[] {
@@ -152,6 +157,7 @@ function sectionFor(pathname: string, from: unknown): Section {
   if (pathname.startsWith("/appointments")) return "appointments";
   if (pathname.startsWith("/practice")) return "practice";
   if (pathname.startsWith("/settings")) return "settings";
+  if (pathname.startsWith("/help")) return "help";
   if (pathname.startsWith("/patient/") && (from === "patients" || from === "appointments")) {
     return from;
   }

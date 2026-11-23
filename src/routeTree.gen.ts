@@ -12,10 +12,12 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AppointmentsRouteImport } from './routes/appointments'
 import { Route as CounterRouteImport } from './routes/counter'
+import { Route as HelpRouteImport } from './routes/help'
 import { Route as LoginRouteImport } from './routes/login'
 import { Route as PatientsRouteImport } from './routes/patients'
 import { Route as PracticeRouteImport } from './routes/practice'
 import { Route as SettingsRouteImport } from './routes/settings'
+import { Route as TourRouteImport } from './routes/tour'
 import { Route as VerifyRouteImport } from './routes/verify'
 import { Route as ApiLoginInfoRouteImport } from './routes/api/login-info'
 import { Route as ApiSessionRouteImport } from './routes/api/session'
@@ -42,6 +44,11 @@ const CounterRoute = CounterRouteImport.update({
   path: '/counter',
   getParentRoute: () => rootRouteImport,
 } as any)
+const HelpRoute = HelpRouteImport.update({
+  id: '/help',
+  path: '/help',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const LoginRoute = LoginRouteImport.update({
   id: '/login',
   path: '/login',
@@ -60,6 +67,11 @@ const PracticeRoute = PracticeRouteImport.update({
 const SettingsRoute = SettingsRouteImport.update({
   id: '/settings',
   path: '/settings',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const TourRoute = TourRouteImport.update({
+  id: '/tour',
+  path: '/tour',
   getParentRoute: () => rootRouteImport,
 } as any)
 const VerifyRoute = VerifyRouteImport.update({
@@ -117,10 +129,12 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/appointments': typeof AppointmentsRoute
   '/counter': typeof CounterRoute
+  '/help': typeof HelpRoute
   '/login': typeof LoginRoute
   '/patients': typeof PatientsRoute
   '/practice': typeof PracticeRoute
   '/settings': typeof SettingsRoute
+  '/tour': typeof TourRoute
   '/verify': typeof VerifyRoute
   '/api/login-info': typeof ApiLoginInfoRoute
   '/api/session': typeof ApiSessionRoute
@@ -136,10 +150,12 @@ export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/appointments': typeof AppointmentsRoute
   '/counter': typeof CounterRoute
+  '/help': typeof HelpRoute
   '/login': typeof LoginRoute
   '/patients': typeof PatientsRoute
   '/practice': typeof PracticeRoute
   '/settings': typeof SettingsRoute
+  '/tour': typeof TourRoute
   '/verify': typeof VerifyRoute
   '/api/login-info': typeof ApiLoginInfoRoute
   '/api/session': typeof ApiSessionRoute
@@ -156,10 +172,12 @@ export interface FileRoutesById {
   '/': typeof IndexRoute
   '/appointments': typeof AppointmentsRoute
   '/counter': typeof CounterRoute
+  '/help': typeof HelpRoute
   '/login': typeof LoginRoute
   '/patients': typeof PatientsRoute
   '/practice': typeof PracticeRoute
   '/settings': typeof SettingsRoute
+  '/tour': typeof TourRoute
   '/verify': typeof VerifyRoute
   '/api/login-info': typeof ApiLoginInfoRoute
   '/api/session': typeof ApiSessionRoute
@@ -177,10 +195,12 @@ export interface FileRouteTypes {
     | '/'
     | '/appointments'
     | '/counter'
+    | '/help'
     | '/login'
     | '/patients'
     | '/practice'
     | '/settings'
+    | '/tour'
     | '/verify'
     | '/api/login-info'
     | '/api/session'
@@ -196,10 +216,12 @@ export interface FileRouteTypes {
     | '/'
     | '/appointments'
     | '/counter'
+    | '/help'
     | '/login'
     | '/patients'
     | '/practice'
     | '/settings'
+    | '/tour'
     | '/verify'
     | '/api/login-info'
     | '/api/session'
@@ -215,10 +237,12 @@ export interface FileRouteTypes {
     | '/'
     | '/appointments'
     | '/counter'
+    | '/help'
     | '/login'
     | '/patients'
     | '/practice'
     | '/settings'
+    | '/tour'
     | '/verify'
     | '/api/login-info'
     | '/api/session'
@@ -235,10 +259,12 @@ export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AppointmentsRoute: typeof AppointmentsRoute
   CounterRoute: typeof CounterRoute
+  HelpRoute: typeof HelpRoute
   LoginRoute: typeof LoginRoute
   PatientsRoute: typeof PatientsRoute
   PracticeRoute: typeof PracticeRoute
   SettingsRoute: typeof SettingsRoute
+  TourRoute: typeof TourRoute
   VerifyRoute: typeof VerifyRoute
   ApiLoginInfoRoute: typeof ApiLoginInfoRoute
   ApiSessionRoute: typeof ApiSessionRoute
@@ -274,6 +300,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof CounterRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/help': {
+      id: '/help'
+      path: '/help'
+      fullPath: '/help'
+      preLoaderRoute: typeof HelpRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/login': {
       id: '/login'
       path: '/login'
@@ -300,6 +333,13 @@ declare module '@tanstack/react-router' {
       path: '/settings'
       fullPath: '/settings'
       preLoaderRoute: typeof SettingsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/tour': {
+      id: '/tour'
+      path: '/tour'
+      fullPath: '/tour'
+      preLoaderRoute: typeof TourRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/verify': {
@@ -379,10 +419,12 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AppointmentsRoute: AppointmentsRoute,
   CounterRoute: CounterRoute,
+  HelpRoute: HelpRoute,
   LoginRoute: LoginRoute,
   PatientsRoute: PatientsRoute,
   PracticeRoute: PracticeRoute,
   SettingsRoute: SettingsRoute,
+  TourRoute: TourRoute,
   VerifyRoute: VerifyRoute,
   ApiLoginInfoRoute: ApiLoginInfoRoute,
   ApiSessionRoute: ApiSessionRoute,

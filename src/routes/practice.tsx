@@ -3,6 +3,7 @@ import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { Loader2 } from "lucide-react";
 
 import { AppShell } from "@/components/app-shell";
+import { HELP_TITLE_ROW, HelpLink } from "@/components/help/help-link";
 import { ChartCard } from "@/components/practice/chart-card";
 import {
   ArrivalHeatmap,
@@ -111,9 +112,12 @@ function Dashboard() {
     <>
       <header className="flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between">
         <div>
-          <h1 className="font-display text-4xl tracking-tight text-foreground sm:text-5xl">
-            Practice
-          </h1>
+          <div className={HELP_TITLE_ROW}>
+            <h1 className="font-display text-4xl tracking-tight text-foreground sm:text-5xl">
+              Practice
+            </h1>
+            <HelpLink anchor="practice" topic="the practice dashboard" />
+          </div>
           <p className="mt-2 text-base text-muted-foreground">
             {name ? `${name} · ` : ""}
             {shortDay(range.current.start)} – {shortDay(last)}, compared with{" "}
