@@ -5,6 +5,8 @@ Versions are per stage (0.x while in the challenge). Dates are IST.
 
 ## [Unreleased]
 
+## [0.15.0] — 2026-11-24 — Consent network
+
 Stage 10 — records from other facilities, only with the patient's consent (spec 10): the simulated network, the
 seed, server enforcement and the register (Part 1); ABHA, demo OTP and the consent screen (Part 2); the doctor's
 shared panel, withdrawal, expiry and audit (Part 3).
