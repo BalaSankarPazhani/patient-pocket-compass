@@ -186,7 +186,7 @@ with standard FHIR resources, and makes the server enforce it.
   only with consent — the tour shows how (2 minutes)."*
 - **help.md**: front desk — "Link an ABHA and ask to share records"; doctor — "Records from other facilities";
   privacy section updated; the **tour**: as the desk, link **Eliseo Nader** (`eliseo.nader@sbx`) — register him as a
-  walk-in with an Auroville address, find his records, read the demo OTP off the counter view, choose **Share recent records only** (address
+  walk-in with an Auroville address, find his records, read the demo OTP off the counter view, choose **Share all my records** (Bala, 24 Nov: his records end in 2025; address
   not copied); as the doctor, see the panel; withdraw.
 - **security.md**: the consent model, server enforcement, what the demo simulates (no real ABDM gateway, demo ABHA
   formats, consent captured at the counter instead of the patient's phone/OTP), purpose limitation (not in

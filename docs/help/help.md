@@ -217,8 +217,8 @@ Phoenix is an EHR for a one-doctor clinic in India — the fictional **Swasthya 
 7. **Records from other facilities, only with consent (2 minutes).** As the front desk, register **Eliseo Nader**
    as a walk-in with the address *Auroville, Tamil Nadu 605101* and ABHA `eliseo.nader@sbx`. On his page press
    **Look for records at other facilities** → **Confirm it's the patient** → **Send the code to the patient**, read
-   the code off the counter screen (**Counter screen** in the menu), type it in, and press **Share recent records
-   only** → **Patient agreed**. His address stays Auroville. As the doctor, open him: **From other facilities**, then
+   the code off the counter screen (**Counter screen** in the menu), type it in, and press **Share all my records** →
+   **Patient agreed** (his records end in 2025, so "recent" would share nothing). His address stays Auroville. As the doctor, open him: **From other facilities**, then
    **Withdraw sharing**. Clarinda O'Connell already shares hers.
 8. Open your browser's network tab on the queue: **one request** for the whole day, compressed.
 
