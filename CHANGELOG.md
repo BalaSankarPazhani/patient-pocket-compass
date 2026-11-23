@@ -5,6 +5,8 @@ Versions are per stage (0.x while in the challenge). Dates are IST.
 
 ## [Unreleased]
 
+## [0.14.0] — 2026-11-23 — Help and tour
+
 Stage 10a — in-app help and the judges' tour (spec 10a).
 
 ### Added
