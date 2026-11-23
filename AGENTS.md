@@ -37,4 +37,5 @@ use the editor.
 - Clinical data shaping (vitals by LOINC, conditions, medications) lives in `src/lib/clinical.ts` with tests beside it; components only render its rows.
 - Patient details fetches client-side with React Query (keys under `["patients", ...]`) because the proxy is a relative URL unavailable during SSR; saving a patient invalidates every patient query.
 - The vitals search also requests LOINC 85354-9 alongside 55284-4, since common servers (e.g. Synthea data) store blood pressure under the 85354-9 panel.
+- When a change renames a button or changes a flow, update `docs/help/help.md` in the same branch (it is the in-app help at `/help` and `/tour`; `src/lib/help.test.tsx` fails on Markdown it can't render).
 - No internal identifiers on clinic-facing screens: no FHIR ids, no request lines (`PUT Patient/…`), no LOINC/SNOMED codes outside the places that deliberately show them (the vital-sign chart captions). Patients are identified by name and MRN (`patientMrn` in `src/lib/patient.ts`); server messages go through `clinicMessage` in `src/lib/fhir-client.ts`.
