@@ -7,6 +7,7 @@
  * scripts/lib/consent.mjs builds the same resource for the demo seed; consent-seed.test.ts keeps
  * the two identical.
  */
+import { patientAbha } from "./abha";
 import { addDays, clinicDate, clinicDayBounds, toClinicIso } from "./clinic-time";
 
 export const SHARE_CLASSES = [
@@ -453,4 +454,61 @@ export function linkAndCopy<T extends Patientish>(
 /** The network Patient a local Patient is linked to, or null. */
 export function linkedNetworkRef(patient: Patientish): string | null {
   return patient.link?.find((l) => l.type === "seealso")?.other?.reference ?? null;
+}
+
+const labelOf = <T extends string>(list: readonly { key: T; label: string }[], key: T) =>
+  list.find((x) => x.key === key)?.label ?? key;
+
+/** "Records from the last 12 months · …": what the desk confirms before "Patient agreed". */
+export function choiceSummary(choice: ConsentChoice): string {
+  const records = choice.classes.length
+    ? choice.classes.length === SHARE_CLASSES.length
+      ? "all record types"
+      : choice.classes.map((c) => labelOf(SHARE_CLASSES, c).toLowerCase()).join(", ")
+    : "no records";
+  const from =
+    choice.classes.length === 0
+      ? null
+      : choice.from === "all"
+        ? "from any date"
+        : `from the ${labelOf(DATA_FROM, choice.from).toLowerCase()}`;
+  const details = choice.details.length
+    ? `copies ${choice.details.map((d) => labelOf(DETAIL_FIELDS, d).toLowerCase()).join(", ")}`
+    : "copies no details";
+  const who =
+    choice.agreedBy.kind === "patient"
+      ? "agreed by the patient"
+      : `agreed by ${choice.agreedBy.name} (${labelOf(RELATIONSHIPS, choice.agreedBy.relationship).toLowerCase()})`;
+  return [
+    [records, from].filter(Boolean).join(" "),
+    details,
+    choice.leaveOutSensitive ? "sensitive records left out" : "sensitive records included",
+    labelOf(DURATIONS, choice.duration).toLowerCase(),
+    who,
+  ].join(" · ");
+}
+
+/** The detailed choices as the patient view lists them. */
+export function choiceLines(choice: ConsentChoice) {
+  return {
+    details: choice.details.map((d) => labelOf(DETAIL_FIELDS, d)),
+    records: choice.classes.map((c) => labelOf(SHARE_CLASSES, c)),
+    sensitiveLeftOut: choice.leaveOutSensitive,
+    from: labelOf(DATA_FROM, choice.from),
+    duration: labelOf(DURATIONS, choice.duration),
+    agreedBy:
+      choice.agreedBy.kind === "patient"
+        ? "You"
+        : `${choice.agreedBy.name} (${labelOf(RELATIONSHIPS, choice.agreedBy.relationship).toLowerCase()})`,
+  };
+}
+
+/**
+ * Whether the patient page shows "From other facilities": only for a patient with a demo ABHA or a
+ * link, so every other patient's page sends nothing new.
+ */
+export function hasOtherFacilities(
+  patient: (Patientish & { identifier?: { system?: string; value?: string }[] }) | undefined,
+): boolean {
+  return Boolean(patient && (patientAbha(patient) || linkedNetworkRef(patient)));
 }

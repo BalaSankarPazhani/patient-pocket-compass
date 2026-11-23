@@ -16,6 +16,9 @@ import {
   type Reference,
 } from "./visits";
 import type { VisitRecord } from "./visit-record";
+import type { ConsentChoice } from "./consent";
+import type { SharedResponse, SharingStatus } from "./consent-server";
+import type { NetworkProfile } from "./network";
 
 /** Browser-side calls to the backend FHIR proxy. */
 const PROXY = "/api/fhir";
@@ -1108,3 +1111,93 @@ export async function searchPages<T extends { resourceType?: string }>(
   }
   return { resources, truncated: Boolean(next) };
 }
+
+// ---------------------------------------------------------------------------------------------
+// Records from other facilities (spec 10): the network and consent endpoints, not FHIR.
+
+/** One JSON call to a Phoenix endpoint; errors as FhirRequestError with the server's message. */
+async function appJson<T>(method: "GET" | "POST", path: string, body?: unknown): Promise<T> {
+  let response: Response;
+  try {
+    response = await fetch(path, {
+      method,
+      headers: {
+        accept: "application/json",
+        ...(body !== undefined ? { "content-type": "application/json" } : {}),
+      },
+      ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+    });
+  } catch {
+    throw new FhirRequestError(
+      0,
+      "Couldn't reach the server. Check your connection and try again.",
+    );
+  }
+  if (response.status === 401) signInAgain();
+  let json: unknown = null;
+  try {
+    json = await response.json();
+  } catch {
+    json = null;
+  }
+  if (!response.ok) {
+    const error = (json as { error?: unknown } | null)?.error;
+    throw new FhirRequestError(
+      response.status,
+      typeof error === "string" ? error : statusMessage(response.status),
+    );
+  }
+  return json as T;
+}
+
+/** The network patient's minimal profile for this ABHA, or null when none (404). */
+export async function discoverRecords(
+  abha: string,
+  patientId: string,
+): Promise<NetworkProfile | null> {
+  try {
+    return (
+      await appJson<{ profile: NetworkProfile }>("POST", "/api/network/discover", {
+        abha,
+        patientId,
+      })
+    ).profile;
+  } catch (error) {
+    if (error instanceof FhirRequestError && error.status === 404) return null;
+    throw error;
+  }
+}
+
+/** Starts the demo OTP: the code is for the patient view only, never the staff screen. */
+export const startOtp = (patientId: string) =>
+  appJson<{ challenge: string; code: string; expiresAt: string }>("POST", "/api/network/otp", {
+    action: "start",
+    patientId,
+  });
+
+/** The typed code → a proof the patient owns the ABHA (400 wrong, 410 expired, 429 too many). */
+export const verifyOtp = (challenge: string, code: string) =>
+  appJson<{ proof: string }>("POST", "/api/network/otp", { action: "verify", challenge, code });
+
+export const reportNotThisPerson = (patientId: string) =>
+  appJson<{ ok: true }>("POST", "/api/network/not-this-person", { patientId });
+
+/** Records the patient's consent (one transaction on the server). */
+export const recordConsent = (input: {
+  patientId: string;
+  proof?: string;
+  choice: ConsentChoice;
+}) => appJson<{ consentId: string | null; until: string }>("POST", "/api/consent", input);
+
+export const declineConsent = (patientId: string) =>
+  appJson<{ declined: true }>("POST", "/api/consent", { patientId, declined: true });
+
+export const getSharingStatus = (patientId: string) =>
+  appJson<SharingStatus>("GET", `/api/consent?patient=${encodeURIComponent(patientId)}`);
+
+/** The doctor's shared view; the server re-checks the consent and records the opening. */
+export const getSharedRecords = (patientId: string) =>
+  appJson<SharedResponse>("GET", `/api/shared/${encodeURIComponent(patientId)}`);
+
+export const withdrawSharing = (consentId: string) =>
+  appJson<{ withdrawn: true }>("POST", `/api/consent/${encodeURIComponent(consentId)}/withdraw`);
