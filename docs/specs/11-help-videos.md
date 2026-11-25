@@ -235,4 +235,119 @@ adjust these lines. The recorder reads them from `flows.mjs`; keep them there ve
 
 ## Codio report
 
-*(Codio fills this in.)*
+*Codio, 25 Nov 2026 (IST).*
+
+### Draft take
+
+`/home/dev/phoenix-videos/2026-11-25-2110/` on CT110 (15 MB): 8 × `.mp4`, `.srt`, `.cues.json`, `.poster.png`,
+and `manifest.json`. From VM100 (if it has SSH to `dev@192.168.0.110`; CT110 has no other file share):
+
+```bash
+scp -r dev@192.168.0.110:phoenix-videos/2026-11-25-2110 .
+```
+
+`ffprobe` (all 1920×1080, 30/1 fps, H.264 yuv420p):
+
+| Video | Duration | |
+|---|---|---|
+| `01-desk-day.mp4` | 28.30 s | |
+| `02-follow-up-calls.mp4` | 15.10 s | |
+| `03-doctor-fathima.mp4` | 19.83 s | |
+| `04-finish-visit.mp4` | 23.23 s | |
+| `05-checkout-print-verify.mp4` | 23.10 s | |
+| `06-practice.mp4` | 27.13 s | |
+| `07a-consent-desk.mp4` | **53.57 s** | **over** |
+| `07b-consent-doctor.mp4` | 18.77 s | |
+
+**7a runs over at honest speed.** Steps: register 22.6 s (two dialogs, ~100 typed characters at 45 ms, 13
+clicks), found 7.3 s, code 10.5 s (send, show the phone, Back, type, check), choices 4.6 s, agreed 7.0 s. What I'd
+cut, in order of preference: (a) split it again: **7a-1 "register"** (≈ 24 s) and **7a-2 "consent"** (≈ 31 s,
+starting on his page), or (b) register Eliseo in the unrecorded `setup` and start the take on his page (≈ 31 s;
+dropping the hovers over choices 2 and 3 brings it to ≈ 29.5 s). Your call; nothing was sped up.
+
+Every voice line fits: the recorder holds each step until its screen time ≥ words ÷ 2.6 s (it logs where it had to
+extend a hold; the SRT end = next step's start). Speed caveat: the takes are from the **dev server** on CT110;
+Practice's period switches took ~3–4 s each there, which is likely slower than production.
+
+### What changed
+
+`scripts/video/` only (no app code): `record.mjs`, `flows.mjs` (flows as data, Appendix A lines verbatim),
+`prepare.mjs`, `cleanup.mjs`, `lib/cdp.mjs` (launch/kill), `lib/page.mjs` (finder by accessible name/text, cursor
+overlay, clicks, typing, smooth scroll, waits), `lib/tenant.mjs`, `README.md`. Docs: CHANGELOG (Unreleased),
+`docs/operations.md` "Recording the help videos".
+
+### Criteria, and how I checked them
+
+- **8 MP4s at 1920×1080 / 30 fps:** `ffprobe` above. Seven ≤ 29.5 s; 7a over (above).
+- **SRT, cues.json, poster per MP4:** listed in the folder; posters are a screenshot at the end of the step marked
+  `poster` in `flows.mjs`.
+- **No dev-only UI, no browser chrome, no scrollbar flash:** contact sheets (8 frames per video) of the test takes
+  and spot frames of the draft. This build renders no TanStack devtools trigger; the injected stylesheet still
+  hides the devtools selectors, the Vite error overlay and scrollbars, and nothing of the app. Headless, so no
+  browser chrome. Every video's last second checked for brightness: no black tails beyond the 0.3 s fade.
+- **Real speed, no cuts:** each step = one action, waits for its result, holds only after the screen settles.
+  Cursor eased 350–600 ms by distance, real `Input.dispatchMouseEvent` press/release, 300 ms ripple; typing one
+  `insertText` per character at 45 ms; smooth `scrollIntoView`. Flow 5's **Print prescription** opens a new tab
+  (`target="_blank"`): the recorder follows it and records it on the same timeline.
+- **Flow 7a reads the code off the screen:** the OTP is read from the patient's-phone overlay text (DOM), the RX
+  code in flow 5 from the slip's text. No API call for either.
+- **Viewport:** 1280×720 CSS at DPR 1.5. The desk's seven lanes and the doctor's page read well; nothing wraps
+  badly. Lane cards below the fold are cut off at 720 px tall (expected).
+- **Console:** no console errors or 4xx/5xx `/api/` responses during the eight flows (the warm-up's deliberate 404
+  on a dummy print id is excluded).
+- **Memory / processes:** `free -m` before: used 1553, free 1288, available 2542 MB; after: used 1517, free 1331,
+  available 2578 MB. Swap was 1024/1024 MB used for the whole session (already 874 MB when I started, before any
+  Chromium). One Chromium at a time; killed with its children by exact PID; `chromium processes left: none` after
+  every run, and no orphans at the end (`ps … | grep -E '[c]hromium|[c]rashpad'` empty).
+- **Tenant cleaned:** `cleanup.mjs` on the draft's manifest: Ayesha Basha's follow-up `Appointment/fcb99069…`
+  back to version 3 (`proposed`); Eliseo's Patient `ec836d2b…`, his Consent, 5 AuditEvents, walk-in
+  Appointment/Encounter, plus the run's `Provenance/rx-f9zm0qdqs2` and slip AuditEvent: all read 410; ABHA search →
+  no local patient. Today's `demo` day stays as the flows left it (Fathima at checkout); the next `prepare`
+  re-seeds it.
+- **Unchanged:** `bun run test` 741 passed; `tsc --noEmit` OK; `bun run build` OK; lint 22 errors / 6 warnings
+  (baseline before: 32 errors / 6 warnings; none in `scripts/video/`, which is prettier-clean). `operations.md` and
+  `CHANGELOG.md` were already not prettier-clean at HEAD; I didn't reformat them.
+
+### Data steps done (with your OK in session)
+
+- `prepare.mjs --dry-run` found one old demo day, **24 Nov** (95 resources + `Provenance/rx-xp5ypppnmr` and one slip
+  AuditEvent). You said yes; cleared with `--clear-old-days`.
+- Claudio's leftovers, by exact id: Patient `f3760c56…`, Consent `e9cd4fd6…`, 5 AuditEvents, walk-in
+  Appointment `f602afbf…` (token 14) and Encounter `61bb4652…`. The Synthea Eliseo was not touched.
+- Each test take was cleaned the same way (by manifest), then the day re-seeded before the draft.
+
+### Deviations and things to know
+
+1. **Cleanup's Patient guard (agreed in session).** The app gives no MRN to a patient registered in the app (only
+   the seeds add one), so "refuse a Patient without the Swasthya MRN" would block every cleanup. The guard is now:
+   exact id (from the spec or the run's manifest), not in `network.json`, `managingOrganization` = Swasthya Clinic,
+   and ABHA `eliseo.nader@sbx`. **Possible hardening item:** app-registered patients have no MRN, so "name and MRN"
+   identification doesn't hold for them.
+2. **Date of birth shows `08/02/1973`.** Debian's `chromium` ships only the `en-US` locale pack, so the native date
+   field is mm/dd/yyyy whatever `--lang` says (tried `en-IN`, `en-GB`, `LANG`, `Emulation.setLocaleOverride`). The
+   value is right (1973-08-02, typed with real key events, no setter fallback). An Indian viewer may read it as
+   8 Feb. Fix: `apt install chromium-l10n` and `--lang=en-GB` (needs your OK); I added no flags beyond the spec's.
+3. **`prepare.mjs` also deletes the Provenance (`rx-…`) and slip AuditEvents on today's demo visits** before
+   `--clear`, which doesn't cover them (they reference the day's Encounter/MedicationRequests). Listed in the dry run.
+4. **Flow 2:** the first overdue patient with a mobile and a single follow-up is picked at run time (Ayesha Basha
+   in this take). Booking needs a day **and a time**; the take shows both. Hovering the number has no visual effect
+   in the app.
+5. **7b:** "Patient agreed" copies the network name, so the doctor sees **Eliseo Laverne Nader**; the flow matches
+   both names.
+6. Output folder name uses clinic time (IST). Frames go to disk under the run folder and are deleted after
+   encoding; Chromium's profile is under `~/.cache` (not the `/tmp` tmpfs).
+
+### Proposed scar-tissue entries
+
+- **[global] ffmpeg concat: the repeated last image adds its own length.** The concat demuxer needs the last file
+  listed twice to honour its `duration`, but that extra entry adds ~2 s, so a fade-out computed from the summed
+  durations lands early and the video ends in black. Pass `-t <sum of durations>`. Also: CDP screencast
+  `metadata.timestamp` is on the browser's clock; map it to yours (min of arrival − timestamp) before mixing it
+  with `Date.now()` step times.
+- **[global] Behind an open modal, everything is `aria-hidden`.** A headless "the row is gone" check that skips
+  aria-hidden elements passes the moment a dialog opens. Wait for the dialog to close first, then check.
+- **[phoenix] Debian `chromium` has only the en-US locale pack:** `<input type=date>` is mm/dd/yyyy regardless of
+  `--lang`; type digits in that order (key events, not `insertText`, and click the first segment) or install
+  `chromium-l10n`.
+- **[phoenix] "Network idle" never comes on Phoenix pages:** a long-lived request stays open, so an idle wait
+  times out (15 s in every take). Ignore EventSource/WebSocket and requests open > 4 s.
