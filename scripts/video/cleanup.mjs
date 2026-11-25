@@ -8,7 +8,7 @@
 //
 // 1. Follow-ups booked in flow 2: put back the version from before the run (only if nobody
 //    changed them since).
-// 2. Eliseo from flow 7a, by the Patient id the recorder took from the URL: his Consent(s),
+// 2. Eliseo from flows 07a/07b, by the Patient id the recorder took from his link: his Consent(s),
 //    AuditEvents about them, his walk-in Appointment/Encounter, then the Patient. Refuses a
 //    Patient in src/data/network.json, not managed by Swasthya Clinic, or without the ABHA.
 // 3. The signature Provenances and slip AuditEvents on the recording day's demo visits.
@@ -73,7 +73,7 @@ async function restoreFollowUps(manifest) {
 }
 
 async function removeEliseo(manifest) {
-  console.log("\n== 2. The patient registered in flow 7a (exact id)");
+  console.log("\n== 2. The patient registered in flow 07a (exact id)");
   const patientId = manifest.created?.patientId;
   if (!patientId) return console.log("no patient id in the manifest");
   const { found, problems } = await planPatientRemoval({
