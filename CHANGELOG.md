@@ -5,6 +5,14 @@ Versions are per stage (0.x while in the challenge). Dates are IST.
 
 ## [Unreleased]
 
+### Added
+- **Help videos: scripted recorder** (spec 11). `scripts/video/` records the key help flows as short silent videos
+  from the local dev server at real app speed: `record.mjs` (one headless Chromium over CDP, `Page.startScreencast`,
+  a drawn cursor before each real click, typing one character at a time, ffmpeg to 1920×1080 / 30 fps MP4 with a
+  0.3 s fade), `flows.mjs` (eight flows as data, with the voice-over lines), an `.srt` and `.cues.json` per video
+  for the voice-over, and a poster PNG. `prepare.mjs` readies the shared tenant and checks preconditions;
+  `cleanup.mjs` removes what a run wrote, by exact id from its manifest. Node built-ins only; no app code changed.
+
 ## [0.15.0] — 2026-11-24 — Consent network
 
 Stage 10 — records from other facilities, only with the patient's consent (spec 10): the simulated network, the

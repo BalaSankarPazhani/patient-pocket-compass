@@ -56,6 +56,30 @@ tenant is shared with production: everything they write is live.
 
 Photos must be published to production **before** `seed-photos.mjs --apply` (their URLs point at the live site).
 
+### Recording the help videos (spec 11)
+
+`scripts/video/` records the silent help videos from the **local dev server** (`http://localhost:8080`, the only
+place an unsandboxed Chromium may point) at real speed; Bala adds the voice-over from each video's `.srt`. Full
+detail in `scripts/video/README.md`.
+
+1. **Prepare** — `node scripts/video/prepare.mjs --dry-run`, then without `--dry-run`: removes leftovers by exact
+   id, deletes the Provenance/AuditEvents on today's demo visits, runs `seed-demo-day.mjs --clear` and re-seeds
+   today, then checks the preconditions (Fathima with the doctor and changed vitals, a rising HbA1c, Joseph and
+   Aditya waiting for vitals, Maragatham booked, a follow-up to call, no local patient with ABHA
+   `eliseo.nader@sbx`). `--clear-old-days` also clears other `demo` days, only after the Operator has read the
+   dry run. Seed right before recording, and before ~22:00 IST.
+2. **Record** — `node --experimental-websocket scripts/video/record.mjs all` → `~/phoenix-videos/<YYYY-MM-DD-HHMM>/`
+   (outside the repo; never commit videos): 8 MP4s (1920×1080, 30 fps), an `.srt`, `.cues.json` and poster each,
+   and `manifest.json` (every write the run made).
+3. **Clean up** — `node scripts/video/cleanup.mjs <run>/manifest.json --dry-run`, then without: restores the
+   follow-up booked in flow 2, deletes the Eliseo registered in flow 7a (and his Consent, AuditEvents, walk-in) and
+   the run's signature Provenance / slip AuditEvent, then verifies.
+
+Memory rules (CT110 once took the Proxmox host down): check `free -m` first; **one Chromium at a time**
+(`record.mjs` refuses to start if any is running); it is killed with its child processes by exact PID in `finally`
+and on SIGINT/SIGTERM, never with `pkill -f`; after a run confirm `ps -eo pid,args | grep -E '[c]hromium|[c]rashpad'`
+is empty. Retake = cleanup → prepare → record.
+
 ## 4. Demo-day runbook (2026-12-03, demo 20:30 IST)
 
 - **T-7 (Nov 25):** demo-ready build live. After this only fixes.
