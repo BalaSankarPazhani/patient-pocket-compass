@@ -521,6 +521,9 @@ export class Page {
       );
       value = await this.eval(`document.querySelector("[data-rec-target]")?.value`);
       this.dateFallback = true;
+      console.warn(
+        `\n      ! date typed as ${typed} didn't take; value set directly (check the field's locale)`,
+      );
     }
     if (value !== isoDate) throw new Error(`date field shows "${value}", wanted ${isoDate}`);
   }

@@ -16,6 +16,8 @@ export const CHROMIUM_FLAGS = [
   "--disable-breakpad",
   "--hide-scrollbars",
   "--mute-audio",
+  // Date fields read dd/mm/yyyy, as in India. Needs Debian's chromium-l10n (Chromium has no en-IN).
+  "--lang=en-GB",
   "--no-first-run",
   "--no-default-browser-check",
   "--disable-extensions",
@@ -92,6 +94,8 @@ export async function launch({ binary = "chromium" } = {}) {
     [...CHROMIUM_FLAGS, `--user-data-dir=${userDataDir}`, "about:blank"],
     {
       stdio: ["ignore", "ignore", "pipe"],
+      // On Linux Chromium takes its UI locale (date-field order) from LANGUAGE, not --lang.
+      env: { ...process.env, LANGUAGE: "en_GB:en" },
     },
   );
   current = { pid: child.pid, userDataDir };
@@ -175,9 +179,12 @@ export async function connect(url) {
 /** The `chromium` / crashpad processes still running (for the after-run check). */
 export function leftoverChromium() {
   const out = execFileSync("ps", ["-eo", "pid,ppid,comm,args"], { encoding: "utf8" });
-  return out
-    .split("\n")
-    .slice(1)
-    .filter((l) => /chromium|chrome_crashpad/.test(l) && !/\bps -eo\b/.test(l))
-    .map((l) => l.trim().slice(0, 140));
+  return (
+    out
+      .split("\n")
+      .slice(1)
+      // By process name (comm), not arguments: a shell whose command line mentions chromium isn't one.
+      .filter((l) => /^(chromium|chrome|chrome_crashpad)/.test(l.trim().split(/\s+/)[2] ?? ""))
+      .map((l) => l.trim().slice(0, 140))
+  );
 }

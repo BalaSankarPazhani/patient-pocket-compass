@@ -5,10 +5,11 @@
 //   bun run dev --host 0.0.0.0                  # with .env.local sourced, in another shell
 //   node --experimental-websocket scripts/video/record.mjs [flow…|all] [--out DIR]
 //
-// Flows by id or number prefix: `all`, `01`, `05-checkout-print-verify`, `07a` …
+// Flows by id or number prefix: `all`, `01`, `05-checkout-print-verify`, `07a`, `07` (all three) …
 // Default output: ~/phoenix-videos/<YYYY-MM-DD-HHMM>/ (clinic time), outside the repo.
 // Node built-ins only; needs `ffmpeg` and Debian `chromium` on PATH.
 import { execFileSync, spawn } from "node:child_process";
+import { existsSync } from "node:fs";
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -50,9 +51,14 @@ function parseArgs() {
   const wanted =
     !picks.length || picks.includes("all")
       ? FLOWS
-      : picks.map((p) => {
-          const f = FLOWS.find((x) => x.id === p || x.id.startsWith(`${p}-`));
-          if (!f) throw new Error(`unknown flow ${p} (have ${FLOWS.map((x) => x.id).join(", ")})`);
+      : picks.flatMap((p) => {
+          // An exact id, a prefix before "-" ("01", "07a"), or a number for a group ("07").
+          const exact = FLOWS.filter((x) => x.id === p || x.id.startsWith(`${p}-`));
+          const group = FLOWS.filter((x) => new RegExp(`^${p}[a-z]-`).test(x.id));
+          const f = exact.length ? exact : group;
+          if (!f.length) {
+            throw new Error(`unknown flow ${p} (have ${FLOWS.map((x) => x.id).join(", ")})`);
+          }
           return f;
         });
   return {
@@ -215,6 +221,11 @@ function probe(mp4) {
 async function main() {
   const { flows, out } = parseArgs();
   console.log(`free -m before:\n${freeM()}`);
+  // --lang=en-GB needs Debian's chromium-l10n, or date fields fall back to mm/dd/yyyy.
+  if (!existsSync("/usr/lib/chromium/locales/en-GB.pak")) {
+    console.error("chromium-l10n is not installed (as root: apt-get install chromium-l10n)");
+    process.exit(1);
+  }
   const left = leftoverChromium();
   if (left.length) {
     console.error("a Chromium is already running (one at a time):");
@@ -322,7 +333,7 @@ async function main() {
         }
       }
       for (const id of ids) {
-        if (id.startsWith("Consent/") && r.flow === "07a-consent-desk") {
+        if (id.startsWith("Consent/") && r.flow === "07b-consent-desk") {
           manifest.created.consentIds = [
             ...new Set([...(manifest.created.consentIds ?? []), id.slice(8)]),
           ];
@@ -529,8 +540,7 @@ async function main() {
         frames: cast.frames.length,
         encodedSeconds: +total.toFixed(3),
       };
-      if (flow.id === "07a-consent-desk" && ctx.patientId)
-        manifest.created.patientId = ctx.patientId;
+      if (ctx.patientId) manifest.created.patientId = ctx.patientId;
       await saveManifest();
       results.push({ id: flow.id, ...info });
       console.log(

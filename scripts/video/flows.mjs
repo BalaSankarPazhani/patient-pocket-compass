@@ -442,39 +442,54 @@ export const FLOWS = [
   },
 
   {
-    id: "07a-consent-desk",
-    title: "Records from other facilities — at the desk",
+    id: "07a-register",
+    title: "Registering a new patient at the desk",
     role: DESK,
-    poster: "agreed",
+    poster: "details",
     setup: async (ui) => {
       await ui.signIn(DESK);
     },
     steps: [
       {
-        key: "register",
-        line: "A new patient gives his health ID.",
-        hold: 300,
+        key: "open",
+        line: "A walk-in who's new to the clinic? Register him right from the booking screen.",
+        hold: 600,
         run: async (ui) => {
           await ui.click({ role: "button", name: "Book appointment" });
           await ui.click({ role: "button", name: "New patient", within: "@dialog" });
           await ui.waitForEl({ role: "textbox", name: "Given name", within: "@dialog" });
+          await ui.settle();
+        },
+      },
+      {
+        key: "details",
+        line: "Name, sex, date of birth, address — and his ABHA, the national health ID, if he has one.",
+        hold: 900,
+        run: async (ui) => {
           await ui.fill({ role: "textbox", name: "Given name", within: "@dialog" }, "Eliseo");
           await ui.fill({ role: "textbox", name: "Family name", within: "@dialog" }, "Nader");
           await ui.click({ role: "radio", name: "Male", exact: true, within: "@dialog" });
-          // 2 Aug 1973, typed in the field's own order (Debian's Chromium has only en-US: mm/dd).
+          // 2 Aug 1973. Chromium runs with --lang=en-GB (chromium-l10n), so the field is dd/mm/yyyy.
           await ui.fillDate(
             { role: "textbox", name: "Date of birth", within: "@dialog" },
             "1973-08-02",
-            "08021973",
+            "02081973",
           );
           await ui.fill(
-            { role: "textbox", name: "Address", within: "@dialog" },
+            { role: "textbox", name: /^Address/, within: "@dialog" },
             "Auroville, Tamil Nadu 605101",
           );
           await ui.fill(
             { role: "textbox", name: "ABHA address or number", within: "@dialog" },
             "eliseo.nader@sbx",
           );
+        },
+      },
+      {
+        key: "created",
+        line: "Book and check in, and he joins the queue with a token.",
+        hold: 1500,
+        run: async (ui) => {
           await ui.click({ role: "button", name: "Create patient", within: "@dialog" });
           await ui.waitForEl({ role: "textbox", name: "Reason for visit", within: "@dialog" });
           await ui.waitText("Eliseo Nader");
@@ -485,15 +500,34 @@ export const FLOWS = [
           await ui.click({ role: "button", name: "Book & check in", within: "@dialog" });
           await ui.waitText(/checked in/);
           await ui.waitForEl({ role: "link", name: "Eliseo Nader" });
+          // His id, for cleanup, from his card's link (not shown on screen).
+          ui.ctx.patientId = await ui.eval(
+            `[...document.querySelectorAll("a[href^='/patient/']")].find((a) => a.textContent.includes("Eliseo Nader")).getAttribute("href").split("/")[2].split("?")[0]`,
+          );
+          await ui.laneHas("Waiting for vitals", "Eliseo Nader");
         },
       },
+    ],
+  },
+
+  {
+    id: "07b-consent-desk",
+    title: "Records from other facilities — at the desk",
+    role: DESK,
+    poster: "agreed",
+    // Starts on his page (spec 11 decision, 25 Nov).
+    setup: async (ui) => {
+      await ui.signIn(DESK);
+      await ui.waitForEl({ role: "link", name: "Eliseo Nader" });
+      await openFromQueue(ui, "Eliseo Nader");
+      ui.ctx.patientId = await ui.eval("location.pathname.split('/')[2]");
+    },
+    steps: [
       {
         key: "found",
-        line: "His records exist at another hospital. Phoenix shows only that they exist.",
-        hold: 1200,
+        line: "His ABHA shows he has records at another hospital — Phoenix shows only that they exist.",
+        hold: 1000,
         run: async (ui) => {
-          await openFromQueue(ui, "Eliseo Nader");
-          ui.ctx.patientId = await ui.eval("location.pathname.split('/')[2]");
           await ui.click({ role: "button", name: "Look for records at other facilities" });
           await ui.waitText("Records found at Synthea General Hospital");
           await ui.hover({ role: "any", name: "Records found at Synthea General Hospital" });
@@ -516,7 +550,7 @@ export const FLOWS = [
           const m = /(\d{3})\s?(\d{3})/.exec(shown);
           if (!m) throw new Error("no 6-digit code on the patient's phone");
           ui.ctx.otp = m[1] + m[2];
-          await ui.pause(1800);
+          await ui.pause(1400);
           await ui.click({ role: "button", name: "Back", within: "@dialog" });
           await ui.waitForEl({ role: "textbox", name: "Enter the code the patient received" });
           await ui.fill(
@@ -532,10 +566,6 @@ export const FLOWS = [
         line: "He chooses what to share — everything, recent only, or just his details.",
         hold: 600,
         run: async (ui) => {
-          await ui.hover({ role: "button", name: /^2\. / });
-          await ui.pause(400);
-          await ui.hover({ role: "button", name: /^3\. / });
-          await ui.pause(400);
           await ui.click({ role: "button", name: /^1\. Share all my records/ });
           await ui.waitForEl({ role: "button", name: "Patient agreed" });
         },
@@ -543,7 +573,7 @@ export const FLOWS = [
       {
         key: "agreed",
         line: "He agrees. Sharing is time-limited, for treatment only.",
-        hold: 1800,
+        hold: 1000,
         run: async (ui) => {
           await ui.click({ role: "button", name: "Patient agreed" });
           await ui.waitText(/Shared by the patient · for treatment · until/);
@@ -554,7 +584,7 @@ export const FLOWS = [
   },
 
   {
-    id: "07b-consent-doctor",
+    id: "07c-consent-doctor",
     title: "Records from other facilities — the doctor",
     role: DOCTOR,
     poster: "panel",
