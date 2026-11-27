@@ -695,3 +695,140 @@ invisible and never restored. Neither failure errors.
 and assert a second run plans 0 changes.
 **Applies to**: global, phoenix
 ```
+
+### Part B — speed (Codio, 28 Nov)
+
+**Status: ready to merge.**
+- Checks: 822 tests passed, `tsc` clean, `build` OK, lint 22.
+- Measured on a **local production build** (`NITRO_PRESET=node-server`, CT110 → the tenant, HTTP/1.1, no gzip), in
+  Chromium and Firefox.
+
+#### B1 Patient page: today's appointments and the staff list
+
+- **What I found:**
+  - On a cold load, and when arriving from the queue, today's appointments and the staff list
+    (`PractitionerRole?identifier=…`) are each fetched **once**, for both roles, in dev and in production.
+  - The **3×** was the patient page's live refresh: it shared the queue's 15 s poll, about 4 requests in 50 s.
+  - **2× was two full page loads; one per load is correct.**
+- **Change (your option c):** the patient page reads the queue's cache (same key) through `patientDayVisitsQuery`.
+  - It polls every 15 s only while this patient's visit is waiting for vitals, ready, with the doctor, sent out
+    or at checkout (`pollsPatientPage`, tested).
+  - Otherwise it fetches once.
+  - It refetches when the tab regains focus and never in the background.
+  - The queue's own query is unchanged.
+- **Requests in 50 s** (full page load of the patient page, both browsers identical):
+
+  | Role | Visit | today's visits | all `/api` requests |
+  |---|---|---|---|
+  | front desk | waiting (ready for doctor, SWC-0106) | **4** (load + 3 polls) | 9 |
+  | front desk | done (SWC-0109) | **1** | 6 |
+  | doctor | waiting (SWC-0106) | **4** | 14 |
+  | doctor | done (SWC-0109) | **1** | 13 |
+
+  Before (any visit): today's visits 4 in 50 s. The "all requests" column now has no `GET /api/session` (B3).
+
+#### B2 Practice
+
+- **Change:** each headline tile renders as soon as its own data is in (`TilesReady`; the others keep a placeholder
+  of the same size, tested):
+  - follow-ups kept and no-show rate on their own;
+  - visits, median wait and median consult when both periods' visits are in;
+  - new patients when "seen before" is in too.
+
+  Before, all six waited for all five searches.
+- **Measured** (local production build, Chromium, doctor; first switch after load, so nothing cached):
+
+  | Switch | Before: first tile / all six | After: tiles as they appear |
+  |---|---|---|
+  | → 30 days | 2,037 ms / 2,157 ms | follow-ups **30 ms** (range-independent, cached), no-shows **888 ms**, visits · wait · consult **1,714 ms**, new patients ~2,170 ms |
+  | → 90 days | 2,327 ms / 2,327 ms | all at ~2,000 ms (every 90-day search takes that long) |
+  | back to 7 / 30 / 90 within 5 min | — | **0 requests** (cached), instant |
+
+  Firefox (after): 30 days → first tile 63 ms, all six 1,765 ms; 90 days → 2,203 ms.
+- **What's slow, and why I left it:**
+  - **Biggest searches:** the visits searches (`Encounter?appointment.date=…&_elements=status,statusHistory,subject`,
+    664–1,019 KB uncompressed per period) and the diagnoses search (~690 KB). Both already ask only for the fields
+    the charts use, and all searches run in parallel; their time is HAPI's chained search.
+  - **Not done:** fetching the widest range once and slicing it for 7 and 30 would make the first load slower.
+- **Live site:** I can't open it from CT110 (Chromium may run unsandboxed only against localhost). To measure the
+  7 → 30 → 90 switch there:
+  1. Open `https://phoenix-clinic.lovable.app/practice?range=7` as the doctor and wait for it to load.
+  2. Paste this into the DevTools console. It prints one row per switch: first tile, all six, searches, kB over the
+     wire, slowest search.
+  ```js
+  (async () => {
+    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    const tiles = () => document.querySelector("main dl")?.querySelectorAll(":scope > div > dt").length ?? 0;
+    const rows = [];
+    for (const k of ["30", "90"]) {
+      performance.clearResourceTimings();
+      const t0 = performance.now();
+      let first = null, six = null;
+      [...document.querySelectorAll('[aria-label="Period"] button')]
+        .find((b) => b.textContent.trim() === `Last ${k} days`).click();
+      while (performance.now() - t0 < 60000) {
+        const n = tiles();
+        if (n > 0 && first === null) first = performance.now() - t0;
+        if (n >= 6) { six = performance.now() - t0; break; }
+        await sleep(20);
+      }
+      await sleep(2500);
+      const r = performance.getEntriesByType("resource").filter((e) => e.name.includes("/api/fhir"));
+      rows.push({
+        switch: `→ ${k} days`,
+        firstTileMs: Math.round(first),
+        allSixMs: Math.round(six),
+        searches: r.length,
+        kB: Math.round(r.reduce((s, e) => s + e.transferSize, 0) / 1024),
+        slowestMs: Math.round(Math.max(0, ...r.map((e) => e.duration))),
+      });
+    }
+    console.table(rows);
+  })();
+  ```
+
+#### B3 Header and menu flicker
+
+- **What it was** (`12-screens/B3-header-load-before-chromium.png`, CPU 4×): for the first ~0.75 s the server's
+  header had a partial menu (Queue, Patients, Appointments, Help), no clinic name and an empty right side. Then
+  Practice, Counter screen and Settings pushed Help to the right, and the name, Show me, the badge and Sign out
+  popped in. The cause: the server rendered without the session, and `useRole` waited for hydration plus
+  `GET /api/session`.
+- **Change:**
+  - The root route's loader (`src/lib/shell.ts`, a server function; `shell-server.ts`) reads the **session from
+    the cookie** (the same HMAC check as the proxy, no FHIR) and the **clinic's name line**. The name line is
+    shared with `/api/login-info`, cached 5 min, waited for at most 600 ms. It runs once per full page load
+    (`staleTime: Infinity`, `shouldReload: false`).
+  - The root seeds the session query before the first render. `useRole` uses the server's session during
+    hydration, so the server's HTML and the hydrating render agree.
+  - The Counter screen item assumes `BroadcastChannel` on the server.
+  - The demo badge computes from the session's own anchor, so the server already prints "11:00 am".
+  - The browser's clinic clock starts after hydration, as before.
+- **Result** (`…-after-chromium.png`):
+  - **One header from the first frame**, for both roles.
+  - On every page (queue, register, patient, appointments, help, practice, settings), both roles, both browsers:
+    the server's header equals the loaded one, the **console is clean** (no hydration errors), and there are
+    **0 `GET /api/session`** on a signed-in page load (was 1).
+  - Unchanged: signed out → `/login?next=…`; sign in with the form (client navigation); Sign out; the public pages
+    (/login, /tour, /verify, /counter) clean.
+- **Found and fixed on the way:**
+  - **Show me** was missing right after a form sign-in until the next full load: the sign-in answer lacked `demo`
+    (an A7 bug).
+  - The badge lost its spaces ("·11:00 am·") in its inline-flex box.
+- **Not changed:** the queue's own date line ("Friday, 27 November · 11:00 am IST") is page content. On a full
+  load it still renders real time from the server, then the clinic clock after hydration; that was outside B3's
+  header.
+
+**Proposed scar-tissue entry**
+
+```
+## 2026-11-28 [phoenix] Role-dependent headers flicker unless the server renders with the session
+**Context**: TanStack Start SSR; the session is an HttpOnly cookie, the role came from GET /api/session after hydration.
+**Pain**: Every full page load showed a partial menu and an empty right side for ~0.75 s (CPU 4×), then items popped
+in and shifted. Waiting for hydration (the 2026-11-24 fix for hydration errors) cured the console but caused this.
+**Resolution**: Read the session from the cookie in the root route's loader (a server function; once per full load,
+staleTime Infinity, shouldReload false), seed the session query before the first render, and let useRole use it
+during hydration. Server HTML and hydrating render then match AND are complete; no GET /api/session per load.
+Check the raw HTML's header against the loaded one, per role, and film the header with CPU throttled.
+**Applies to**: phoenix, global (any SSR app with cookie sessions)
+```
