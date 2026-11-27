@@ -6,7 +6,7 @@
 |---|---|---|
 | Host | CT110 `phoenix` (Debian 13 LXC, 192.168.0.110), user `dev`, repo `~/patient-pocket-compass` | Lovable (Cloudflare), `https://phoenix-clinic.lovable.app` |
 | Code | stage branches | GitHub `main` after **Publish** |
-| Secrets | `.env.local` (`FHIR_BASE_URL`, `FHIR_AUTH_TOKEN`, `SESSION_SECRET`, `SIGNING_SECRET`, `DOCTOR_PASSWORD`, `FRONTDESK_PASSWORD`; non-secret `DEMO_SHOW_PASSWORDS=true`) | Lovable Secrets (same names) |
+| Secrets | `.env.local` (`FHIR_BASE_URL`, `FHIR_AUTH_TOKEN`, `SESSION_SECRET`, `SIGNING_SECRET`, `DOCTOR_PASSWORD`, `FRONTDESK_PASSWORD`; non-secret `DEMO_SHOW_PASSWORDS=true`, `DEMO_CLOCK_START=11:00` for the demo clock) | Lovable Secrets (same names) |
 | Restore point | `pct snapshot 110 clean-base` (on the Proxmox host) | Lovable version history; `git revert` on `main` |
 
 Remotes on CT110: `github` (source of truth, Lovable syncs `main`) and `forgejo` (LAN mirror, pushed by hand).
@@ -41,7 +41,7 @@ tenant is shared with production: everything they write is live.
 |---|---|---|
 | `node scripts/seed-clinic.mjs --payment-qr` | As below, and uploads `scripts/assets/demo-upi-qr.png` (non-decodable DEMO placeholder) as the payment QR in one transaction, deleting the QR it replaces; `same` when the stored bytes match. Re-run after testing QR uploads | Yes |
 | `node scripts/seed-clinic.mjs --signature` | As below, and uploads `scripts/assets/demo-signature.png` (an invented scribble marked "Demo signature") as Dr. Anu's signature: a **restricted** Binary (never served to the front desk) + the Practitioner extension, deleting the one it replaces; `same` when the stored bytes match. Re-run after testing signature uploads. Never upload a real person's signature | Yes |
-| `node scripts/seed-clinic.mjs` | Creates Swasthya Clinic, OPD, Dr. Anu Darshini, Mr. Sheikh Rahman (+ roles) by conditional create, then sets the demo letterhead (address, short name, tagline, website on `.example`; qualifications, Reg. No. DEMO-0001) and opening hours (Mon–Sat 9–1, 5–8, Sunday closed, "Closed on public holidays") with `If-Match` where they differ. Re-run to restore them after a Settings test | Yes (`exists` / `same` on re-run) |
+| `node scripts/seed-clinic.mjs` | Creates Swasthya Clinic, OPD, Dr. Anu Darshini, Mr. Sheikh Rahman (+ roles) by conditional create, then sets the demo letterhead (address, short name, tagline, website on `.example`; qualifications, Reg. No. DEMO-0001) and opening hours (Mon–Sat 9–1, 5–8, Sunday 9–1, "Closed on public holidays") with `If-Match` where they differ. Re-run to restore them after a Settings test. `--dry-run` lists what it would update; `--hours-only` writes only the hours | Yes (`exists` / `same` on re-run) |
 | `node scripts/seed-photos.mjs [--apply]` | Points `Patient.photo` at `/photos/<file>` per `public/photos/manifest.json`; dry run without `--apply` | Yes |
 | `node scripts/seed-demo-patients.mjs` | Creates / updates the ten clinic demo patients (`scripts/demo-patients.json`) with history, labs and past visits, tagged `demo-cast`. Two have `@example.com` emails (reserved domain); every one has a demo mobile in the 5-series, `+91 50000 0xxxx` from the MRN, which reaches no real person (D-041) | Yes (second run: all `unchanged`) |
 | `node scripts/seed-demo-patients.mjs --clear` | Deletes only `demo-cast`-tagged resources (clear demo days that use the cast first) | — |
@@ -55,6 +55,42 @@ tenant is shared with production: everything they write is live.
 | `node scripts/seed-demo-history.mjs --clear [--dry-run]` | Deletes only `demo-history`-tagged resources (counts per type and the date range first), patient by patient in reference order, then checks again and repeats until none are left (~75 s). Refuses, deleting nothing, if anything found lacks the tag or also carries `demo`/`demo-cast`. Cast patients are never deleted | — |
 
 Photos must be published to production **before** `seed-photos.mjs --apply` (their URLs point at the live site).
+
+### The nightly job (spec 12 0.2, D-049)
+
+`scripts/nightly.mjs`, run by cron on CT110 as `dev`, so a judge opening Phoenix at any hour finds a working
+morning: it closes open days (up to 7 back) so they become Practice history, frees the demo ABHAs, restores the
+cast's story, and seeds today's morning at `DEMO_CLOCK_START` (default 11:00 when the env has none). Idempotent; it
+writes only with conditional creates or `If-Match`.
+
+Run it from its own worktree of `main`, so switching branches in the dev checkout never changes what cron runs:
+
+```bash
+git -C ~/patient-pocket-compass fetch github
+git -C ~/patient-pocket-compass worktree add --detach ~/phoenix-nightly/app github/main   # once
+git -C ~/phoenix-nightly/app checkout --detach github/main                                # after each merge
+```
+
+**Crontab** (`crontab -e` as `dev`). CT110's clock is UTC: 00:05 IST is 18:35 UTC. The hourly retry runs at
+minute 35 UTC (= minute 05 IST) every hour except 18, so it never races the main run:
+
+```cron
+35 18 * * * cd $HOME/phoenix-nightly/app && set -a && . $HOME/patient-pocket-compass/.env.local && set +a && /usr/bin/node scripts/nightly.mjs >> $HOME/phoenix-nightly/cron.log 2>&1
+35 0-17,19-23 * * * cd $HOME/phoenix-nightly/app && set -a && . $HOME/patient-pocket-compass/.env.local && set +a && /usr/bin/node scripts/nightly.mjs --if-needed >> $HOME/phoenix-nightly/cron.log 2>&1
+```
+
+**Check it:** `node scripts/nightly.mjs --status` prints one line, e.g.
+`2026-12-03 seeded 00:05, 13 visits, ABHAs free 7/7, 10/10 free or seeded` ("free 7/7": the seven ABHAs the help
+offers judges; "10/10": every demo ABHA is free or on its seeded patient). It exits 1 and says `STALE` when the
+last run wasn't today, or `FAILED` with the error. The day's log is `~/phoenix-nightly/YYYY-MM-DD.log`; cron's own
+output (crashes) goes to `~/phoenix-nightly/cron.log`.
+
+**By hand:** `node scripts/nightly.mjs --dry-run` lists every write it would make; `node scripts/nightly.mjs` runs
+the whole job for today (a second run changes nothing). To seed only a day's morning, `seed-demo-day.mjs` as before.
+
+**If CT110 is down,** nothing is closed or seeded and the live app keeps working (NF-3): judges see the previous
+state, and an empty queue on a new day. Once CT110 is back, run `node scripts/nightly.mjs --if-needed` (or wait for
+the next hourly retry); it closes every open day up to 7 back and seeds today.
 
 ## 4. Demo-day runbook (2026-12-03, demo 20:30 IST)
 

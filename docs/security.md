@@ -26,7 +26,9 @@ and what is knowingly not — so nobody mistakes the prototype for a production 
   an unknown user and a wrong password both wait 500 ms and answer the same 401 "Wrong username or password", so
   neither the answer nor the timing shows which usernames exist. The session is an
   `HttpOnly; Secure; SameSite=Lax` cookie, `base64url(payload).base64url(HMAC-SHA-256)` with `SESSION_SECRET`,
-  valid 12 h (`Secure` is dropped only for plain `http://` on localhost, CT110 dev). **Fails closed:** without
+  valid 12 h (`Secure` is dropped only for plain `http://` on localhost, CT110 dev). With `DEMO_CLOCK_START` the
+  signed payload also carries the demo clock's anchor (D-048); it is covered by the same HMAC, so it can't be moved
+  by the browser, and expiry stays on real time. **Fails closed:** without
   `SESSION_SECRET` or either password the login page says sign-in isn't configured and the proxy answers 503.
 - **The proxy enforces each role (allow-list, `access-policy.ts`).** No session → 401. A POST/PUT/DELETE must
   carry an `Origin` equal to the site's own (else 403; cross-site request forgery, on top of `SameSite=Lax`).
@@ -144,6 +146,10 @@ and what is knowingly not — so nobody mistakes the prototype for a production 
   (name and link, the doctor's own records, so the desk can be asked to call). Money appears only as far as the
   payment setting records it, and only here and in the desk's "Collected today" (D-023 unchanged): the doctor's
   clinical screens never show it.
+
+- **One ABHA, one patient (spec 12 0.3).** The proxy reads every Patient write (single or in a Bundle) and refuses
+  (422) an ABHA another patient already holds, by its address and by its number, so a race past the form's own
+  check can't attach one person's network records to two local patients.
 
 ## 3. Known gaps (accepted for the challenge)
 

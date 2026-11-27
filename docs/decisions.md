@@ -388,3 +388,26 @@ only in the "From other facilities" panel, labelled with facility and date ("Not
 are never merged into problems, medicines, reminders, vitals charts, the slip or the dashboard (the dashboard is
 anchored on Swasthya's Appointments, D-036, and the proxy drops network records anyway). Anything the doctor relies
 on is copied into her own note, which is Swasthya's.
+
+## D-048 — The demo clinic clock: session-anchored, env-gated (2026-11-27)
+Judges open Phoenix at any hour from anywhere; at 02:00 IST a real clock shows a closed clinic. **Decision (spec 12
+0.1):** with `DEMO_CLOCK_START` set, each sign-in starts a clinic clock at that time on today's clinic date and runs
+it at real speed. The anchor lives only in the signed session cookie (no other storage), so the server and the
+browser compute the same time and a new sign-in starts a new clock. One `clinicNow()` replaces every "now in the
+clinic"; expiry and caches stay real. Unset, it is real time — the real-clinic mode. Accepted: two judges signed in
+at different times see different clocks on one queue.
+
+## D-049 — The nightly job closes, restores and reseeds; closed days become history (2026-11-27)
+A demo tenant that judges use for days fills with half-finished visits and edited cast members. **Decision (spec
+12 0.2):** `scripts/nightly.mjs` on CT110 at 00:05 IST (hourly retry) closes every open day up to 7 back the way the
+clinic would have (no-show; finished at the session's close; checkout paid as the desk records it), so Practice's
+7 and 30 days keep filling with real-looking history; restores the cast's demographics field by field; seeds the
+morning at the demo clock's start with seed-demo-day's own code. Idempotent, `If-Match` on every update. The
+judged app never depends on it: if CT110 is down, nothing is seeded.
+
+## D-050 — Demo ABHAs are freed nightly; judges' patients are kept and unlinked (2026-11-27)
+Seven demo ABHAs are offered to judges, and an ABHA may belong to one patient only (checked by the form and again by
+the proxy, by the address and its number). **Decision (spec 12 0.3):** each night every local patient holding a
+demo ABHA — except Clarinda and Ezekiel (`SWC-0901/0902`), who are part of the story — has its consents ended,
+`Patient.link` and the ABHA removed. The patient stays: judges may come back to what they made.
+
