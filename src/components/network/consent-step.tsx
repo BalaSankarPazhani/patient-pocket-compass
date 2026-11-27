@@ -142,16 +142,25 @@ export function ConsentStep({
               aria-pressed={selected === p.preset}
               onClick={() => setSelected(p.preset ?? null)}
               className={cn(
-                "rounded-lg border px-4 py-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                "flex items-start justify-between gap-3 rounded-lg border px-4 py-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                // Hover only darkens the border: right after "Check the code" the pointer rests
+                // on the second choice, and a hover fill read as a choice already made (spec 12 C4).
                 selected === p.preset
-                  ? "border-primary bg-primary/10"
-                  : "border-input bg-card hover:bg-muted",
+                  ? "border-primary bg-primary/10 ring-1 ring-primary"
+                  : "border-input bg-card hover:border-primary/60",
               )}
             >
-              <span className="block font-medium text-foreground">
-                {i + 1}. {p.title}
+              <span>
+                <span className="block font-medium text-foreground">
+                  {i + 1}. {p.title}
+                </span>
+                <span className="block text-sm text-muted-foreground">{p.hint}</span>
               </span>
-              <span className="block text-sm text-muted-foreground">{p.hint}</span>
+              {selected === p.preset && (
+                <span className="inline-flex shrink-0 items-center gap-1 text-sm font-medium text-primary">
+                  <Check className="h-4 w-4" aria-hidden="true" /> Selected
+                </span>
+              )}
             </button>
           ))}
           <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
