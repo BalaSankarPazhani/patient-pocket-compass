@@ -832,3 +832,59 @@ during hydration. Server HTML and hydrating render then match AND are complete; 
 Check the raw HTML's header against the loaded one, per role, and film the header with CPU throttled.
 **Applies to**: phoenix, global (any SSR app with cookie sessions)
 ```
+
+#### B3 follow-up — no caching of pages that carry the session (Codio, 28 Nov)
+
+**Found:** server-rendered pages were sent with **no `Cache-Control` at all**: no `private`, no `no-store`, no
+`Vary`. Nothing forbade a browser or a shared cache from keeping a page that, since B3, carries one person's session
+(role, name, demo clock). They lacked `Last-Modified`/`Expires`, so heuristic caching wasn't possible, and
+Cloudflare doesn't cache HTML by default.
+
+**Fix:** `src/server.ts` (the server entry every request passes through) wraps each response with
+`withPrivateCaching` (`src/lib/cache-headers.ts`, 5 tests). Every **HTML** response and every **server-function**
+answer (`/_serverFn/…`, where `getShell` lives) that doesn't set its own `Cache-Control` gets
+`Cache-Control: private, no-store` and `Vary: Cookie` (an existing `Vary` is kept). The catastrophic-error page
+gets it too. The API routes already answer `no-store` and are untouched. Static files keep their own caching.
+
+**Response headers, local production build** (`NITRO_PRESET=node-server`, signed in with each account; `Date`,
+`Connection` and `Set-Cookie` lines omitted):
+
+```
+== desk: GET / (the queue; HTML contains "Mr. Sheikh Rahman", no Practice link)
+HTTP/1.1 200
+cache-control: private, no-store
+content-type: text/html; charset=utf-8
+vary: Cookie
+
+== doctor: GET /practice (HTML contains "Dr. Anu Darshini" and the Practice link)
+HTTP/1.1 200
+cache-control: private, no-store
+content-type: text/html; charset=utf-8
+vary: Cookie
+
+== signed out: GET /login
+HTTP/1.1 200
+cache-control: private, no-store
+content-type: text/html; charset=utf-8
+vary: Cookie
+
+== GET /no-such-page (404)
+HTTP/1.1 404
+cache-control: private, no-store
+content-type: text/html; charset=utf-8
+vary: Cookie
+
+== static: GET /assets/index-D5y5Yybr.js (unchanged)
+HTTP/1.1 200
+cache-control: public, max-age=31536000, immutable
+content-type: text/javascript; charset=utf-8
+
+== static: GET /videos/01-desk-day.webp (unchanged: ETag / Last-Modified, no no-store)
+HTTP/1.1 200
+content-type: image/webp
+etag: "80f0-P9NjGP+XwP6UovPlYZV+ChAmAS4"
+```
+
+827 tests passed, tsc, lint 22, build OK. On Lovable, Cloudflare passes the origin's `Cache-Control` through.
+**Please check the same two headers on the live site after publishing** (DevTools → Network → the document
+request).

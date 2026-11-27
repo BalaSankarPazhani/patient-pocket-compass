@@ -21,6 +21,9 @@ Stage 12 Part B — speed (spec 12).
 ### Fixed
 - **Show me** now appears right after signing in with the form (the sign-in answer carries the demo flag).
 - The demo clock badge keeps its spaces ("Clinic clock · 11:00 am · demo").
+- **Pages are never cached**: every server-rendered page (and server-function answer) is sent
+  `Cache-Control: private, no-store` with `Vary: Cookie` — they carry the signed-in person's session since B3.
+  Before, pages had no `Cache-Control` at all. Static files keep their own caching.
 
 ## [0.17.1] — 2026-11-27 — Nightly restore and rename comparison fix
 
