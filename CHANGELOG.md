@@ -5,6 +5,8 @@ Versions are per stage (0.x while in the challenge). Dates are IST.
 
 ## [Unreleased]
 
+## [0.19.0] — 2026-11-27 — Practice history without gaps
+
 Stage 12 Part C (spec 12): C-1, C-2.
 
 ### Added
