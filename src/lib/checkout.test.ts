@@ -21,6 +21,7 @@ import {
   recordCall,
   toBookList,
   windowText,
+  followUpDuePatients,
 } from "./checkout";
 import type { FhirAppointment } from "./visits";
 
@@ -414,5 +415,28 @@ describe("one call-list row per patient (spec 10a)", () => {
       { method: "PUT", url: "Appointment/fu1", ifMatch: 'W/"1"' },
       { method: "PUT", url: "Appointment/fu2", ifMatch: 'W/"4"' },
     ]);
+  });
+});
+
+describe("follow-up due on the register (spec 12 A6)", () => {
+  const fu = (id: string, patient: string, start: string, end: string) =>
+    ({
+      resourceType: "Appointment",
+      id,
+      status: "proposed",
+      requestedPeriod: [{ start, end }],
+      supportingInformation: [{ reference: "Encounter/e1" }],
+      participant: [{ actor: { reference: `Patient/${patient}` } }],
+    }) as never;
+  it("marks the patients the Follow-up calls list shows, from its own data", () => {
+    const due = followUpDuePatients(
+      [
+        fu("a", "p-overdue", "2026-11-10", "2026-11-20"),
+        fu("b", "p-soon", "2026-11-30", "2026-12-05"),
+        fu("c", "p-later", "2027-03-01", "2027-03-10"),
+      ],
+      "2026-11-27",
+    );
+    expect([...due].sort()).toEqual(["p-overdue", "p-soon"]);
   });
 });

@@ -164,7 +164,8 @@ export interface PatientPage {
 }
 
 /** Fields the patient list shows. id and meta always come back. Never save these results. */
-const LIST_ELEMENTS = "name,gender,birthDate,photo,identifier";
+/** The register's mobile column needs `telecom` (spec 12 A6). */
+const LIST_ELEMENTS = "name,gender,birthDate,photo,identifier,telecom";
 
 /** Swasthya Clinic's Organization, by its Phoenix identifier (seed-clinic.mjs). */
 export const CLINIC_ORGANIZATION_IDENTIFIER =
@@ -346,12 +347,16 @@ export async function findAbhaHolder(
   return otherHolder(holders, selfId);
 }
 
-/** The newest Encounters (50) of a few patients, for each one's "last visit" date. */
-export function buildLastVisitsUrl(patientIds: string[]): string {
+/**
+ * The newest Encounters of a few patients, for each one's "last visit" date: 50 for the possible
+ * matches; the register asks for a page's worth (spec 12 A6), so one patient with many visits
+ * can't crowd the others out.
+ */
+export function buildLastVisitsUrl(patientIds: string[], count = 50): string {
   const params = new URLSearchParams({
     patient: patientIds.join(","),
     _sort: "-date",
-    _count: "50",
+    _count: String(count),
     _elements: "subject,period",
   });
   return `${PROXY}/Encounter?${params.toString()}`;

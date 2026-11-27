@@ -79,7 +79,7 @@ describe("updatePatient", () => {
 describe("patient search", () => {
   it("asks only for the fields the list shows", () => {
     const url = new URL(buildPatientSearchUrl("ma"), "http://x");
-    expect(url.searchParams.get("_elements")).toBe("name,gender,birthDate,photo,identifier");
+    expect(url.searchParams.get("_elements")).toBe("name,gender,birthDate,photo,identifier,telecom");
     expect(url.searchParams.get("name")).toBe("ma");
     expect(url.searchParams.get("_sort")).toBe("given,_id");
     expect(url.searchParams.get("_total")).toBe("accurate");
