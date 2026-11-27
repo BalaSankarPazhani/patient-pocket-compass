@@ -22,45 +22,21 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { clinicRefs } from "./lib/clinic.mjs";
-import { buildConsent, sensitiveCodes, toClinicIso } from "./lib/consent.mjs";
-import { MRN_SYSTEM, demoMobile, demoTelecom } from "./lib/demo-cast.mjs";
-import { ID_SYSTEM, TAG_SYSTEM, fhir, scrub } from "./lib/fhir.mjs";
+import { sensitiveCodes } from "./lib/consent.mjs";
+import { MRN_SYSTEM } from "./lib/demo-cast.mjs";
+import { fhir, scrub } from "./lib/fhir.mjs";
+import {
+  CLAUDIO_PONTI,
+  LOCAL_CAST,
+  localPatient,
+  same,
+  seedConsentIdentifier,
+  seedConsentInForce,
+  seedConsentResources,
+} from "./lib/network-cast.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const CAST_TAG = { system: TAG_SYSTEM, code: "demo-cast", display: "Phoenix demo cast" };
-const PHOTO_ORIGIN = "https://phoenix-clinic.lovable.app";
-const ABHA_SYSTEM = "https://phoenix-clinic.lovable.app/id/abha-demo";
-const CLAUDIO_PONTI = "a37c4936-6a9d-43bd-9f2f-45ee72818a46";
 const q = encodeURIComponent;
-
-/** The local records (spec 10 B1). `networkFile` finds the Synthea record in the photo manifest. */
-const LOCAL_CAST = [
-  {
-    mrn: "SWC-0901",
-    networkFile: "clarinda-oconnell.webp",
-    abha: "clarinda.oconnell@sbx",
-    address: "Heritage Town, Puducherry 605001",
-    linkWithConsent: true,
-  },
-  {
-    mrn: "SWC-0902",
-    networkFile: "ezekiel-walter.webp",
-    abha: null, // he never gave an ABHA
-    address: "Muthialpet, Puducherry 605003",
-    linkWithConsent: false,
-  },
-];
-
-/** Clarinda's seeded consent: conditions, medicines and labs, sensitive records left out. */
-const SEED_CHOICE = {
-  classes: ["conditions", "medicines", "labs"],
-  details: ["name", "birthDate", "gender"],
-  from: "all",
-  duration: "30d",
-  leaveOutSensitive: true,
-  agreedBy: { kind: "patient" },
-};
-
 const dryRun = process.argv.includes("--dry-run");
 const unknown = process.argv.slice(2).filter((a) => a !== "--dry-run");
 if (unknown.length) {
@@ -84,49 +60,6 @@ async function write(method, url, body, headers = {}) {
   }
   if (dryRun) return { status: 0, body: { ...body, id: body.id ?? "(new)" } };
   return fhir(method, url, { body, headers: { prefer: "return=representation", ...headers } });
-}
-
-/** JSON with keys sorted and meta dropped: server and local copies compare regardless of order. */
-function canonical(value) {
-  if (Array.isArray(value)) return value.map(canonical);
-  if (value && typeof value === "object") {
-    return Object.fromEntries(
-      Object.keys(value)
-        .filter((k) => k !== "meta" && k !== "text")
-        .sort()
-        .map((k) => [k, canonical(value[k])]),
-    );
-  }
-  return value;
-}
-const same = (a, b) => JSON.stringify(canonical(a)) === JSON.stringify(canonical(b));
-
-function localPatient(entry, network, clinic, existingId) {
-  const n = network.name?.[0] ?? {};
-  const given = [...(n.given ?? [])].slice(0, 1);
-  const name = { use: "official", text: [...given, n.family ?? ""].join(" ").trim(), given };
-  if (n.family) name.family = n.family;
-  return {
-    resourceType: "Patient",
-    ...(existingId ? { id: existingId } : {}),
-    meta: { tag: [CAST_TAG] },
-    identifier: [
-      { system: MRN_SYSTEM, value: entry.mrn },
-      ...(entry.abha ? [{ system: ABHA_SYSTEM, value: entry.abha }] : []),
-    ],
-    active: true,
-    name: [name],
-    gender: network.gender,
-    birthDate: network.birthDate,
-    address: [{ text: entry.address, city: "Puducherry", state: "Puducherry", country: "IN" }],
-    photo: [{ url: `${PHOTO_ORIGIN}/photos/${entry.networkFile}`, contentType: "image/webp" }],
-    ...demoTelecom(demoMobile(entry.mrn), null),
-    generalPractitioner: [clinic.doctor],
-    managingOrganization: clinic.organization,
-    ...(entry.linkWithConsent
-      ? { link: [{ other: { reference: `Patient/${network.id}` }, type: "seealso" }] }
-      : {}),
-  };
 }
 
 async function ensureLocal(entry, manifest, clinic) {
@@ -162,67 +95,23 @@ async function ensureLocal(entry, manifest, clinic) {
 }
 
 async function ensureConsent(local, clinic) {
-  const identifier = { system: ID_SYSTEM, value: `consent/${local.identifier[0].value}/seed` };
+  const identifier = seedConsentIdentifier(local);
   const found =
     (
       await fhir("GET", `Consent?identifier=${q(`${identifier.system}|${identifier.value}`)}`)
     ).body?.entry?.map((e) => e.resource) ?? [];
   const current = found[0];
   const now = new Date();
-  const end = Date.parse(current?.provision?.period?.end ?? "");
-  if (current?.status === "active" && end > now.getTime() + 24 * 3600_000) {
+  if (seedConsentInForce(current, now, 24 * 3600_000)) {
     console.log(
       `unchanged consent for ${identifier.value.split("/")[1]} (until ${current.provision.period.end.slice(0, 10)})`,
     );
     return;
   }
-  const patientRef = { reference: `Patient/${local.id}` };
-  const consent = {
-    ...buildConsent({
-      choice: SEED_CHOICE,
-      patient: patientRef,
-      performer: patientRef,
-      organization: clinic.organization,
-      now,
-      denyCodes: await sensitiveCodes(),
-      identifier,
-    }),
-    meta: { tag: [CAST_TAG] },
-  };
+  const { consent, audit } = seedConsentResources(local, clinic, now, await sensitiveCodes());
   if (current) await write("PUT", `Consent/${current.id}`, { ...consent, id: current.id });
   else await write("POST", "Consent", consent);
-  await write("POST", "AuditEvent", {
-    resourceType: "AuditEvent",
-    meta: { tag: [CAST_TAG] },
-    type: {
-      system: "http://terminology.hl7.org/CodeSystem/audit-event-type",
-      code: "rest",
-      display: "RESTful Operation",
-    },
-    subtype: [
-      {
-        system: "https://phoenix-clinic.lovable.app/audit",
-        code: "consent",
-        display: "Patient's consent to share recorded",
-      },
-    ],
-    action: "U",
-    recorded: toClinicIso(now),
-    outcome: "0",
-    outcomeDesc: "Seeded for the demo (spec 10 B1)",
-    agent: [
-      {
-        type: { text: "Front desk" },
-        who: {
-          identifier: { system: ID_SYSTEM, value: "sheikh-rahman-frontdesk" },
-          display: "Mr. Sheikh Rahman",
-        },
-        requestor: true,
-      },
-    ],
-    source: { site: "Phoenix", observer: { display: "Phoenix" } },
-    entity: [{ what: patientRef }],
-  });
+  await write("POST", "AuditEvent", audit);
   console.log(
     `${dryRun ? "would write" : current ? "renewed" : "created"} consent for ${identifier.value.split("/")[1]}: ` +
       `${consent.provision.class.map((c) => c.code).join(", ")}; until ${consent.provision.period.end}`,

@@ -7,6 +7,12 @@ import { fileURLToPath } from "node:url";
 import { fhir } from "./fhir.mjs";
 
 export const MRN_SYSTEM = "https://phoenix-clinic.lovable.app/mrn";
+export const CAST_TAG = {
+  system: "https://phoenix-clinic.lovable.app/tag",
+  code: "demo-cast",
+  display: "Phoenix demo cast",
+};
+export const PHOTO_ORIGIN = "https://phoenix-clinic.lovable.app";
 const LOINC = "http://loinc.org";
 const UCUM = "http://unitsofmeasure.org";
 
@@ -32,6 +38,35 @@ export function demoTelecom(mobile, email) {
   if (mobile) telecom.push({ system: "phone", use: "mobile", value: mobile });
   if (email) telecom.push({ system: "email", value: email });
   return telecom.length ? { telecom } : {};
+}
+
+/** A cast member's Patient (scripts/demo-patients.json entry → FHIR R4), as the seed writes it. */
+export function castPatientResource(p, clinic) {
+  const name = { use: "official", text: p.name.text, given: p.name.given };
+  if (p.name.family) name.family = p.name.family;
+  const resource = {
+    resourceType: "Patient",
+    meta: { tag: [CAST_TAG] },
+    identifier: [{ system: MRN_SYSTEM, value: p.mrn }],
+    active: true,
+    name: [name],
+    gender: p.gender,
+    birthDate: p.birthDate,
+    address: [{ text: p.address, city: "Puducherry", state: "Puducherry", country: "IN" }],
+    photo: [{ url: `${PHOTO_ORIGIN}/photos/${p.photo}`, contentType: "image/webp" }],
+    // Emails only on the reserved example.com domain. Mobiles in the 5-series (+91 50000 0xxxx):
+    // no Indian mobile starts with 5, so no real person is reached (demoMobile, lib/demo-cast.mjs).
+    ...demoTelecom(demoMobile(p.mrn), p.email),
+    generalPractitioner: [clinic.doctor],
+    managingOrganization: clinic.organization,
+  };
+  if (p.contact) {
+    const [relationship, ...rest] = p.contact.split(":");
+    resource.contact = [
+      { relationship: [{ text: relationship.trim() }], name: { text: rest.join(":").trim() } },
+    ];
+  }
+  return resource;
 }
 
 export async function loadCast() {

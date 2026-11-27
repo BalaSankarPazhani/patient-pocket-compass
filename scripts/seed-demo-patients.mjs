@@ -15,8 +15,7 @@
 import { clinicRefs } from "./lib/clinic.mjs";
 import {
   MRN_SYSTEM,
-  demoMobile,
-  demoTelecom,
+  castPatientResource,
   loadCast,
   vitalSignObservations,
 } from "./lib/demo-cast.mjs";
@@ -24,7 +23,6 @@ import { ID_SYSTEM, TAG_SYSTEM, fhir, scrub, searchAll } from "./lib/fhir.mjs";
 
 const CAST_TAG = { system: TAG_SYSTEM, code: "demo-cast", display: "Phoenix demo cast" };
 const META = { tag: [CAST_TAG] };
-const PHOTO_ORIGIN = "https://phoenix-clinic.lovable.app";
 const SNOMED = "http://snomed.info/sct";
 const LOINC = "http://loinc.org";
 const UCUM = "http://unitsofmeasure.org";
@@ -74,34 +72,6 @@ const sameContent = (a, b) => {
 
 // ---------------------------------------------------------------------------------------------
 // Resource builders (compact cast format → FHIR R4)
-
-function patientResource(p, clinic) {
-  const name = { use: "official", text: p.name.text, given: p.name.given };
-  if (p.name.family) name.family = p.name.family;
-  const resource = {
-    resourceType: "Patient",
-    meta: META,
-    identifier: [{ system: MRN_SYSTEM, value: p.mrn }],
-    active: true,
-    name: [name],
-    gender: p.gender,
-    birthDate: p.birthDate,
-    address: [{ text: p.address, city: "Puducherry", state: "Puducherry", country: "IN" }],
-    photo: [{ url: `${PHOTO_ORIGIN}/photos/${p.photo}`, contentType: "image/webp" }],
-    // Emails only on the reserved example.com domain. Mobiles in the 5-series (+91 50000 0xxxx):
-    // no Indian mobile starts with 5, so no real person is reached (demoMobile, lib/demo-cast.mjs).
-    ...demoTelecom(demoMobile(p.mrn), p.email),
-    generalPractitioner: [clinic.doctor],
-    managingOrganization: clinic.organization,
-  };
-  if (p.contact) {
-    const [relationship, ...rest] = p.contact.split(":");
-    resource.contact = [
-      { relationship: [{ text: relationship.trim() }], name: { text: rest.join(":").trim() } },
-    ];
-  }
-  return resource;
-}
 
 function conditionResource(p, c, subject, clinic, { withCoding }) {
   return {
@@ -297,7 +267,7 @@ function tally(counts, label, outcome) {
 }
 
 async function seedPatient(p, clinic, counts, droppedCodes) {
-  const patientDesired = patientResource(p, clinic);
+  const patientDesired = castPatientResource(p, clinic);
   const search = await fhir("GET", `Patient?identifier=${q(`${MRN_SYSTEM}|${p.mrn}`)}`);
   const current = search.body?.entry?.[0]?.resource;
   const patientMap = new Map(current ? [[p.mrn, current]] : []);
