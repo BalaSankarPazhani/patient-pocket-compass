@@ -76,3 +76,29 @@ typing is one `Input.insertText` per character at ~45 ms (date fields take key e
 
 Memory: one Chromium at a time, its profile on disk (`~/.cache`, not the `/tmp` tmpfs), killed with all its
 child processes by exact PID in `finally` and on SIGINT/SIGTERM; frames are deleted after encoding.
+
+## In the app: "Show me" (spec 12 A7)
+
+In demo mode (`DEMO_SHOW_PASSWORDS=true`) every page has **Show me** in the header: a side panel with that page's
+video(s), its steps from the tour and **Open the full tour** (the table is `src/lib/show-me.ts`). The app plays
+web encodes from `public/videos/`, not the recorder's 1080p masters:
+
+| File | What |
+|---|---|
+| `<id>.mp4` | 1280×720, H.264 CRF 26, no audio, fast start (~0.3–0.7 MB) |
+| `<id>.webp` | the poster, 1280×720 |
+| `<id>.vtt` | the captions, converted from the run's `.srt` (on by default: the videos are silent) |
+
+Nothing is fetched until the panel opens (`preload="none"`; the panel's content and the posters mount on open).
+
+**Swapping in new takes** (the final voice-over takes, or a re-recorded flow) is one command — later runs win for a
+video recorded more than once — then commit `public/videos/`:
+
+```bash
+node scripts/video/web.mjs ~/phoenix-videos/2026-11-25-2110 ~/phoenix-videos/2026-11-25-2151   # the draft takes now in the app
+node scripts/video/web.mjs ~/phoenix-videos/<final-run>                                          # e.g. the final takes
+```
+
+A take with a voice-over: add its audio before encoding (`web.mjs` drops audio with `-an`; change that flag to
+`-c:a aac -b:a 96k` for takes that have sound). The ids are `WEB_VIDEOS` in `web.mjs`; `src/lib/show-me.test.ts`
+fails if one is missing.

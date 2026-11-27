@@ -24,6 +24,8 @@ export interface SessionInfo {
   exp: number;
   /** The demo clinic clock's anchor; null on real time (spec 12 0.1). */
   clock: ClockAnchor | null;
+  /** Demo mode (DEMO_SHOW_PASSWORDS=true): "Show me" in the header (spec 12 A7). */
+  demo?: boolean;
 }
 
 type AnyResource = { resourceType?: string; [key: string]: unknown } | null | undefined;

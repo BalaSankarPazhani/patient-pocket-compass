@@ -23,6 +23,7 @@ import {
   useCounterConnected,
   useCounterSupported,
 } from "@/hooks/use-counter";
+import { ShowMe } from "@/components/help/show-me";
 import { useHydrated } from "@/hooks/use-hydrated";
 import { useNow } from "@/hooks/use-now";
 import { useRole, type Role } from "@/hooks/use-role";
@@ -438,6 +439,7 @@ export function AppShell({ children, title }: { children: ReactNode; title?: str
 
           <div className="ml-auto flex flex-wrap items-center justify-end gap-x-3 gap-y-1">
             <CounterConnected />
+            {hydrated && <ShowMe />}
             {hydrated && <DemoClock />}
             {hydrated && <SignedIn />}
           </div>

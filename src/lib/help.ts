@@ -318,6 +318,13 @@ export function tourSection(sections: HelpSection[] = HELP): HelpSection | null 
   return sections.find((s) => s.tag === "tour") ?? null;
 }
 
+/** The tour's numbered steps, in order (from docs/help/help.md). */
+export function tourSteps(): Inline[][] {
+  const tour = tourSection();
+  const list = tour?.blocks.find((b) => b.kind === "list" && b.ordered);
+  return list && list.kind === "list" ? list.items : [];
+}
+
 /** The section that holds an anchor (a section or task id), for context links. */
 export function sectionOf(anchor: string, sections: HelpSection[] = HELP): HelpSection | null {
   return sections.find((s) => s.id === anchor || s.tasks.some((t) => t.id === anchor)) ?? null;
