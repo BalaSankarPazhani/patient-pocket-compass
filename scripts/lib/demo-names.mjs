@@ -1101,12 +1101,15 @@ function weightedCommunity(r) {
 export const firstNameOf = (name) => name.given[0].split(/[\s-]/)[0];
 
 /**
- * Deals names in MRN order. `taken` (full names already used, e.g. the cast's) are never given.
+ * Deals names in MRN order. `taken` (full names already used, e.g. the cast's) are never given;
+ * `takenFirstNames` (first words of given names already in use) count toward the 4-use limit.
  * `next(mrn, gender)` → { community, initials, given: string[], family, text }.
  */
-export function nameDealer(taken = []) {
+export function nameDealer(taken = [], takenFirstNames = []) {
   const used = new Set(taken.map((t) => t.toLowerCase()));
+  // First names already in the register count toward the limit (a fill adds to them).
   const firstUses = new Map();
+  for (const f of takenFirstNames) firstUses.set(f, (firstUses.get(f) ?? 0) + 1);
   return {
     next(mrn, gender) {
       const r = stream(`swasthya-names|${mrn}`);

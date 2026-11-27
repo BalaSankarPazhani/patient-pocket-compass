@@ -6,6 +6,7 @@
 // `demo` or `demo-cast`), so clearing a demo day can't touch history and clearing history can't
 // touch a demo day or the cast.
 
+import { randomUUID } from "node:crypto";
 import { demoEmail, nameDealer } from "./demo-names.mjs";
 import { INVOICE_ENCOUNTER_URL } from "./demo-day-clear.mjs";
 import {
@@ -311,6 +312,31 @@ function acuteFor(r, monsoon, age) {
   );
 }
 
+/** A visit's diagnoses and reason: a review of what brought them back, a chronic problem, or acute. */
+function diagnose(r, v, { age, chronic, monsoon }) {
+  if (v.review?.length) {
+    v.codes = v.cast ? [] : v.review.slice(0, 2); // the cast's problems are already on record
+    v.reason = byCode.get(v.review[0])?.review ?? "Review";
+    v.chronicReview = !v.cast;
+  } else if (chronic.length && r() < 0.62) {
+    v.codes = chronic.slice(0, r() < 0.5 ? 2 : 1);
+    v.reason = byCode.get(v.codes[0]).review;
+    v.chronicReview = true;
+  } else {
+    const a = acuteFor(r, monsoon, age);
+    v.codes = [a.code];
+    if (r() < 0.2) {
+      const b = acuteFor(r, monsoon, age);
+      if (b.code !== a.code) v.codes.push(b.code);
+    } else if (chronic.length && r() < 0.3) v.codes.push(chronic[0]);
+    v.reason = a.complaint;
+  }
+}
+
+/** The day's payment, as the desk records it in the history. */
+const paymentFor = (r) =>
+  r() < 0.1 ? { amount: 0, method: null } : { amount: null, method: r() < 0.4 ? "cash" : "upi" };
+
 // ---------------------------------------------------------------------------------------------
 // The plan
 
@@ -470,31 +496,12 @@ export function planHistory({
       const chronic = v.cast
         ? castPatients.find((c) => c.key === v.patientKey).chronic
         : patient.chronic;
-      if (v.review?.length) {
-        v.codes = v.cast ? [] : v.review.slice(0, 2); // the cast's problems are already on record
-        v.reason = byCode.get(v.review[0])?.review ?? "Review";
-        v.chronicReview = !v.cast;
-      } else if (chronic.length && r() < 0.62) {
-        v.codes = chronic.slice(0, r() < 0.5 ? 2 : 1);
-        v.reason = byCode.get(v.codes[0]).review;
-        v.chronicReview = true;
-      } else {
-        const a = acuteFor(r, monsoon, age);
-        v.codes = [a.code];
-        if (r() < 0.2) {
-          const b = acuteFor(r, monsoon, age);
-          if (b.code !== a.code) v.codes.push(b.code);
-        } else if (chronic.length && r() < 0.3) v.codes.push(chronic[0]);
-        v.reason = a.complaint;
-      }
+      diagnose(r, v, { age, chronic, monsoon });
     }
     scheduleDay(r, date, sessions[wd], todays, missed, MORNING_SHARE[wd] ?? 0.42);
 
     for (const v of todays) {
-      v.payment =
-        r() < 0.1
-          ? { amount: 0, method: null }
-          : { amount: null, method: r() < 0.4 ? "cash" : "upi" };
+      v.payment = paymentFor(r);
       const patient =
         patients.find((p) => p.key === v.patientKey) ??
         castPatients.find((c) => c.key === v.patientKey);
@@ -557,6 +564,151 @@ export function planHistory({
     list.forEach((v, n) => (v.tokenNo = n + 1));
   }
   return { days, patients, castPatients, visits, proposals };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Filling days after the history (spec 12 C-1)
+
+/** A Sunday morning (open since spec 12) is a short session. */
+const SUNDAY_VISITS = 15;
+
+/** The day's history-like volume: the history's own formula, with the monsoon uplift. */
+export function fillTarget(date, r) {
+  const wd = weekdayOf(date);
+  const base = wd === "sun" ? SUNDAY_VISITS : Math.round((BASE_VISITS[wd] ?? 24) * 1.15);
+  return Math.max(wd === "sun" ? 10 : 20, Math.min(40, base + int(r, -3, 3)));
+}
+
+/** A small string hash, so each date draws its own stream. */
+function hashSeed(text) {
+  let h = 2166136261;
+  for (const c of text) h = Math.imul(h ^ c.charCodeAt(0), 16777619);
+  return h >>> 0;
+}
+
+/**
+ * Plans the visits that top closed clinic days up to a history-like volume (spec 12 C-1): for each
+ * date, a stream seeded by the date, a target from the history's formula, minus the visits the day
+ * already has (demo days, the app). Returning patients come from `existing` (history patients:
+ * { key, id, text, gender, age, chronic: codes, lastDay }); new ones get the MRNs in `newMrns`
+ * (from the counter — never reused), in order, and names from `names` (a dealer that knows every
+ * name already registered). No follow-ups are proposed (nothing would ever keep them).
+ * Returns { patients (new), castPatients (the existing, by reference), visits, proposals: [] }
+ * for historyEntries, and per date { target, already, added }.
+ */
+export function planFill({
+  dates,
+  sessions,
+  today,
+  existing,
+  already,
+  newMrns,
+  names,
+  newShare = 0.24,
+}) {
+  const patients = [];
+  const visits = [];
+  const perDay = [];
+  const pool = existing.map((p) => ({ ...p, cast: { patient: { id: p.id, name: p.name } } }));
+  let nextMrn = 0;
+  for (const date of [...dates].sort()) {
+    if (date >= today) throw new Error(`${date} isn't a closed day`);
+    const wd = weekdayOf(date);
+    if (!sessions[wd]?.length) continue;
+    const r = rng(hashSeed(`swasthya-fill|${date}`));
+    const target = fillTarget(date, r);
+    const have = already[date] ?? 0;
+    const need = target - have;
+    if (need <= 0) {
+      perDay.push({ date, target, already: have, added: 0 });
+      continue;
+    }
+    const todays = [];
+    const busy = new Set();
+    const visit = (patient, type) => {
+      busy.add(patient.key);
+      const v = {
+        key: `v-${date}-${todays.length + 1}`,
+        date,
+        patientKey: patient.key,
+        type,
+        status: "fulfilled",
+        monsoon: true,
+      };
+      todays.push(v);
+      return v;
+    };
+    while (todays.length < need) {
+      const eligible = [...pool, ...patients].filter(
+        (p) => !busy.has(p.key) && p.lastDay && daysBetween(p.lastDay, date) >= 3,
+      );
+      let patient;
+      if (r() < newShare || eligible.length === 0) {
+        const mrn = newMrns[nextMrn++];
+        if (!mrn) throw new Error("not enough new MRNs for the fill");
+        const person = makePerson(r, mrn, names);
+        patient = {
+          key: `n-${mrn}`,
+          mrn,
+          ...person,
+          birthDate: person.estimated
+            ? String(Number(date.slice(0, 4)) - person.age)
+            : addDays(date, -(person.age * 365 + int(r, 0, 364))),
+          chronic: chronicFor(r, person.age),
+          firstDay: date,
+          lastDay: null,
+        };
+        patients.push(patient);
+      } else {
+        patient = weighted(
+          r,
+          eligible.map((p) => [
+            p,
+            p.chronic.length ? (daysBetween(p.lastDay, date) >= 20 ? 4 : 1.2) : 0.5,
+          ]),
+        );
+      }
+      visit(patient, r() < 0.62 ? "WALKIN" : "ROUTINE");
+    }
+    // ~8% of booked appointments are missed: a steady count (a few days' top-up is too short
+    // for coin flips to average out), only who misses is drawn.
+    const booked = todays.filter((v) => v.type !== "WALKIN").length;
+    const missed = [];
+    const toMiss = Math.max(0, Math.round(booked * (0.08 / 0.92) + (r() - 0.5)));
+    for (let k = 0; k < toMiss; k++) {
+      const candidates = pool.filter((p) => !busy.has(p.key) && p.lastDay && p.lastDay < date);
+      if (!candidates.length) continue;
+      const p = pick(r, candidates);
+      busy.add(p.key);
+      missed.push({
+        key: `v-${date}-m${missed.length + 1}`,
+        date,
+        patientKey: p.key,
+        type: "ROUTINE",
+        status: "noshow",
+      });
+    }
+    const all = [...pool, ...patients];
+    for (const v of todays) {
+      const p = all.find((x) => x.key === v.patientKey);
+      diagnose(r, v, { age: p.age, chronic: p.chronic, monsoon: true });
+    }
+    scheduleDay(r, date, sessions[wd], todays, missed, MORNING_SHARE[wd] ?? 0.42);
+    for (const v of todays) {
+      v.payment = paymentFor(r);
+      all.find((x) => x.key === v.patientKey).lastDay = date;
+    }
+    const day = [...todays, ...missed].sort((a, b) => a.startMin - b.startMin);
+    day.forEach((v, n) => (v.tokenNo = n + 1));
+    visits.push(...day);
+    perDay.push({ date, target, already: have, added: todays.length, noShows: missed.length });
+  }
+  // Existing patients travel as "cast" for historyEntries: referenced by id, never re-created.
+  return {
+    plan: { patients, castPatients: pool, visits, proposals: [] },
+    perDay,
+    newPatients: patients.length,
+  };
 }
 
 /** Arrival, booked slot, triage, call-in and finish times for a day: one doctor per session. */
@@ -903,6 +1055,52 @@ function castVitals(v, p) {
 }
 
 /** Commit units of at most `max` entries, never splitting a unit. */
+/**
+ * Writes the units as transactions of at most 100 entries: patients, then visits in date order.
+ * A reference is the committed id, or the urn:uuid of an entry in the same transaction. `call`
+ * is fhir() (or a counting wrapper). Returns the number of resources written.
+ */
+export async function commitUnits({ patientUnits, visitUnits, call, onProgress = () => {} }) {
+  const committed = new Map();
+  const urns = new Map();
+  const urn = (key) => {
+    if (!urns.has(key)) urns.set(key, `urn:uuid:${randomUUID()}`);
+    return urns.get(key);
+  };
+  const total = [...patientUnits, ...visitUnits].reduce((s, u) => s + u.length, 0);
+  let written = 0;
+  for (const chunk of [...chunkUnits(patientUnits, 100), ...chunkUnits(visitUnits, 100)]) {
+    const inChunk = new Set(chunk.map((e) => e.key));
+    const ref = (key) => {
+      if (committed.has(key)) return { reference: committed.get(key) };
+      if (inChunk.has(key)) return { reference: urn(key) };
+      throw new Error(`reference to ${key} before it was written`);
+    };
+    const bundle = {
+      resourceType: "Bundle",
+      type: "transaction",
+      entry: chunk.map((e) => ({
+        fullUrl: urn(e.key),
+        resource: e.build(ref),
+        request: { method: "POST", url: e.resourceType },
+      })),
+    };
+    const { body } = await call("POST", "", { body: bundle });
+    body.entry.forEach((res, n) => {
+      const loc = res.response?.location ?? "";
+      const [type, id] = loc.replace(/^.*?\b([A-Z][A-Za-z]+\/[^/]+)\/_history.*$/, "$1").split("/");
+      if (!type || !id) throw new Error(`no location for ${chunk[n].key}`);
+      committed.set(chunk[n].key, `${type}/${id}`);
+    });
+    written += chunk.length;
+    onProgress(written, total);
+  }
+  return written;
+}
+
+/** The SNOMED codes of the chronic problems the history plans (to read them back off a patient). */
+export const CHRONIC_CODES = new Set(CHRONIC.map((c) => c.code));
+
 export function chunkUnits(units, max = 100) {
   const chunks = [];
   let cur = [];

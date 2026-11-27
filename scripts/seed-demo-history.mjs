@@ -17,6 +17,10 @@
 //   node scripts/seed-demo-history.mjs --add-mobiles [--dry-run]
 //                                                        # give already-seeded history patients
 //                                                        # their demo mobile (spec 09c)
+//   node scripts/seed-demo-history.mjs --fill-to YYYY-MM-DD [--from YYYY-MM-DD] [--dry-run]
+//                                                        # top the closed days after the history
+//                                                        # up to a history-like volume (spec 12
+//                                                        # C-1); --from defaults to 14 days back
 //   node scripts/seed-demo-history.mjs --rename [--dry-run]
 //                                                        # give history patients their dealt
 //                                                        # names (spec 12 A3): name (+ email)
@@ -26,7 +30,6 @@
 // mobile starts with 5, so no real person is reached (demoMobile in lib/demo-cast.mjs).
 //
 // Writes go in transaction Bundles of at most 100 entries.
-import { randomUUID } from "node:crypto";
 
 import { clinicRefs } from "./lib/clinic.mjs";
 import {
@@ -39,13 +42,16 @@ import {
 import { clinicDateOf } from "./lib/demo-day-clear.mjs";
 import {
   HISTORY_TAG,
+  addDays,
   chunkUnits,
+  commitUnits,
   historyEntries,
   planHistory,
   planHistoryClear,
   sessionsByWeekday,
 } from "./lib/demo-history.mjs";
 import { nameStats, planRename } from "./lib/demo-names.mjs";
+import { fillDates, fillHistory } from "./lib/history-fill.mjs";
 import { ID_SYSTEM, TOKEN_SYSTEM, fhir, scrub, searchAll } from "./lib/fhir.mjs";
 import { CLAUDIO_PONTI } from "./lib/network-cast.mjs";
 
@@ -68,14 +74,25 @@ async function searchEvery(path) {
 
 function parseArgs() {
   const args = process.argv.slice(2);
-  const known = ["--clear", "--dry-run", "--add-mobiles", "--rename"];
-  const unknown = args.filter((a) => !known.includes(a));
+  const known = ["--clear", "--dry-run", "--add-mobiles", "--rename", "--fill-to", "--from"];
+  const value = (flag) => {
+    const i = args.indexOf(flag);
+    if (i < 0) return null;
+    const v = args[i + 1];
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(v ?? "")) throw new Error(`${flag} needs a date (YYYY-MM-DD)`);
+    return v;
+  };
+  const fillTo = value("--fill-to");
+  const fillFrom = value("--from");
+  const unknown = args.filter((a) => !known.includes(a) && a !== fillTo && a !== fillFrom);
   if (unknown.length) throw new Error(`unknown argument ${unknown[0]}`);
   return {
     clear: args.includes("--clear"),
     dryRun: args.includes("--dry-run"),
     addMobiles: args.includes("--add-mobiles"),
     rename: args.includes("--rename"),
+    fillTo,
+    fillFrom,
   };
 }
 
@@ -290,43 +307,14 @@ async function seed({ dryRun }) {
   report(plan, { today, fee, mode, tokenOffset, patientUnits, visitUnits });
   if (dryRun) return;
 
-  // Commit: patients, then visits in date order. A reference is the committed id, or the
-  // urn:uuid of an entry in the same transaction.
-  const committed = new Map();
-  const urns = new Map();
-  const urn = (key) => {
-    if (!urns.has(key)) urns.set(key, `urn:uuid:${randomUUID()}`);
-    return urns.get(key);
-  };
-  const total = [...patientUnits, ...visitUnits].reduce((s, u) => s + u.length, 0);
-  let written = 0;
+  // Commit: patients, then visits in date order (lib/demo-history.mjs commitUnits).
   const started = Date.now();
-  for (const chunk of [...chunkUnits(patientUnits, 100), ...chunkUnits(visitUnits, 100)]) {
-    const inChunk = new Set(chunk.map((e) => e.key));
-    const ref = (key) => {
-      if (committed.has(key)) return { reference: committed.get(key) };
-      if (inChunk.has(key)) return { reference: urn(key) };
-      throw new Error(`reference to ${key} before it was written`);
-    };
-    const bundle = {
-      resourceType: "Bundle",
-      type: "transaction",
-      entry: chunk.map((e) => ({
-        fullUrl: urn(e.key),
-        resource: e.build(ref),
-        request: { method: "POST", url: e.resourceType },
-      })),
-    };
-    const { body } = await call("POST", "", { body: bundle });
-    body.entry.forEach((res, n) => {
-      const loc = res.response?.location ?? "";
-      const [type, id] = loc.replace(/^.*?\b([A-Z][A-Za-z]+\/[^/]+)\/_history.*$/, "$1").split("/");
-      if (!type || !id) throw new Error(`no location for ${chunk[n].key}`);
-      committed.set(chunk[n].key, `${type}/${id}`);
-    });
-    written += chunk.length;
-    process.stdout.write(`\rwritten ${written}/${total} resources`);
-  }
+  const written = await commitUnits({
+    patientUnits,
+    visitUnits,
+    call,
+    onProgress: (n, total) => process.stdout.write(`\rwritten ${n}/${total} resources`),
+  });
   const secs = Math.round((Date.now() - started) / 1000);
   console.log(`\nseeded history: ${written} resources in ${requests} requests, ${secs} s`);
 }
@@ -410,9 +398,24 @@ function report(plan, { today, fee, mode, tokenOffset, patientUnits, visitUnits 
 }
 
 async function main() {
-  const { clear: wantClear, dryRun, addMobiles: wantMobiles, rename: wantRename } = parseArgs();
+  const {
+    clear: wantClear,
+    dryRun,
+    addMobiles: wantMobiles,
+    rename: wantRename,
+    fillTo,
+    fillFrom,
+  } = parseArgs();
   const started = Date.now();
-  if (wantRename) await rename({ dryRun });
+  if (fillTo) {
+    const today = clinicDateOf(new Date().toISOString());
+    await fillHistory({
+      dates: fillDates(fillFrom ?? addDays(fillTo, -13), fillTo),
+      today,
+      dryRun,
+      call,
+    });
+  } else if (wantRename) await rename({ dryRun });
   else if (wantMobiles) await addMobiles({ dryRun });
   else if (wantClear) await clear({ dryRun });
   else await seed({ dryRun });

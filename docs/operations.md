@@ -51,6 +51,7 @@ tenant is shared with production: everything they write is live.
 
 | `node scripts/seed-demo-history.mjs --dry-run` | Plans the 60 clinic days before today (Mon–Sat from the OPD's hours; never today) and prints the window, patients, visits per weekday, new %, waits, follow-up outcomes, payments, resources and transactions; writes nothing | — |
 | `node scripts/seed-demo-history.mjs` | Writes that history tagged `demo-history` (≈ 450 patients `SWC-0111`…, ≈ 1,700 visits, ≈ 7,900 resources, ≈ 80 transactions, ~65 s). Refuses if history already exists. Tokens continue after any appointments already on a day. Re-seed after a few days so the window ends yesterday: `--clear`, then seed | No (`--clear` first) |
+| `node scripts/seed-demo-history.mjs --fill-to <date> [--from <date>] [--dry-run]` | Spec 12 C-1: tops the closed clinic days from `--from` (default 14 days before) to `<date>` up to a history-like volume — returning history patients, new ones numbered from the MRN counter, no-shows, diagnoses, payments, tagged `demo-history`. A day that already has history, today and later, and a Sunday the clinic didn't open are left alone. The nightly job does the same for the days it closes | Yes (second run: nothing to add) |
 | `node scripts/seed-demo-history.mjs --rename [--dry-run]` | Spec 12 A3: recomputes every history patient's name from its MRN (`lib/demo-names.mjs`: seven communities, surname or initials for all, no duplicate full names, no first name over 4 times) and PUTs only `name` and an existing `@example.com` email, with `If-Match`; never the cast, SWC-09xx or Claudio Ponti. The dry run prints before → after and the stats (distinct names, the most-used first name, bare names) | Yes (second run: 0 to rename) |
 | `node scripts/backfill-mrn.mjs [--dry-run] [--include-claudio]` | Spec 12 A1: gives every register patient without an MRN the next `SWC-NNNN` from the app's counter (`If-Match` per patient); Claudio Ponti only with `--include-claudio` | Yes |
 | `node scripts/video/web.mjs <run dir> [<later run> …]` | Spec 12 A7: re-encodes the recorder's videos for the app (`public/videos/`: 1280×720 MP4, WebP poster, WebVTT captions); later runs win. Commit the result | Yes |
@@ -62,7 +63,7 @@ Photos must be published to production **before** `seed-photos.mjs --apply` (the
 ### The nightly job (spec 12 0.2, D-049)
 
 `scripts/nightly.mjs`, run by cron on CT110 as `dev`, so a judge opening Phoenix at any hour finds a working
-morning: it closes open days (up to 7 back) so they become Practice history, frees the demo ABHAs, restores the
+morning: it closes open days (up to 7 back) and tops each up to a history-like volume (spec 12 C-1), so they become Practice history, frees the demo ABHAs, restores the
 cast's story, and seeds today's morning at `DEMO_CLOCK_START` (default 11:00 when the env has none). Idempotent; it
 writes only with conditional creates or `If-Match`.
 

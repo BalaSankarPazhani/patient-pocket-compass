@@ -34,18 +34,22 @@ import {
   formatCount,
   openHoursFrom,
   waitTakeaway,
-  type RangeKey,
 } from "@/lib/practice-stats";
 import { useClinicName, useClinicProfile, useClinicSettings } from "@/lib/visit-queries";
 import { cn } from "@/lib/utils";
-
-const isRange = (v: unknown): v is RangeKey => v === "7" || v === "30" || v === "90";
+import {
+  practiceSearch,
+  rangeKeyOf,
+  rangeSearch,
+  type PracticeSearch,
+} from "@/lib/practice-search";
 
 export const Route = createFileRoute("/practice")({
-  validateSearch: (search: Record<string, unknown>): { range?: RangeKey } => {
-    const r = typeof search["range"] === "number" ? String(search["range"]) : search["range"];
-    return isRange(r) && r !== "30" ? { range: r } : {};
-  },
+  // `range` is a number in the URL (?range=7): the router reads 7 as a number and writes a
+  // number back as it is, so the address stays plain — a string "7" would be written as
+  // ?range=%227%22 and every plain link answered with a redirect (spec 12 C-2).
+  validateSearch: (search: Record<string, unknown>): PracticeSearch =>
+    practiceSearch(search["range"]),
   head: () => ({
     meta: [
       { title: "Practice · Phoenix" },
@@ -90,7 +94,8 @@ function PracticePage() {
 function Dashboard() {
   const now = useNow();
   const today = clinicDate(now);
-  const { range: rangeParam = "30" } = Route.useSearch();
+  const search = Route.useSearch();
+  const rangeParam = rangeKeyOf(search.range);
   const navigate = useNavigate({ from: Route.fullPath });
   const { name } = useClinicName();
   const { hours } = useClinicProfile();
@@ -135,9 +140,7 @@ function Dashboard() {
               key={r.key}
               type="button"
               aria-pressed={rangeParam === r.key}
-              onClick={() =>
-                void navigate({ search: r.key === "30" ? {} : { range: r.key }, replace: true })
-              }
+              onClick={() => void navigate({ search: rangeSearch(r.key), replace: true })}
               className={cn(
                 "min-h-11 rounded-full px-4 text-base font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                 rangeParam === r.key
