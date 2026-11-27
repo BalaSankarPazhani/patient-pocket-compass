@@ -5,6 +5,15 @@ Versions are per stage (0.x while in the challenge). Dates are IST.
 
 ## [Unreleased]
 
+### Fixed
+- **`seed-demo-history.mjs --rename` is idempotent**: after the real rename its dry run still listed 192 patients
+  "renamed" to the same name, because it compared JSON strings and HAPI returns a HumanName's keys in its own order
+  (`use, text, family, given`). Comparisons now use `scripts/lib/fhir-compare.mjs` (sorted keys, empty values
+  dropped as HAPI does). The dry run now says 0.
+- **The nightly job's story restore** used a comparison that dropped `text` at every depth, so an address edited in
+  the app (the cast's address is `Address.text`) or a changed `name.text` was never put back. It now drops `meta`
+  and the narrative only at a resource's top level. Same fix in `lib/network-cast.mjs`.
+
 ## [0.17.0] — 2026-11-27 — Hardening: correctness and the register
 
 ### Added

@@ -2,6 +2,7 @@
 // shared with nightly.mjs, which restores them (spec 12 0.2). Node built-ins only.
 import { buildConsent, toClinicIso } from "./consent.mjs";
 import { CAST_TAG, MRN_SYSTEM, PHOTO_ORIGIN, demoMobile, demoTelecom } from "./demo-cast.mjs";
+import { sameFhir } from "./fhir-compare.mjs";
 import { ID_SYSTEM } from "./fhir.mjs";
 
 export const ABHA_SYSTEM = "https://phoenix-clinic.lovable.app/id/abha-demo";
@@ -35,20 +36,8 @@ export const SEED_CHOICE = {
   agreedBy: { kind: "patient" },
 };
 
-/** JSON with keys sorted and meta dropped: server and local copies compare regardless of order. */
-function canonical(value) {
-  if (Array.isArray(value)) return value.map(canonical);
-  if (value && typeof value === "object") {
-    return Object.fromEntries(
-      Object.keys(value)
-        .filter((k) => k !== "meta" && k !== "text")
-        .sort()
-        .map((k) => [k, canonical(value[k])]),
-    );
-  }
-  return value;
-}
-export const same = (a, b) => JSON.stringify(canonical(a)) === JSON.stringify(canonical(b));
+/** Same content as HAPI stores it (whole resources: `meta` and the narrative ignored). */
+export const same = (a, b) => sameFhir(a, b, { resource: true });
 
 /** The local Patient as seeded for a LOCAL_CAST entry, from the network record. */
 export function localPatient(entry, network, clinic, existingId) {

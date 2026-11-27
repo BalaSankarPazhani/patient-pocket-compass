@@ -641,3 +641,57 @@ and answered the other 409 (not 200 with the match), so a naive caller fails the
 against a fake server that returns 409, and once against the tenant with two parallel requests.
 **Applies to**: phoenix, global (any HAPI client)
 ```
+
+### Part A follow-up — `--rename` idempotence (Codio, 28 Nov)
+
+**Cause:** not an empty `prefix`. HAPI returns `name[0]` as `use, text, family, given`, while `humanName` built
+`use, text, given, family`, and `planRename` compared with `JSON.stringify`. So every name *with* a family name
+(192; Tamil names with initials have none) looked changed. Checked on the tenant: `SWC-0112` comes back as
+`{"use","text","family","given"}`.
+
+**Fix:**
+- `scripts/lib/fhir-compare.mjs`: `normalise` / `sameFhir` sort keys and drop empty values (`""`, `[]`, `{}`,
+  `null`) as HAPI does. Only at a resource's top level (`{ resource: true }`) do they also drop `meta` and the
+  narrative `text`.
+- `humanName` builds no empty fields.
+- `planRename` compares `name[0]` and `telecom` with `sameFhir`.
+
+**Nightly — same pattern, worse:** its `canonical()` sorted keys but dropped **`text` at every depth**. So:
+- a judge's edit to the address (the cast's is `Address.text`) was never restored;
+- neither was a change to `name.text` alone.
+
+`restorePatient` and `lib/network-cast.mjs`'s `same` now use `sameFhir`. Tests with HAPI-shaped data:
+- key order;
+- empty values;
+- top-level vs nested `text`;
+- a rename that, stored the way HAPI returns it, plans 0 changes;
+- restore of an `Address.text` edit and of a `name.text` edit.
+
+**Dry runs on the tenant after the fix:**
+
+| Run | Result |
+|---|---|
+| `seed-demo-history.mjs --rename --dry-run` | **0 to rename**; 452 distinct of 452, Deepa ×4, 0 bare |
+| `nightly.mjs --dry-run` | 0 to close, 0 ABHAs, **0 story records to restore** |
+| `seed-network-cast.mjs --dry-run` | all `unchanged` |
+
+Tests 816 passed, tsc and lint unchanged.
+
+**Not changed, same family:** `seed-clinic.mjs` (`canonical`) and `seed-demo-patients.mjs` (`stable`) sort keys but
+don't drop empty values. They only ever over-report a difference and re-PUT identical content; they never miss an
+edit. Worth moving to `sameFhir` when next touched.
+
+**Proposed scar-tissue entry** (refines 2026-11-20 "Compare FHIR resources by canonical JSON"):
+
+```
+## 2026-11-28 [global] Never compare FHIR by JSON.stringify — and "canonical" must keep nested `text`
+**Context**: Phoenix's history rename (452 PUTs) and nightly "restore the story" compared stored vs built resources.
+**Pain**: After the real rename the dry run still listed 192 "Shaju Kurian → Shaju Kurian": HAPI returns
+HumanName keys as use, text, family, given (and drops empty values), so JSON.stringify differed. The nightly's
+"canonical" fixed key order but dropped `text` at every depth — so Address.text / HumanName.text edits were
+invisible and never restored. Neither failure errors.
+**Resolution**: One shared comparison: sort keys, drop empty values ("", [], {}, null) the way HAPI does, drop
+`meta` and the narrative `text` only at the resource's top level. Test against a HAPI-shaped copy (reordered keys)
+and assert a second run plans 0 changes.
+**Applies to**: global, phoenix
+```
