@@ -412,3 +412,232 @@ UTC host the spec's `5 0 * * *` also isn't 00:05 IST.
 the retry (`35 0-17,19-23 * * *`). Make the job idempotent anyway.
 **Applies to**: global, phoenix
 ```
+
+### Part A — correctness and the register (Codio, 28 Nov)
+
+**Status: ready to merge**, with one Operator step (the history rename on the tenant, below).
+
+Before starting I merged `stage11-help-videos` into this branch (Bala's choice this session), because A1's cleanup
+guard and A7's README live in the Spec 11 recorder, which wasn't on `main`. Part A's merge to `main` brings the
+recorder along (its CHANGELOG entry is under Unreleased).
+
+Checks: **809 tests passed** (774 after Part 0), `tsc` clean, `build` OK, **lint 22** (unchanged; new code
+prettier-clean — I put back three Lovable lines in `patients.tsx` that prettier had rewrapped). Everything below
+was checked in **Chromium and Firefox**, one at a time, against the dev server with `DEMO_CLOCK_START=11:00`.
+Screens: `12-screens/A*-{chromium,firefox}.png`.
+
+#### A1 Every patient gets an MRN (D-051)
+
+- The proxy stamps every Patient it creates (a `POST Patient`, or `POST Patient` entries of a transaction — the
+  photo flow) with the next `SWC-NNNN` before forwarding, replacing any MRN the browser sent
+  (`src/lib/mrn.ts`, `mrn-server.ts`).
+- **Counter:** one `Basic` (`…/id|mrn-counter`, extension `…/mrn-last`). Read → PUT with `If-Match` on that
+  version → on 409/412 wait a little and read again (up to 10 tries). The first time, a conditional create starts
+  it from the highest MRN outside SWC-0900–0999, which stay the story's (`nextMrnNumber` jumps 899 → 1000).
+  Nobody, the doctor included, may write `Basic` through the proxy (403, tested).
+- **Concurrency:**
+  - A unit test runs 8 allocations at once against a fake server that answers 409 on a stale version: 8 different
+    numbers, with real conflicts and retries.
+  - On the tenant: two parallel creates through the proxy (ZZTest).
+  - The first pair exposed a race when creating the counter itself: HAPI answered the second conditional create with
+    409, and one create got a 503. That's fixed and tested now.
+  - Then two more pairs: **SWC-0564 / 0565** and **0566 / 0567**, all different; the `SWC-9999` the client sent was
+    replaced. All 5 ZZTest patients were deleted by id (410).
+  - The counter now stands at **569**: 563–567 were the race tests, 568–569 the browser tests (all deleted). Those
+    numbers are skipped, never reused.
+- **Backfill:** `scripts/backfill-mrn.mjs --dry-run` → *465 patients in the register, 0 without an MRN* (the only
+  one without is **Claudio Ponti**, skipped because CLAUDE.md says never to modify him; `--include-claudio` would
+  give him the next number — **your call**). The script uses the same counter (`scripts/lib/mrn.mjs`; a parity test
+  keeps it equal to the app's).
+- The recorder's cleanup (`scripts/video/lib/tenant.mjs`) requires an MRN again, alongside the other guards.
+- ⚠ **Don't reseed the history** with `seed-demo-history.mjs --clear` + seed from now on: a fresh history numbers
+  its patients from SWC-0111 up and could reach numbers the app has given since. The demo-day runbook already says
+  no reseed.
+
+#### A2 Consent: differences before linking (D-052)
+
+- **Confirm step:** the found card compares the registered name (first given initial + family, ignoring case and
+  accents), birth year and sex with the network profile it already had, as a highlighted table: **Registered here**
+  | **In the record**. *Confirm it's the patient* stays disabled until **I've checked it's the same person** is ticked.
+- **After the code:** the OTP verify answer now also returns `changes`, each detail copying would change, computed
+  with `linkAndCopy` itself. They reach the browser only after the patient has proven the ABHA (the right code). The
+  consent step lists them: copied ones as ~~old~~ → **new**, the rest "(kept; the record has …)". Presets copy
+  name, birth date and sex; phone and address are only ever *added*, and only when ticked (tested).
+- **After a name change:** agreeing now refreshes the patient lists and the day's visits as well as the patient, and
+  a patient edit refreshes the day's visits, so the queue card's token initials follow at once.
+- **Verified** (both browsers, a ZZTest patient registered as male, born 1990, with ABHA lindsay.zieme@sbx /
+  eunice.fay@sbx):
+  - Differences shown: Name *Lindsay ZZTest-Zieme | L. Zieme*, *born 1990 | born 2007*, *male | female*.
+  - Confirm is disabled until the tick.
+  - Old → new: *Name: Lindsay ZZTest-Zieme → Lindsay Deja Zieme · Date of birth: 1990 → 3 Apr 2007 · Sex: male →
+    female · Address: none (kept…) · Phone: none (kept…)*.
+  - After **Patient agreed** the page reads *Lindsay Deja Zieme* and the queue token went `14 · LZ` → `14 · LDZ`.
+- **Note:** the card's avatar stays **LZ**. Avatar initials have always been first given + family (2 letters) and
+  token initials up to 3, so they can differ after a rename. Both refresh together; I didn't change either rule.
+- **Not covered:** *Ask to share again* (already linked, no new code) doesn't show old → new.
+
+#### A3 Realistic names
+
+- `scripts/lib/demo-names.mjs` covers seven communities:
+  - Tamil, with initials;
+  - Kerala Hindu, Kerala Christian, Kerala Muslim;
+  - Pondicherry Tamil Christian, French-Tamil, Pondicherry Muslim.
+- Each has **60–68 female and 60–63 male given names** and its own surnames (French-Tamil: *Saverimouttou,
+  Coumarassamy, Pajany…*; Pondicherry Muslim women sometimes *Begum*).
+- A dealer hands out names in MRN order from a per-MRN seeded stream. It retries until the full name is new and the
+  first name has been used fewer than 4 times, and never deals the cast's names. `planHistory` uses it, so a fresh
+  seed and `--rename` agree.
+- Tests: every list ≥ 60, every patient has a surname or initials, no duplicate full names, no first name > 4,
+  names pass the app's own name rule, and a second rename changes nothing.
+- **`--rename --dry-run` on the tenant** (452 history patients):
+
+  | | distinct names | most-used first name | bare names |
+  |---|---|---|---|
+  | before | 383 of 452 | Meena ×13 | 31 |
+  | after | **452 of 452** | ×4 | **0** |
+
+  e.g. `SWC-0114: Fathima Begum → Kunjibi Methar`, `SWC-0120: Remya Joseph → Nadine Lazare`.
+- **Operator step:** the real rename is 452 `PUT`s with `If-Match` (name, and the email only where one exists).
+  Auto mode won't let me bulk-write the shared tenant, so please run:
+  ```bash
+  cd ~/patient-pocket-compass && set -a && . ./.env.local && set +a
+  node scripts/seed-demo-history.mjs --rename --dry-run | tail -4 && node scripts/seed-demo-history.mjs --rename && node scripts/seed-demo-history.mjs --rename --dry-run | tail -2
+  ```
+  The last line should say `0 to rename`.
+
+#### A4 Prescription slip
+
+- `withPlainPattern` puts the pattern in plain words beside it and moves the food into that note:
+  `1 tablet · 1-0-1 (morning and night · after food) · 30 days`.
+- Tested on every pattern the panel allows: each slot combination, halves and 2-0-1, with each food choice and
+  none.
+- Every N hours, SOS, Bedtime, Once a week and Once are already words, so they're unchanged.
+- **The signature still covers the old `medicineLine`**, so no signed slip becomes "changed"; only the printed
+  line uses the new `slipMedicineLine`.
+- Under the signature (signed or not): `MBBS, MD (General Medicine) · Reg. No. DEMO-0001` (`credentialsLine`, from
+  Settings).
+- Verified on Fathima's 25 Nov visit, read only.
+
+#### A5 Records from other facilities
+
+- **Conditions:** I checked every `(finding)` / `(situation)` on the 10 network patients and filter an explicit
+  list (`SHARED_HIDDEN_CONDITIONS`), not the whole `(situation)` tag:
+  - **Filtered:**
+    - employment: full-time, part-time, unemployed, not in labour force;
+    - military service;
+    - education: high school, higher education;
+    - housing unsatisfactory;
+    - transport: lack of access, transport problem;
+    - has a criminal record;
+    - social isolation, limited social contact;
+    - risk activity involvement;
+    - refugee;
+    - **Medication review due (situation)**.
+  - **Deviation — kept** because they matter clinically: *Suspected prostate cancer*, *Past pregnancy history of
+    miscarriage*, *History of tubal ligation*, *Sterilization requested* (situations), and *Prediabetes*,
+    *BMI 30+*, *chronic pain*, *dental fillings*… (findings).
+  - **Also kept:** the mental-health findings (Stress, abuse, violence, alcohol). The patient's *leave out sensitive
+    records* decides those.
+- **Medicines:**
+  - **`medicationReference`:** `MedicationRequest…&_include=MedicationRequest:medication` in the same batch.
+    Checked on the tenant: 21 of 110 network MedicationRequests use a reference, and the included Medication keeps
+    its `code` despite `_elements`.
+  - The resolved code becomes the row's concept, so **deny codes are checked on it too** (tested).
+  - A reference that doesn't resolve leaves its row out; "name not in the record" is gone.
+- One date format everywhere in the panel: `11 Sept 2025`, also in "resolved …".
+- On the doctor's page the panel sits **just under the visit header**: on wide screens left column with the
+  reminders on the right; on phones straight after the header. Measured: header 268 px, panel 590 px.
+- Clarinda's panel in both browsers: 19 rows, none social / unnamed / ISO-dated.
+
+#### A6 The register's columns
+
+- **Columns:** Patient (photo, name, **MRN underneath**) · **Sex · age** (`F · 58 y`, `M · ~75 y`) · **Mobile**
+  (`+91 50000 00101`) · **Last visit** (`12 Nov`, `11 Sep 2025` in another year, `—`).
+- **Desk:** a **Follow-up due** chip on patients the Follow-up calls list shows. It comes from that list's own
+  search (`followUpsToBookQuery`), one request for the whole page and shared with Appointments' cache, never one
+  per row. Five on page 1 today.
+- **Phones:** name, sex · age · last visit (and the chip).
+- The register search now asks for `telecom` too; search is otherwise unchanged.
+- **Measured** (dev server, desk, first page of 50):
+
+  | | requests | timing |
+  |---|---|---|
+  | page 1 | 1 Patient search + **1 Encounter search** (`patient=<50 ids>&_sort=-date&_count=500&_elements=subject,period`) + 1 follow-ups search | last-visits: **705 ms in Chromium, 583 ms in Firefox, 119 kB before gzip** |
+  | Load more | 1 Patient + 1 Encounter | — |
+
+  On a page whose answer fills all 500, rows without a date show nothing rather than a wrong "—".
+
+#### A7 "Show me"
+
+- Shown only when `/api/session` says `demo` (= `DEMO_SHOW_PASSWORDS=true`), so no extra request.
+- **The panel:** a **Show me** button in the header opens a side sheet: full width on phones, `max-w-xl` on wide
+  screens.
+- **Table** (`src/lib/show-me.ts`, tested):
+
+  | Page | Videos | Tour steps |
+  |---|---|---|
+  | Queue, desk | 01, 05 | 1, 5 |
+  | Appointments | 02 | 2 |
+  | Patient page, doctor | 03, 04 (+07c with the network panel) | 3, 4 (7) |
+  | Patient page, desk with the network panel | 07a, 07b | 7 |
+  | Practice | 06 | 6 |
+  | Without a video | — | queue (doctor): 3, 8; register: 7 (desk) / 3; other pages: none, just *Open the full tour* |
+
+  The *Checkout and slip* video (05) is on the desk's queue, where checkout happens; the print page has no header.
+- **Files:** `scripts/video/web.mjs` re-encodes the draft takes (01–06 from run `2026-11-25-2110`, 07a–c from
+  `2026-11-25-2151`) to `public/videos/`:
+  - 1280×720, H.264 `-crf 26`, `+faststart`, no audio: **0.33–0.70 MB each, 4.7 MB in total** (below the expected
+    1–2 MB — the screens are mostly flat colour);
+  - WebP posters (22–61 kB);
+  - WebVTT captions converted from the `.srt` (tested). They're `<track default>` and showing on load.
+  - How to swap in the final takes is in `scripts/video/README.md`: one command, later runs win, plus the audio flag
+    for voice-over takes.
+- **Network** (both browsers):
+  - **0 requests to `/videos/` before the panel opens.** The panel's code and the help text it quotes load lazily
+    too, so help.md isn't in the app's main bundle.
+  - On opening: the two posters + the two `.vtt` files (each `.vtt` shows twice in the log; the second is a cache
+    hit). No `.mp4` until you press play.
+  - Playing: one `.mp4`, caption showing *"Mr. Rahman at the front desk signs in."*
+- The proxy and the policy are unchanged; the videos are static files.
+
+#### A8 Help and tour
+
+- Tour step 7 now says **Show the patient's phone** (no counter screen needed). The register columns, the MRN on
+  create, the consent differences and old → new, the panel's place and dates, the slip, and **Show me** are in
+  help.md. The demo-clock line and the ABHA box came with Part 0.
+- **Re-read every step against the app:** I checked every **bold** label in help.md against the source; all UI
+  labels exist (the rest are prose or line-wrapped). `help.test.tsx` passes.
+
+#### Docs and housekeeping
+
+- **Docs updated:**
+  - CHANGELOG (Unreleased);
+  - decisions D-051, D-052 and **D-053 (no bulk export; also in security.md and requirements §6)**;
+  - architecture (the proxy's new jobs);
+  - security (MRNs are the server's, `Basic` refused, videos are static demo content);
+  - fhir-api (the counter, the register's last-visits search, the OTP answer, the shared `_include`);
+  - operations (`--rename`, `backfill-mrn`, `web.mjs`);
+  - requirements CL-53–56.
+- **Tenant:** clean. The 5 race-test patients and both browser-test patients, each with its Consent, 3
+  AuditEvents, Appointment and Encounter, were deleted by exact id. The guard was the MRN + ABHA I gave each one,
+  because agreeing had copied the record's name over the ZZTest name. Checks: 0 ZZTest patients and no local
+  holder of lindsay.zieme / eunice.fay.
+
+#### Operator steps
+
+1. The history rename (A3 above).
+2. Claudio Ponti's MRN: `node scripts/backfill-mrn.mjs --include-claudio` if you want him numbered; otherwise
+   nothing.
+3. Merge and publish. The videos are in `public/videos/` and ship with the app.
+
+**Proposed scar-tissue entry**
+
+```
+## 2026-11-28 [phoenix] HAPI answers a racing conditional create with 409, not "already exists"
+**Context**: Phoenix's MRN counter is created on first use with POST + If-None-Exist.
+**Pain**: Two first registrations at the same moment both found no counter and both POSTed it; HAPI created one
+and answered the other 409 (not 200 with the match), so a naive caller fails the registration (503 here).
+**Resolution**: Treat 409/412 on a conditional create as "someone else made it" and read it again; test the race
+against a fake server that returns 409, and once against the tenant with two parallel requests.
+**Applies to**: phoenix, global (any HAPI client)
+```
