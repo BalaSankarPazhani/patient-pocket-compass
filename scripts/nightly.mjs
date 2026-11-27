@@ -155,7 +155,8 @@ async function closeDays(ctx) {
 // --- 2. Free the demo ABHAs ----------------------------------------------------------------
 
 async function freeAbhas(ctx) {
-  const abhas = ctx.network.patients.map((p) => p.abha);
+  // Both forms: an ABHA address and its 14-digit number name the same person.
+  const abhas = ctx.network.patients.flatMap((p) => [p.abha, p.abhaNumber]);
   const byAbha = resources(
     (
       await fhir(
@@ -206,7 +207,7 @@ async function freeAbhas(ctx) {
 
 /** How the 10 demo ABHAs stand: free, or on their seeded patient. */
 async function abhaCount(ctx) {
-  const abhas = ctx.network.patients.map((p) => p.abha);
+  const abhas = ctx.network.patients.flatMap((p) => [p.abha, p.abhaNumber]);
   const holders = resources(
     (
       await fhir(
@@ -219,14 +220,14 @@ async function abhaCount(ctx) {
   const seededAbha = new Map(LOCAL_CAST.filter((e) => e.abha).map((e) => [e.abha, e.mrn]));
   let ok = 0;
   let judgesFree = 0;
-  for (const abha of abhas) {
-    const on = holders.filter((p) => abhaOf(p) === abha);
+  for (const { abha, abhaNumber } of ctx.network.patients) {
+    const on = holders.filter((p) => abhaOf(p) === abha || abhaOf(p) === abhaNumber);
     const free = on.length === 0;
     const seeded = on.length === 1 && seededAbha.get(abha) === mrnOf(on[0]);
     if (free || seeded) ok += 1;
     if (JUDGE_ABHAS.includes(abha) && free) judgesFree += 1;
   }
-  return { judges: JUDGE_ABHAS.length, judgesFree, total: abhas.length, ok };
+  return { judges: JUDGE_ABHAS.length, judgesFree, total: ctx.network.patients.length, ok };
 }
 
 // --- 3. Restore the story ------------------------------------------------------------------

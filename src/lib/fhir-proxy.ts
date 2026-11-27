@@ -15,9 +15,12 @@ import {
   isPhotoOf,
   isRestricted,
 } from "./access-policy";
+import { ABHA_SYSTEM } from "./abha";
+import { abhaClaims, alreadyRegisteredText, otherHolder } from "./abha-unique";
 import { NOT_CONFIGURED, isSameOrigin, readAuthConfig, requestSession } from "./auth-server";
 import { readFhirConfig } from "./fhir-server";
-import { mentionsNetworkPatient } from "./network";
+import { findNetworkPatient, mentionsNetworkPatient } from "./network";
+import type { FhirPatient } from "./patient";
 
 export const PROXY_BASE = "/api/fhir";
 
@@ -153,6 +156,48 @@ async function checkDeskPhotoDeletes(
   return stray ? "The front desk can delete only the photo of the patient it is saving." : null;
 }
 
+/**
+ * One ABHA, one patient (spec 12 0.3): every ABHA a Patient write saves must not be on another
+ * patient — by either of its forms (address and number). One search per claimed ABHA, only when a
+ * write carries one. Returns the refusal, or null.
+ */
+export async function checkAbhaClaims(
+  method: string,
+  path: string,
+  body: unknown,
+  baseUrl: string,
+  authorization: string,
+): Promise<string | null> {
+  for (const claim of abhaClaims(method, path, body)) {
+    const network = findNetworkPatient(claim.abha);
+    const forms = [
+      ...new Set([claim.abha, ...(network ? [network.abha, network.abhaNumber] : [])]),
+    ];
+    const params = new URLSearchParams({
+      identifier: forms.map((f) => `${ABHA_SYSTEM}|${f}`).join(","),
+      _elements: "name,identifier",
+      _count: "5",
+    });
+    let holders: FhirPatient[] = [];
+    try {
+      const response = await fetch(`${baseUrl}/Patient?${params.toString()}`, {
+        headers: { accept: "application/fhir+json", authorization, "cache-control": "no-cache" },
+        signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
+      });
+      if (!response.ok) return "Couldn't check whether this ABHA is already registered.";
+      const bundle = (await response.json()) as { entry?: { resource?: FhirPatient }[] };
+      holders = (bundle.entry ?? []).flatMap((e) =>
+        e.resource?.resourceType === "Patient" ? [e.resource] : [],
+      );
+    } catch {
+      return "Couldn't check whether this ABHA is already registered.";
+    }
+    const other = otherHolder(holders, claim.patientId);
+    if (other) return `${alreadyRegisteredText(other)}. An ABHA belongs to one patient.`;
+  }
+  return null;
+}
+
 function decodeBase64(text: string): Uint8Array | null {
   try {
     return Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
@@ -226,6 +271,11 @@ export async function proxyFhirRequest(request: Request, splat: string | undefin
   if (session.role !== "doctor" && path === "" && method === "POST") {
     const refusal = await checkDeskPhotoDeletes(parsedBody, baseUrl, authorization);
     if (refusal) return operationOutcome(403, refusal);
+  }
+  if (method === "POST" || method === "PUT") {
+    const taken = await checkAbhaClaims(method, path, parsedBody, baseUrl, authorization);
+    // 422, not 409: the client reads 409 as "changed by someone else".
+    if (taken) return operationOutcome(422, taken);
   }
 
   // fetch() itself asks the FHIR server for gzip and hands back decoded text, so scrubbing and

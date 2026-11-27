@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from "react";
 import * as RadioGroupPrimitive from "@radix-ui/react-radio-group";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 import { AlertCircle, Loader2, RotateCw } from "lucide-react";
 import { toast } from "sonner";
 
@@ -23,8 +24,11 @@ import { PhotoCaptureDialog, type TakenPhoto } from "@/components/patients/photo
 import { PossibleMatches } from "@/components/patients/possible-matches";
 import { useCounterFollow } from "@/hooks/use-counter";
 import { counterClinic, enrolmentPayload } from "@/lib/counter";
+import { patientAbha } from "@/lib/abha";
+import { AbhaTakenError } from "@/lib/abha-unique";
 import {
   createPatient,
+  findAbhaHolder,
   isVersionConflict,
   savePatientTransaction,
   updatePatient,
@@ -227,6 +231,12 @@ export function PatientForm({
 
   const mutation = useMutation({
     mutationFn: async (values: PatientFormValues) => {
+      // One ABHA, one patient (spec 12 0.3): one search when the ABHA is new or changed. The
+      // proxy checks again on the server.
+      if (values.abha && values.abha !== (patient ? patientAbha(patient) : null)) {
+        const holder = await findAbhaHolder(values.abha, patient?.id ?? null);
+        if (holder) throw new AbhaTakenError(holder);
+      }
       const { organization } = await queryClient.fetchQuery(clinicProfileQuery);
       const resource = buildPatientResource(values, patient ?? undefined, undefined, {
         reference: `Organization/${organization.id}`,
@@ -256,6 +266,7 @@ export function PatientForm({
     },
   });
   const conflict = isVersionConflict(mutation.error);
+  const abhaTaken = mutation.error instanceof AbhaTakenError ? mutation.error.holder : null;
 
   const reload = async () => {
     if (!onReload) return;
@@ -538,12 +549,28 @@ export function PatientForm({
           id="abha"
           autoComplete="off"
           value={draft.abha}
-          onChange={(e) => setField("abha", e.target.value)}
+          onChange={(e) => {
+            setField("abha", e.target.value);
+            if (abhaTaken) mutation.reset();
+          }}
           placeholder="e.g. name@sbx"
           maxLength={40}
-          aria-invalid={Boolean(errors.abha)}
-          aria-describedby="abha-hint"
+          aria-invalid={Boolean(errors.abha) || Boolean(abhaTaken)}
+          aria-describedby={abhaTaken ? "abha-taken abha-hint" : "abha-hint"}
         />
+        {abhaTaken && (
+          <p id="abha-taken" role="alert" className="text-sm font-medium text-destructive">
+            {mutation.error?.message} —{" "}
+            <Link
+              to="/patient/$id"
+              params={{ id: abhaTaken.id }}
+              onClick={() => onDone()}
+              className="underline underline-offset-2"
+            >
+              open
+            </Link>
+          </p>
+        )}
         <p id="abha-hint" className="text-sm text-muted-foreground">
           The patient's health ID. With it, the clinic can ask for their records from other
           facilities — only if they agree. Demo: use name@sbx.
@@ -572,7 +599,7 @@ export function PatientForm({
         </Alert>
       )}
 
-      {mutation.isError && !conflict && (
+      {mutation.isError && !conflict && !abhaTaken && (
         <Alert variant="destructive">
           <AlertCircle className="h-4 w-4" />
           <AlertTitle>
