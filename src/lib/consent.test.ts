@@ -217,9 +217,9 @@ describe("differences before linking (spec 12 A2)", () => {
       here: "Jody Monahan",
       record: "E. Nader",
     });
-    expect(identityDifferences({ ...eliseo, birthDate: undefined }, profile)[0]!.here).toBe(
-      "no birth date",
-    );
+    expect(
+      identityDifferences((({ birthDate: _b, ...rest }) => rest)(eliseo), profile)[0]!.here,
+    ).toBe("no birth date");
   });
 
   it("old → new for each detail copying would change; phone and address are additions", () => {
