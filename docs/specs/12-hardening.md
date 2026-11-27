@@ -888,3 +888,82 @@ etag: "80f0-P9NjGP+XwP6UovPlYZV+ChAmAS4"
 827 tests passed, tsc, lint 22, build OK. On Lovable, Cloudflare passes the origin's `Cache-Control` through.
 **Please check the same two headers on the live site after publishing** (DevTools → Network → the document
 request).
+
+### Part C — C-1 and C-2 (Codio, 28 Nov)
+
+**Status: ready to merge.**
+- Checks: 833 tests, `tsc`, lint 22, build OK.
+- Browser checks in Chromium and Firefox.
+
+#### C-1 History gap
+
+- **Found** (read only): history visits run to Fri 20 Nov.
+  - 21, 23, 24 and 26 Nov had no visits.
+  - 25 Nov had its 13 demo visits.
+  - 22 Nov was a Sunday, before Sundays opened.
+- **The generator:** `planFill` in `scripts/lib/demo-history.mjs`, built from the history's own pieces. I factored
+  out `diagnose` and `paymentFor`; the history's 17 tests still pass unchanged.
+  - **Target:** the weekday target with the monsoon uplift (Monday ~38, Tuesday–Friday ~29–30, Saturday ~32,
+    Sunday ~15).
+  - **Patients:** returning history patients (their chronic problems read back from their history Conditions, their
+    last visit from their Encounters), and ~¼ new patients.
+  - **New patients:** MRNs **from the counter** (`allocateMrns`, never reused); names from the dealer, which now
+    also knows every first name already registered, so the 4-use limit holds.
+  - **No-shows:** a steady ~8% of booked visits.
+  - **The rest:** the one-doctor schedule, diagnoses, payments and tokens after the day's existing ones.
+  - **No follow-up proposals:** nothing would ever keep them, and they'd pile up as overdue calls.
+- **Determinism and idempotence:**
+  - Each date draws its own seeded stream.
+  - A day that **already has history** (the seed's or an earlier fill's) is left alone, so a second run adds
+    nothing.
+  - Today and later are never touched; nor is a Sunday the clinic didn't open (no visits that day).
+  - The new MRNs are counted first (a pass with placeholder numbers, since the draw doesn't depend on them), then
+    allocated, then the same plan is built with them.
+  - 6 tests (target, determinism across MRNs, volume / new share / no-shows / times / payments / tokens, never
+    today).
+- **(a) The one-time fill:** `seed-demo-history.mjs --fill-to 2026-11-26 --from 2026-11-21`.
+
+  | Day | Target | Already there | Added |
+  |---|---|---|---|
+  | Sat 21 Nov | 30 | 0 | 30 + 1 no-show |
+  | Sun 22 Nov | — | 0 | nothing (clinic closed) |
+  | Mon 23 Nov | 35 | 0 | 35 + 1 no-show |
+  | Tue 24 Nov | 29 | 0 | 29 + 1 no-show |
+  | Wed 25 Nov | 31 | 13 | 18 + 1 no-show |
+  | Thu 26 Nov | 26 | 0 | 26 + 1 no-show |
+
+  **626 resources, 38 new patients SWC-0571–SWC-0608.** The second run (dry): every day "already has history; left
+  as it is", 0 visits.
+- **(b) The nightly:** step 1b after closing runs the same fill over the 7 days it closes. Its dry run planned
+  exactly the same 138 visits before (a); now it finds nothing to add. From tonight it tops up each day it closes.
+- **Practice afterwards** (doctor, dev server on the tenant):
+
+  | Window | Visits | Compared with the period before | Other tiles |
+  |---|---|---|---|
+  | 7 days | **176** | ▼ 8% (191 the week before) | new patients 63; wait 15 min and consult 8 min, both no change; no-shows 11% |
+  | 30 days | **790** | ▲ 9% | wait 17 min (▲ 2); no-shows 10% |
+  | 90 days | 1,869 | "no earlier data" | the history covers only 60 days, so the 90 before are empty; as before the fill, not a new cliff |
+
+  "Follow-ups kept" for 7 days is 48% (▼ 11 pts), because the fill proposes no follow-ups.
+- **Note:** `--rename --dry-run` would now list the 38 fill patients. It deals all history names from scratch in MRN
+  order, while the fill dealt them around the existing names. Their names already follow every A3 rule, so don't
+  run the rename again.
+
+#### C-2 `/practice?range=7`
+
+- **Cause:** the router parses `range=7` as the number 7; validation turned it into the string `"7"`, which the
+  router writes back quoted (`?range=%227%22`). The canonical URL differed from the requested one, hence the 307.
+- **Fix:** the range stays a number in the route's search (`src/lib/practice-search.ts`, tested). An old quoted link
+  is still read and redirected once to the plain one.
+- **Dev server, signed in as the doctor:**
+
+  | Request | Answer |
+  |---|---|
+  | `?range=7` | **200** |
+  | `?range=90` | **200** |
+  | `?range=30` | **200** |
+  | `/practice` | **200** |
+  | `?range=%227%22` | 307 → `?range=7` |
+
+- **Both browsers:** the buttons write `/practice?range=90`, `/practice` and `/practice?range=7`; a reload keeps
+  the period; the console is clean.

@@ -434,3 +434,10 @@ A "download the patient list" (CSV, with or without a password) was asked for. *
 Under DPDP, data leaves one patient at a time, for that patient's care, with an audit record (the slip, the shared
 panel); a register export is a breach waiting to be emailed. See security.md.
 
+## D-049a — Closed days are topped up to a history-like volume (2026-11-28)
+After the 60-day history ended, only demo mornings (13 visits) followed, so Practice's 7 days read "Visits 38
+▼80%": a collapsing clinic. **Decision (spec 12 C-1):** the same generator that wrote the history tops every closed
+clinic day up to its weekday target — once for the gap (`--fill-to`), then nightly for each day closed. Deterministic
+per date, idempotent (a day with history is left alone), new patients numbered from the MRN counter, no follow-up
+proposals (nothing would keep them). The demo's own visits count toward the target.
+

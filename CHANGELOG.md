@@ -5,6 +5,21 @@ Versions are per stage (0.x while in the challenge). Dates are IST.
 
 ## [Unreleased]
 
+Stage 12 Part C (spec 12): C-1, C-2.
+
+### Added
+- **No history gap** (C-1): `planFill` (`scripts/lib/demo-history.mjs`) tops closed clinic days up to a
+  history-like volume with the history's own generator: the weekday target (with the monsoon uplift; a Sunday
+  morning ~15), returning history patients with their chronic problems, ~a quarter new patients (MRNs from the
+  counter, names dealt to avoid everyone registered), ~8% no-shows, the one-doctor schedule, diagnoses and
+  payments; no follow-up proposals. Deterministic per date; a day that already has history is left alone, so a
+  second run adds nothing. `seed-demo-history.mjs --fill-to <date> [--from <date>] [--dry-run]` filled 21–26 Nov
+  once (143 visits, 38 patients, SWC-0571–0608); **the nightly job tops up each day it closes** (step 1b).
+
+### Fixed
+- **`/practice?range=7`** loads without a redirect (C-2): it answered 307 to `?range=%227%22`. The range is a
+  number in the address now and written back unquoted; an old quoted link redirects once to the plain one.
+
 ## [0.18.0] — 2026-11-27 — Hardening: speed
 
 Stage 12 Part B — speed (spec 12).
