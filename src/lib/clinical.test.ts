@@ -12,6 +12,7 @@ import {
   vitalAxisDomain,
   vitalFlag,
   extractVitalSeries,
+  hasAnyReading,
   formatFhirDate,
   groupConditionRows,
   historyRows,
@@ -473,5 +474,22 @@ describe("allergies, smoking and recent visits", () => {
         practitioner: "Dr. Sal Lehner",
       },
     ]);
+  });
+});
+
+describe("the trend charts show only once there's a reading (spec 12 C1)", () => {
+  it("no vital-sign Observations: nothing to chart", () => {
+    expect(hasAnyReading(extractVitalSeries([]))).toBe(false);
+  });
+  it("one reading of anything: the charts show", () => {
+    const pulse = {
+      resourceType: "Observation",
+      status: "final",
+      category: [{ coding: [{ code: "vital-signs" }] }],
+      code: { coding: [{ system: "http://loinc.org", code: "8867-4" }] },
+      valueQuantity: { value: 84, unit: "/min" },
+      effectiveDateTime: "2026-11-27T10:00:00+05:30",
+    };
+    expect(hasAnyReading(extractVitalSeries([pulse] as never))).toBe(true);
   });
 });
