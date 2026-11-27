@@ -41,7 +41,8 @@ const SEARCHES: Record<ShareClass, { url: string; dateParam: string | null; coun
     count: 100,
   },
   medicines: {
-    url: "MedicationRequest?patient={p}&_sort=-authoredon&_elements=medicationCodeableConcept,medicationReference,status,authoredOn,dosageInstruction",
+    // A medicine held as a reference: its Medication comes in the same answer (spec 12 A5).
+    url: "MedicationRequest?patient={p}&_sort=-authoredon&_elements=medicationCodeableConcept,medicationReference,status,authoredOn,dosageInstruction&_include=MedicationRequest:medication",
     dateParam: "authoredon",
     count: 100,
   },
@@ -87,6 +88,64 @@ export function buildSharedBatch(networkPatientId: string, terms: ConsentTerms) 
       }),
     },
   };
+}
+
+/**
+ * Synthea's social and administrative Conditions, never listed under Conditions in the panel
+ * (spec 12 A5, as D-008 groups them locally): employment, education, housing, transport,
+ * military service, a criminal record, social contact, risk activity, and the "Medication review
+ * due" reminder. Clinical findings and situations stay (Prediabetes, BMI 30+, chronic pain,
+ * "Suspected prostate cancer", "History of tubal ligation"…), and so do the mental-health
+ * findings, which the patient's "leave out sensitive records" decides.
+ */
+export const SHARED_HIDDEN_CONDITIONS = new Set([
+  "160903007", // Full-time employment (finding)
+  "160904001", // Part-time employment (finding)
+  "73438004", // Unemployed (finding)
+  "741062008", // Not in labor force (finding)
+  "1187604002", // Serving in military service (finding)
+  "473461003", // Educated to high school level (finding)
+  "224299000", // Received higher education (finding)
+  "105531004", // Housing unsatisfactory (finding)
+  "713458007", // Lack of access to transportation (finding)
+  "266934004", // Transport problem (finding)
+  "266948004", // Has a criminal record (finding)
+  "422650009", // Social isolation (finding)
+  "423315002", // Limited social contact (finding)
+  "160968000", // Risk activity involvement (finding)
+  "446654005", // Refugee (person)
+  "314529007", // Medication review due (situation)
+]);
+
+const SNOMED = "http://snomed.info/sct";
+function isHiddenCondition(r: Resource): boolean {
+  if (r.resourceType !== "Condition") return false;
+  const codings = (r["code"] as Concept | undefined)?.coding ?? [];
+  return codings.some(
+    (c) => (!c.system || c.system === SNOMED) && SHARED_HIDDEN_CONDITIONS.has(c.code ?? ""),
+  );
+}
+
+const MONTHS = [
+  "Jan",
+  "Feb",
+  "Mar",
+  "Apr",
+  "May",
+  "June",
+  "July",
+  "Aug",
+  "Sept",
+  "Oct",
+  "Nov",
+  "Dec",
+];
+
+/** The panel's one date format: "11 Sept 2025" (and "Undated"). */
+export function sharedDate(d: string | null): string {
+  const m = d ? /^(\d{4})-(\d{2})-(\d{2})/.exec(d) : null;
+  if (!m) return "Undated";
+  return `${Number(m[3])} ${MONTHS[Number(m[2]) - 1]} ${m[1]}`;
 }
 
 const conceptLabel = (c: Concept | undefined) =>
@@ -171,18 +230,16 @@ export function toSharedItem(r: Resource): SharedItem {
       const resolved = day(r["abatementDateTime"]);
       return {
         label: conceptLabel(r["code"] as Concept),
-        detail: resolved ? `resolved ${resolved}` : status,
+        detail: resolved ? `resolved ${sharedDate(resolved)}` : status,
         date,
       };
     }
     case "MedicationRequest": {
       const dose = (r["dosageInstruction"] as { text?: string }[] | undefined)?.[0]?.text ?? null;
       const status = typeof r["status"] === "string" ? r["status"] : null;
+      // A reference has been resolved by then (toSharedGroups), or the row left out.
       return {
-        label: r["medicationCodeableConcept"]
-          ? conceptLabel(r["medicationCodeableConcept"] as Concept)
-          : ((r["medicationReference"] as { display?: string } | undefined)?.display?.trim() ??
-            "Medicine (name not in the record)"),
+        label: conceptLabel(r["medicationCodeableConcept"] as Concept),
         detail: [dose, status].filter(Boolean).join(" · ") || null,
         date,
       };
@@ -204,6 +261,20 @@ export function toSharedItem(r: Resource): SharedItem {
   }
 }
 
+/**
+ * A MedicationRequest held as a reference gets its Medication's code as the concept (so the deny
+ * codes and the label both see it); one whose Medication isn't in the answer is left out — never
+ * a row without a name. Other records pass unchanged.
+ */
+function withMedicationResolved(r: Resource, medications: Map<string, Resource>): Resource[] {
+  if (r.resourceType !== "MedicationRequest" || r["medicationCodeableConcept"]) return [r];
+  const ref = (r["medicationReference"] as { reference?: string } | undefined)?.reference ?? "";
+  const med = medications.get(ref.replace(/^.*?(Medication\/[^/]+)$/, "$1"));
+  const code = med?.["code"] as Concept | undefined;
+  if (!code || conceptLabel(code) === "Unnamed record") return [];
+  return [{ ...r, medicationCodeableConcept: code }];
+}
+
 type SearchBundle = { entry?: { resource?: Resource }[]; link?: { relation?: string }[] };
 
 /**
@@ -218,10 +289,20 @@ export function toSharedGroups(
   return classes.map((key, i) => {
     const meta = SHARE_CLASSES.find((c) => c.key === key)!;
     const bundle = answers[i];
+    const medications = new Map(
+      (bundle?.entry ?? []).flatMap((e) =>
+        e.resource?.resourceType === "Medication" && typeof e.resource["id"] === "string"
+          ? [[`Medication/${e.resource["id"]}`, e.resource] as const]
+          : [],
+      ),
+    );
     const resources = (bundle?.entry ?? []).flatMap((e) =>
-      e.resource && TYPE_TO_CLASS[e.resource.resourceType ?? ""] === key ? [e.resource] : [],
+      e.resource && TYPE_TO_CLASS[e.resource.resourceType ?? ""] === key
+        ? withMedicationResolved(e.resource, medications)
+        : [],
     );
     const items = resources
+      .filter((r) => !isHiddenCondition(r))
       .filter((r) => !isDenied(r, terms.denied))
       .filter((r) => {
         if (!terms.dataFrom) return true;

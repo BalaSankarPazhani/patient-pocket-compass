@@ -88,9 +88,10 @@ const DESK_LAYOUT =
  * With records from other facilities (spec 10): their own section, apart from Swasthya's — after
  * the labs for the doctor, under the header for the desk. Only for patients with an ABHA or a link.
  */
+// Records from other facilities sit just under the visit header (spec 12 A5).
 const NETWORK_LAYOUT =
-  "grid grid-cols-[minmax(0,1fr)] gap-6 [grid-template-areas:'header'_'reminders'_'tiles'_'note'_'problems'_'labs'_'network'_'visits'_'charts'] " +
-  "lg:grid-cols-[minmax(0,1fr)_22rem] lg:[grid-template-areas:'header_reminders'_'tiles_reminders'_'note_reminders'_'problems_reminders'_'labs_visits'_'network_visits'_'charts_visits']";
+  "grid grid-cols-[minmax(0,1fr)] gap-6 [grid-template-areas:'header'_'network'_'reminders'_'tiles'_'note'_'problems'_'labs'_'visits'_'charts'] " +
+  "lg:grid-cols-[minmax(0,1fr)_22rem] lg:[grid-template-areas:'header_reminders'_'network_reminders'_'tiles_reminders'_'note_reminders'_'problems_reminders'_'labs_visits'_'charts_visits']";
 const DESK_NETWORK_LAYOUT =
   "grid grid-cols-[minmax(0,1fr)] gap-6 [grid-template-areas:'header'_'network'_'tiles'_'charts']";
 

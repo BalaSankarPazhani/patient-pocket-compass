@@ -49,6 +49,7 @@ import {
   sharedRecordsQuery,
   sharingStatusQuery,
 } from "@/lib/patient-queries";
+import { sharedDate } from "@/lib/shared-records";
 import { useClinicProfile } from "@/lib/visit-queries";
 import { cn } from "@/lib/utils";
 
@@ -566,16 +567,7 @@ function SharingStatus({ patientId }: { patientId: string }) {
   );
 }
 
-const formatDay = (d: string | null) => {
-  if (!d) return "Undated";
-  const [y, m, day] = d.split("-").map(Number) as [number, number, number];
-  return new Date(Date.UTC(y, m - 1, day)).toLocaleDateString("en-IN", {
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-    timeZone: "UTC",
-  });
-};
+const formatDay = sharedDate;
 
 /** The doctor's panel (spec 10 F1, F2): separate from Swasthya's own sections, never merged. */
 function SharedPanel({ patientId }: { patientId: string }) {
