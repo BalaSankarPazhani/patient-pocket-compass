@@ -5,6 +5,8 @@ Versions are per stage (0.x while in the challenge). Dates are IST.
 
 ## [Unreleased]
 
+## [0.16.0] — 2026-11-27 — Ready for judges
+
 Stage 12 — hardening for judging (spec 12). Part 0: what every judge sees first.
 
 ### Added
