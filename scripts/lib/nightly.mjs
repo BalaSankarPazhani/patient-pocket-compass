@@ -2,6 +2,7 @@
 // file. scripts/nightly.mjs reads the tenant, calls these, and writes what they return. Node
 // built-ins only.
 import { toClinicIso } from "./consent.mjs";
+import { sameFhir } from "./fhir-compare.mjs";
 import { sessionsByWeekday, weekdayOf } from "./demo-history.mjs";
 
 export const ABHA_SYSTEM = "https://phoenix-clinic.lovable.app/id/abha-demo";
@@ -219,20 +220,9 @@ export function freeAbhaEntries(patient, consents, now) {
   return entries;
 }
 
-/** JSON with keys sorted, `meta` and `text` dropped: compares server and seeded copies. */
-export function canonical(value) {
-  if (Array.isArray(value)) return value.map(canonical);
-  if (value && typeof value === "object") {
-    return Object.fromEntries(
-      Object.keys(value)
-        .filter((k) => k !== "meta" && k !== "text")
-        .sort()
-        .map((k) => [k, canonical(value[k])]),
-    );
-  }
-  return value;
-}
-const same = (a, b) => JSON.stringify(canonical(a)) === JSON.stringify(canonical(b));
+// Field comparisons as HAPI stores the data: sorted keys, empty values dropped, nested `text`
+// (HumanName.text, Address.text) kept — the cast's address lives in Address.text.
+const same = (a, b) => sameFhir(a, b);
 
 /** The story fields the nightly restores (spec 12 0.2 step 3). */
 export const STORY_FIELDS = [

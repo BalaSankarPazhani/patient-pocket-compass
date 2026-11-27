@@ -3,6 +3,7 @@
 // Deterministic: names are dealt in MRN order, each MRN drawing from its own seeded stream, so the
 // same patients always get the same names (seed-demo-history.mjs and its --rename agree).
 // Node built-ins only.
+import { sameFhir } from "./fhir-compare.mjs";
 
 /** [community, weight, female given names, male given names, surnames (or "initials")] */
 const TAMIL_F = [
@@ -1136,11 +1137,12 @@ export function nameDealer(taken = []) {
 
 /** FHIR HumanName for a dealt name, the way the app writes one (initials live in `text`). */
 export function humanName(name) {
+  const given = name.given.filter(Boolean);
   return {
     use: "official",
     text: name.text,
-    given: [...name.given],
     ...(name.family ? { family: name.family } : {}),
+    ...(given.length ? { given } : {}),
   };
 }
 
@@ -1215,9 +1217,8 @@ export function planRename(history, { taken = [], skipIds = [] } = {}) {
       ...(p.telecom ? { telecom } : {}),
     };
     after.push(next);
-    const same =
-      JSON.stringify(p.name?.[0] ?? null) === JSON.stringify(name) &&
-      JSON.stringify(p.telecom ?? null) === JSON.stringify(next.telecom ?? null);
+    // As HAPI stores them: it reorders keys (use, text, family, given) and drops empty values.
+    const same = sameFhir(p.name?.[0], name) && sameFhir(p.telecom, next.telecom);
     if (!same)
       changes.push({ id: p.id, mrn: mrnOf(p), before: textOf(p), after: dealt.text, next });
   }
