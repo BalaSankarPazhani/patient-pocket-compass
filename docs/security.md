@@ -159,6 +159,11 @@ and what is knowingly not — so nobody mistakes the prototype for a production 
 - **"Show me" videos are static files** (`public/videos/`), served without sign-in like the photos and the app's
   own code. They show demo data only (the synthetic cast on the demo tenant), never a real patient.
 
+- **Pages are private and never cached (spec 12 B3).** The server renders each page with the signed-in person's
+  session (role, name, demo clock), so `src/server.ts` sends every HTML page and server-function answer that doesn't
+  set its own `Cache-Control` as `private, no-store` with `Vary: Cookie` (`src/lib/cache-headers.ts`). The API
+  routes already answer `no-store`; hashed static assets stay `public, immutable`.
+
 ## 3. Known gaps (accepted for the challenge)
 
 | Gap | Risk | Why accepted / mitigation | Production fix |

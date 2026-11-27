@@ -31,7 +31,12 @@ describe("POST /api/session (spec 08b)", () => {
   it("signs in each account as its own role", async () => {
     const doctor = await signInResponse(post({ username: "anu", password: "doc-pass" }), config);
     expect(doctor.status).toBe(200);
-    expect(await doctor.json()).toEqual({ role: "doctor", name: "Dr. Anu Darshini", clock: null });
+    expect(await doctor.json()).toEqual({
+      role: "doctor",
+      name: "Dr. Anu Darshini",
+      clock: null,
+      demo: false,
+    });
     expect((await sessionFrom(doctor))?.role).toBe("doctor");
 
     const desk = await signInResponse(

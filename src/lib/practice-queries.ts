@@ -122,6 +122,15 @@ export function practiceInvoicesQuery(period: Period, mode: Exclude<PaymentMode,
   });
 }
 
+/** Which headline tiles have their data (the rest show a placeholder of the same size). */
+export interface TilesReady {
+  /** Visits, median wait, median consult. */
+  visits: boolean;
+  newPatients: boolean;
+  noShows: boolean;
+  followUps: boolean;
+}
+
 /**
  * Everything the dashboard shows for a range. Each section has its own query, so one failing
  * search doesn't blank the page; derived numbers appear as their inputs arrive.
@@ -187,17 +196,34 @@ export function usePracticeData(
     [followUpRows, range],
   );
 
+  // Each headline tile shows as soon as its own inputs are in (spec 12 B2): visits, waits and
+  // consults need both periods' visits; "new" also who came before; no-shows and follow-ups
+  // only their own searches.
+  const previousPlain = useMemo(
+    () => (previousVisits.data ? previousVisits.data.map((v) => ({ ...v, isNew: false })) : null),
+    [previousVisits.data],
+  );
   const summary = useMemo(
     () => ({
-      current: marked
-        ? summarise(marked.current, noShows.data?.current ?? null, followUpNow)
-        : null,
-      previous: marked
-        ? summarise(marked.previous, noShows.data?.previous ?? null, followUpBefore)
-        : null,
+      current: summarise(
+        marked?.current ?? currentPlain ?? [],
+        noShows.data?.current ?? null,
+        followUpNow,
+      ),
+      previous: summarise(
+        marked?.previous ?? previousPlain ?? [],
+        noShows.data?.previous ?? null,
+        followUpBefore,
+      ),
     }),
-    [marked, noShows.data, followUpNow, followUpBefore],
+    [marked, currentPlain, previousPlain, noShows.data, followUpNow, followUpBefore],
   );
+  const tilesReady: TilesReady = {
+    visits: Boolean(currentPlain && previousPlain),
+    newPatients: Boolean(marked),
+    noShows: Boolean(noShows.data),
+    followUps: Boolean(followUpRows),
+  };
 
   const top = useMemo(
     () => (diagnoses.data ? topDiagnoses(diagnoses.data, range) : null),
@@ -224,6 +250,7 @@ export function usePracticeData(
     days,
     newKnown: Boolean(marked),
     summary,
+    tilesReady,
     heat,
     top,
     followUps: followUpNow,

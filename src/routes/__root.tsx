@@ -9,12 +9,14 @@ import {
   Scripts,
   type ErrorComponentProps,
 } from "@tanstack/react-router";
-import { useEffect, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 
 import appCss from "../styles.css?url";
 import { reportLovableError } from "../lib/lovable-error-reporting";
 import { AppShell } from "@/components/app-shell";
-import { SessionError, isPublicPath, sessionQuery } from "@/lib/login";
+import { setClinicClock } from "@/lib/clinic-time";
+import { SESSION_KEY, SessionError, isPublicPath, sessionQuery } from "@/lib/login";
+import { ShellContext, getShell } from "@/lib/shell";
 import { Toaster } from "@/components/ui/sonner";
 
 function NotFoundComponent() {
@@ -115,6 +117,10 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       },
     ],
   }),
+  // The session and the clinic's name, read on the server once per full page load (spec 12 B3).
+  loader: () => getShell(),
+  staleTime: Infinity,
+  shouldReload: false,
   shellComponent: RootShell,
   component: RootComponent,
   notFoundComponent: NotFoundComponent,
@@ -154,13 +160,28 @@ function SessionGate() {
 
 function RootComponent() {
   const { queryClient } = Route.useRouteContext();
+  const shell = Route.useLoaderData();
+  // The session the server read from the cookie seeds the session query before the first render,
+  // on the server and in the browser alike: the header renders whole, and there is no
+  // GET /api/session on a signed-in page load (spec 12 B3).
+  useState(() => {
+    if (shell.session && queryClient.getQueryData(SESSION_KEY) === undefined) {
+      queryClient.setQueryData(SESSION_KEY, shell.session);
+    }
+  });
+  // The browser's clinic clock starts after hydration, so the first render matches the server's.
+  useEffect(() => {
+    if (shell.session) setClinicClock(shell.session.clock);
+  }, [shell.session]);
 
   return (
     <QueryClientProvider client={queryClient}>
-      <SessionGate />
-      {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
-      <Outlet />
-      <Toaster position="bottom-right" />
+      <ShellContext.Provider value={shell}>
+        <SessionGate />
+        {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
+        <Outlet />
+        <Toaster position="bottom-right" />
+      </ShellContext.Provider>
     </QueryClientProvider>
   );
 }

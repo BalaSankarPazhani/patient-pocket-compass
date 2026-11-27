@@ -160,7 +160,9 @@ export function useCounterSupported(): boolean {
   return useSyncExternalStore(
     () => () => {},
     counterSupported,
-    () => false,
+    // Every browser Phoenix supports has BroadcastChannel: the server's HTML shows the menu item,
+    // so it doesn't appear after load (spec 12 B3).
+    () => true,
   );
 }
 

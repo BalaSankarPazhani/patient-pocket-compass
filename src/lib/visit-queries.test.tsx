@@ -10,10 +10,11 @@ import {
   clinicQuery,
   dayVisitsKey,
   dayVisitsQuery,
+  patientDayVisitsQuery,
   useRecordVitals,
   useVisitActions,
 } from "./visit-queries";
-import { TOKEN_SYSTEM, queueStats, toVisits, type FhirAppointment } from "./visits";
+import { TOKEN_SYSTEM, queueStats, toVisits, type FhirAppointment, type Visit } from "./visits";
 
 // A fixed clinic morning: the visits below arrive "10 minutes ago" on "today", which fails just
 // after midnight IST with the real clock. Only Date is faked; timers stay real for waitFor.
@@ -333,5 +334,25 @@ describe("recording vitals", () => {
     expect(visit().stage).toBe("front-desk");
     expect(visit().observations).toEqual([]);
     expect(calls.filter((c) => c.method !== "GET")).toHaveLength(1);
+  });
+});
+
+describe("today's visits on the patient page (spec 12 B1)", () => {
+  it("refreshes every 15 s for a live visit, never for a done one, and on focus", () => {
+    const client = new QueryClient();
+    const live = { stage: "ready" } as Visit;
+    const done = { stage: "done" } as Visit;
+    const interval = (visit: Visit | null) => {
+      const options = patientDayVisitsQuery("2026-11-27", client, () => visit);
+      const fn = options.refetchInterval as (q: unknown) => number | false;
+      return fn({ state: { data: { appointments: [] } } });
+    };
+    expect(interval(live)).toBe(15_000);
+    expect(interval(done)).toBe(false);
+    expect(interval(null)).toBe(false);
+    const options = patientDayVisitsQuery("2026-11-27", client, () => live);
+    expect(options.refetchOnWindowFocus).toBe(true);
+    expect(options.refetchIntervalInBackground).toBeUndefined(); // React Query's default: not in the background
+    expect(options.queryKey).toEqual(["visits", "day", "2026-11-27"]); // the queue's own cache
   });
 });

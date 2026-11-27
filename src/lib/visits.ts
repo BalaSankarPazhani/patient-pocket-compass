@@ -394,6 +394,24 @@ export type Stage =
   | "no-show"
   | "cancelled";
 
+/**
+ * Stages the other role will move the visit on from (spec 12 B1): waiting for vitals, ready for
+ * the doctor, with the doctor, sent out, at checkout. While a patient's visit is in one of these,
+ * their page keeps today's visits fresh; otherwise it fetches once.
+ */
+export const LIVE_STAGES: readonly Stage[] = [
+  "front-desk",
+  "ready",
+  "with-doctor",
+  "sent-out",
+  "checkout",
+];
+
+/** Whether the patient page should keep polling today's visits for this visit. */
+export function pollsPatientPage(visit: Pick<Visit, "stage"> | null): boolean {
+  return visit !== null && LIVE_STAGES.includes(visit.stage);
+}
+
 export const STAGE_LABELS: Record<Stage, string> = {
   booked: "Booked",
   "front-desk": "Waiting for vitals",

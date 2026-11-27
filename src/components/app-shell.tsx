@@ -25,7 +25,6 @@ import {
 } from "@/hooks/use-counter";
 import { ShowMe } from "@/components/help/show-me";
 import { useHydrated } from "@/hooks/use-hydrated";
-import { useNow } from "@/hooks/use-now";
 import { useRole, type Role } from "@/hooks/use-role";
 import {
   AlertDialog,
@@ -44,8 +43,9 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { counterClinic } from "@/lib/counter";
-import { formatClinicTime } from "@/lib/clinic-time";
+import { clinicNowFrom, formatClinicTime } from "@/lib/clinic-time";
 import { sessionQuery, signOut } from "@/lib/login";
+import { useShell } from "@/lib/shell";
 import { useClinicProfile } from "@/lib/visit-queries";
 import { cn } from "@/lib/utils";
 
@@ -207,14 +207,23 @@ function SignedIn() {
  */
 function DemoClock() {
   const { data: session } = useQuery(sessionQuery);
-  const now = useNow(15_000);
+  // From the session's own anchor, so the server's HTML already shows the clinic time.
+  const [real, setReal] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => setReal(Date.now()), 15_000);
+    return () => clearInterval(timer);
+  }, []);
   if (!session?.clock) return null;
+  const now = clinicNowFrom(session.clock, new Date(real));
   return (
     <span
       className="inline-flex min-h-7 items-center rounded-full border border-white/25 px-2.5 text-xs text-[#F3E3CF]"
       title="A demo clock: every session starts at the same clinic morning"
     >
-      Clinic clock · {formatClinicTime(now)} · demo
+      {/* One inline run: in the inline-flex badge, loose text would lose its edge spaces. */}
+      <span>
+        Clinic clock · <span suppressHydrationWarning>{formatClinicTime(now)}</span> · demo
+      </span>
     </span>
   );
 }
@@ -396,13 +405,16 @@ export function AppShell({ children, title }: { children: ReactNode; title?: str
     select: (l) => sectionFor(l.pathname, (l.search as Record<string, unknown>)["from"]),
   });
   const hydrated = useHydrated();
-  const sessionRole = useRole();
-  const role = hydrated ? sessionRole : null;
+  const role = useRole();
+  // The session and clinic line the server read (spec 12 B3): the header renders whole at once.
+  const shell = useShell();
+  const signedIn = hydrated || Boolean(shell.session);
   const counter = useCounterSupported();
   useCounterClinic();
   const { letterhead } = useClinicProfile();
-  const name = letterhead.name;
-  const shortName = letterhead.shortName || name;
+  const name = letterhead.name || shell.clinic?.name || "";
+  const shortName = letterhead.shortName || shell.clinic?.shortName || name;
+  const city = letterhead.city || shell.clinic?.city || "";
   const items = menuFor(role, counter);
   const [openCounter, counterNotice] = useOpenCounter();
 
@@ -430,7 +442,7 @@ export function AppShell({ children, title }: { children: ReactNode; title?: str
                 <>
                   <span className="hidden sm:inline">{name}</span>
                   <span className="sm:hidden">{shortName}</span>
-                  {letterhead.city && <> · {letterhead.city}</>}
+                  {city && <> · {city}</>}
                 </>
               )}
             </span>
@@ -439,9 +451,9 @@ export function AppShell({ children, title }: { children: ReactNode; title?: str
 
           <div className="ml-auto flex flex-wrap items-center justify-end gap-x-3 gap-y-1">
             <CounterConnected />
-            {hydrated && <ShowMe />}
-            {hydrated && <DemoClock />}
-            {hydrated && <SignedIn />}
+            {signedIn && <ShowMe />}
+            {signedIn && <DemoClock />}
+            {signedIn && <SignedIn />}
           </div>
           <MenuBar items={items} section={section} onCounter={openCounter} />
         </div>
