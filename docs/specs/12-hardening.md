@@ -1044,4 +1044,4 @@ request).
 
 #### C3
 
-Not started. You set its deadline as midday on 29 Nov; it's next if you want it.
+**Not done, by choice** (Bala, 28 Nov): sorting and filtering the register is dropped from Stage 12.
