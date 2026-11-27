@@ -3,7 +3,8 @@
 // an hourly `--if-needed` retry. In order:
 //   1. close yesterday (and any open day up to 7 days back): no-shows, open visits finished at
 //      the close of their session, checkouts paid the way the desk records them — those days
-//      become history in Practice;
+//      become history in Practice; then top each closed day up to a history-like volume
+//      (spec 12 C-1: same generator as the history, deterministic per date, idempotent);
 //   2. free the demo ABHAs: every local patient holding one (except SWC-0901/0902) loses its
 //      ABHA and link, and its consents end now — the patient stays;
 //   3. restore the story: the cast (SWC-01xx), SWC-0901/0902 and Claudio Ponti get back their
@@ -29,6 +30,7 @@ import { sensitiveCodes, toClinicIso } from "./lib/consent.mjs";
 import { castPatientResource, loadCast } from "./lib/demo-cast.mjs";
 import { seedDemoDay } from "./lib/demo-day.mjs";
 import { addDays } from "./lib/demo-history.mjs";
+import { fillDates, fillHistory } from "./lib/history-fill.mjs";
 import { ID_SYSTEM, fhir, scrub } from "./lib/fhir.mjs";
 import {
   CLAUDIO_PONTI,
@@ -150,6 +152,25 @@ async function closeDays(ctx) {
     .join(", ");
   await log(`step 1 close: ${summary}`);
   return totals;
+}
+
+// --- 1b. Top the closed days up to a history-like volume (spec 12 C-1) --------------------
+
+/**
+ * Each day closed above (up to 7 back) gets history-style visits up to its target, so Practice's
+ * 7 and 30 days look like a working clinic, not a few demo mornings. Deterministic per date; a day
+ * that already has history is left alone, so a second run adds nothing.
+ */
+async function fillClosedDays() {
+  const result = await fillHistory({
+    dates: fillDates(addDays(today, -CLOSE_DAYS_BACK), addDays(today, -1)),
+    today,
+    dryRun,
+    log: (line) => log(line),
+  });
+  const added = result.perDay.reduce((n, d) => n + d.added, 0);
+  await log(`step 1b fill: ${added} visits added, ${result.newPatients} new patients`);
+  return { visits: added, newPatients: result.newPatients };
 }
 
 // --- 2. Free the demo ABHAs ----------------------------------------------------------------
@@ -385,6 +406,7 @@ async function run() {
   const previous = await readStatus();
   const ctx = await context();
   const closed = await closeDays(ctx);
+  const filled = await fillClosedDays();
   const freed = await freeAbhas(ctx);
   const restored = await restoreStory(ctx);
   const seeded = await seedToday();
@@ -405,6 +427,7 @@ async function run() {
     demoClockStart: seeded.start,
     abhas,
     closed,
+    filled,
     freed,
     restored,
     ranAt: realNow.toISOString(),
