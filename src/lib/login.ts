@@ -5,6 +5,7 @@
 import { queryOptions } from "@tanstack/react-query";
 
 import { TAGLINE_URL } from "./clinic-settings";
+import { readClockAnchor, setClinicClock, type ClockAnchor } from "./clinic-time";
 import type { DemoAccount, SessionRole } from "./session";
 
 export interface LoginInfo {
@@ -21,6 +22,8 @@ export interface SessionInfo {
   name: string;
   /** Expiry, seconds since the epoch. */
   exp: number;
+  /** The demo clinic clock's anchor; null on real time (spec 12 0.1). */
+  clock: ClockAnchor | null;
 }
 
 type AnyResource = { resourceType?: string; [key: string]: unknown } | null | undefined;
@@ -94,9 +97,16 @@ export const sessionQuery = queryOptions({
   gcTime: Infinity,
   queryFn: async (): Promise<SessionInfo | null> => {
     const response = await fetch("/api/session", { headers: { accept: "application/json" } });
-    if (response.status === 401) return null;
+    if (response.status === 401) {
+      setClinicClock(null);
+      return null;
+    }
     if (!response.ok) throw new SessionError(response.status, await readError(response));
-    return (await response.json()) as SessionInfo;
+    const body = (await response.json()) as SessionInfo;
+    const session = { ...body, clock: readClockAnchor(body.clock) };
+    // Set before any screen reads the session, so the first render already runs on clinic time.
+    setClinicClock(session.clock);
+    return session;
   },
 });
 
@@ -127,10 +137,13 @@ export async function signIn(username: string, password: string): Promise<Sessio
     throw new SessionError(0, "Couldn't reach the server. Check your connection and try again.");
   }
   if (!response.ok) throw new SessionError(response.status, await readError(response));
-  const body = (await response.json()) as { role: SessionRole; name: string };
-  return { ...body, exp: 0 };
+  const body = (await response.json()) as { role: SessionRole; name: string; clock?: unknown };
+  const clock = readClockAnchor(body.clock);
+  setClinicClock(clock);
+  return { role: body.role, name: body.name, exp: 0, clock };
 }
 
 export async function signOut(): Promise<void> {
+  setClinicClock(null);
   await fetch("/api/session", { method: "DELETE" }).catch(() => undefined);
 }

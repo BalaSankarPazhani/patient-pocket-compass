@@ -3,7 +3,14 @@
  * facilities by the ABHA the patient gives, with the server's token. Every call is audited.
  * Never import this from browser code.
  */
-import { NOT_CONFIGURED, isSameOrigin, readAuthConfig, requestSession, sleep } from "./auth-server";
+import {
+  NOT_CONFIGURED,
+  isSameOrigin,
+  readAuthConfig,
+  requestSession,
+  sessionClinicNow,
+  sleep,
+} from "./auth-server";
 import { toClinicIso } from "./clinic-time";
 import { FhirServerError, fhirServerJson, jsonResponse, readFhirConfig } from "./fhir-server";
 import type { FhirServerConfig } from "./fhir-server";
@@ -42,14 +49,20 @@ export async function discover(
 /** Writes one network AuditEvent; a failure is logged, never shown (the action itself stands). */
 export async function writeNetworkAudit(
   config: FhirServerConfig,
-  input: { subtype: NetworkAuditSubtype; role: SessionRole } & Partial<
-    Parameters<typeof buildNetworkAuditEvent>[0]
+  input: { subtype: NetworkAuditSubtype; session: SessionPayload } & Partial<
+    Omit<Parameters<typeof buildNetworkAuditEvent>[0], "role" | "now">
   >,
 ): Promise<void> {
+  const { session, ...event } = input;
   try {
     await fhirServerJson(config, "AuditEvent", {
       method: "POST",
-      body: buildNetworkAuditEvent({ now: toClinicIso(new Date()), ...input }),
+      // `recorded` is clinic time: the session's demo clock when it has one (spec 12 0.1).
+      body: buildNetworkAuditEvent({
+        ...event,
+        role: session.role,
+        now: toClinicIso(sessionClinicNow(session)),
+      }),
     });
   } catch (error) {
     console.error("network audit:", error instanceof Error ? error.message : "failed");
@@ -107,7 +120,7 @@ export async function discoverResponse(
     const found = abha ? await discover(config, abha) : null;
     await writeNetworkAudit(config, {
       subtype: "discover",
-      role: session.role,
+      session,
       outcome: found ? "0" : "4",
       outcomeDesc: found ? "Records found" : "No records found",
       entities: patientId ? [{ reference: `Patient/${patientId}` }] : [],

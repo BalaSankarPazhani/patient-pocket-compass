@@ -3,6 +3,7 @@
  * Fails closed: when SESSION_SECRET or either password is missing, nobody is signed in and the
  * proxy answers 503. Never import this from browser code.
  */
+import { clinicNowFrom, parseDemoClockStart } from "./clinic-time";
 import { jsonResponse } from "./fhir-server";
 import {
   ROLE_PEOPLE,
@@ -23,6 +24,8 @@ export interface AuthConfig {
   passwords: Record<SessionRole, string>;
   /** DEMO_SHOW_PASSWORDS=true: the login page shows both passwords (judges). */
   showPasswords: boolean;
+  /** DEMO_CLOCK_START ("11:00"): each session's clinic clock starts there (spec 12 0.1). */
+  demoClockStart: string | null;
 }
 
 /** Null when sign-in isn't configured on this server. */
@@ -35,6 +38,7 @@ export function readAuthConfig(): AuthConfig | null {
     sessionSecret,
     passwords: { doctor, frontdesk },
     showPasswords: process.env["DEMO_SHOW_PASSWORDS"]?.trim().toLowerCase() === "true",
+    demoClockStart: parseDemoClockStart(process.env["DEMO_CLOCK_START"]),
   };
 }
 
@@ -49,6 +53,14 @@ export async function requestSession(
 }
 
 export { isSameOrigin };
+
+/**
+ * "Now in the clinic" for a request's session: its demo clock when it has one, real time
+ * otherwise. Session expiry, token expiry and caches stay on real time.
+ */
+export function sessionClinicNow(session: SessionPayload | null, real: Date = new Date()): Date {
+  return clinicNowFrom(session?.clock, real);
+}
 
 export const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
@@ -81,10 +93,11 @@ export async function signInResponse(
     await sleep(failureDelayMs);
     return jsonResponse(401, { error: SIGN_IN_FAILED });
   }
-  const token = await signSession(newSession(role), config.sessionSecret);
+  const session = newSession(role, new Date(), config.demoClockStart);
+  const token = await signSession(session, config.sessionSecret);
   return jsonResponse(
     200,
-    { role, name: ROLE_PEOPLE[role].name },
+    { role, name: ROLE_PEOPLE[role].name, clock: session.clock ?? null },
     { "set-cookie": sessionCookie(token, request.url, SESSION_TTL_SECONDS) },
   );
 }

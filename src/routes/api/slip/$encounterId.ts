@@ -34,7 +34,7 @@ export const Route = createFileRoute("/api/slip/$encounterId")({
         const fhir = readFhirConfig();
         if (!fhir.ok) return jsonResponse(500, { error: fhir.message });
         const print = new URL(request.url).searchParams.get("print") === "1";
-        const now = nowIso();
+        const now = nowIso(session);
 
         try {
           const visit = await loadVisit(

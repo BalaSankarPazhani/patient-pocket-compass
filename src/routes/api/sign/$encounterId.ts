@@ -37,7 +37,7 @@ export const Route = createFileRoute("/api/sign/$encounterId")({
           if (visit.record.encounter.status !== "finished") {
             return jsonResponse(409, { error: UNFINISHED_SLIP_MESSAGE });
           }
-          const signed = await signVisit(fhir.config, visit, secret, nowIso());
+          const signed = await signVisit(fhir.config, visit, secret, nowIso(session));
           return jsonResponse(signed.created ? 201 : 200, signed);
         } catch (error) {
           console.error("sign:", error instanceof Error ? error.message : "failed");

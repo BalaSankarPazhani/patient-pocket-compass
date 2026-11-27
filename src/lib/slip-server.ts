@@ -21,7 +21,8 @@ import {
   slipCanonical,
   type FhirProvenance,
 } from "./rx-signature";
-import { constantTimeEqual, hmacSha256, type SessionRole } from "./session";
+import { sessionClinicNow } from "./auth-server";
+import { constantTimeEqual, hmacSha256, type SessionPayload, type SessionRole } from "./session";
 import { toSlipRecord } from "./slip";
 import { toClinicIso } from "./clinic-time";
 import { toVisitRecord, type SlipSignature, type VisitRecord } from "./visit-record";
@@ -214,7 +215,8 @@ export async function buildSlip(
   return { ...toSlipRecord(visit.record), signature, reprint };
 }
 
-export const nowIso = () => toClinicIso(new Date());
+/** Clinic time for the request's session (its demo clock when it has one, spec 12 0.1). */
+export const nowIso = (session: SessionPayload | null) => toClinicIso(sessionClinicNow(session));
 
 /**
  * Signs the visit's prescription (E2): a Provenance `rx-<code>` with the HMAC. The same unchanged

@@ -5,7 +5,7 @@
  * every read of a network patient. Never import this from browser code.
  */
 import { patientAbha } from "./abha";
-import { readAuthConfig } from "./auth-server";
+import { readAuthConfig, sessionClinicNow } from "./auth-server";
 import { toClinicIso } from "./clinic-time";
 import {
   RELATIONSHIPS,
@@ -107,7 +107,8 @@ export async function otpResponse(request: Request): Promise<Response> {
   const secret = signingSecret();
   if (!secret) return fail(503, "Sign-in is not configured on this server.");
   const body = await readJsonBody(request);
-  const now = new Date();
+  // Clinic time (the OTP's expiry shows on the counter screen, which runs on the same clock).
+  const now = sessionClinicNow(session);
 
   if (body["action"] === "start") {
     try {
@@ -145,7 +146,7 @@ export async function otpResponse(request: Request): Promise<Response> {
       const right = code !== null && (await codeDigest(secret, c, code)) === h;
       await writeNetworkAudit(config, {
         subtype: "otp",
-        role: session.role,
+        session,
         outcome: right ? "0" : "4",
         outcomeDesc: right ? "Right code" : "Wrong code",
         entities: [{ reference: `Patient/${p}` }],
@@ -189,7 +190,7 @@ export async function notThisPersonResponse(request: Request): Promise<Response>
   const id = typeof body["patientId"] === "string" && LOCAL_ID.test(body["patientId"]);
   await writeNetworkAudit(ready.config, {
     subtype: "not-this-person",
-    role: ready.session.role,
+    session: ready.session,
     outcome: "4",
     outcomeDesc: "Not this person: nothing linked",
     entities: id ? [{ reference: `Patient/${body["patientId"] as string}` }] : [],
@@ -212,7 +213,7 @@ export async function recordConsentResponse(request: Request): Promise<Response>
   if (ready instanceof Response) return ready;
   const { session, config } = ready;
   const body = await readJsonBody(request);
-  const now = new Date();
+  const now = sessionClinicNow(session);
   try {
     const local = await readLocalPatient(config, body["patientId"]);
     if (!local?.id) return fail(404, "There's no such patient in the clinic's register.");
@@ -221,7 +222,7 @@ export async function recordConsentResponse(request: Request): Promise<Response>
     if (body["declined"] === true) {
       await writeNetworkAudit(config, {
         subtype: "consent-declined",
-        role: session.role,
+        session,
         outcomeDesc: "Patient declined to share",
         entities: [{ reference: localRef }],
       });
@@ -417,7 +418,7 @@ export async function withdrawConsentResponse(
   if (ready instanceof Response) return ready;
   const { session, config } = ready;
   if (!LOCAL_ID.test(consentId)) return fail(400, "Invalid consent.");
-  const now = new Date();
+  const now = sessionClinicNow(session);
   try {
     const consent = await fhirServerJson<
       AnyResource & { provision?: { period?: { end?: string } } }
@@ -452,7 +453,7 @@ export async function withdrawConsentResponse(
     const patientRef = (consent["patient"] as { reference?: string } | undefined)?.reference;
     await writeNetworkAudit(config, {
       subtype: "consent-withdrawn",
-      role: session.role,
+      session,
       outcomeDesc: "Sharing withdrawn",
       entities: [
         { reference: `Consent/${consentId}` },
@@ -521,7 +522,10 @@ export async function consentStatusResponse(request: Request): Promise<Response>
     });
     const [patient, consents] = (batch.entry ?? []).map((e) => e.resource);
     if (patient?.resourceType !== "Patient") return fail(404, "There's no such patient.");
-    return jsonResponse(200, statusOf(patient, resourcesOf(consents), new Date()));
+    return jsonResponse(
+      200,
+      statusOf(patient, resourcesOf(consents), sessionClinicNow(ready.session)),
+    );
   } catch (error) {
     return serverFailure(error, "consent status");
   }
@@ -557,7 +561,7 @@ export async function sharedResponse(request: Request, patientId: string): Promi
   }
   if (!LOCAL_ID.test(patientId) || isNetworkPatient(patientId))
     return fail(400, "Invalid patient.");
-  const now = new Date();
+  const now = sessionClinicNow(session);
   try {
     const first = await fhirServerJson<Bundle>(config, "", {
       method: "POST",
@@ -597,7 +601,7 @@ export async function sharedResponse(request: Request, patientId: string): Promi
       : [];
     await writeNetworkAudit(config, {
       subtype: "shared-read",
-      role: session.role,
+      session,
       purposeTreat: true,
       outcomeDesc: "Records from other facilities opened for treatment",
       entities: [

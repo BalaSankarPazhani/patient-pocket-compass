@@ -15,6 +15,8 @@ Pick what you want to do.
 ### Signing in
 1. Open the clinic's Phoenix address, type your **Username** and **Password**, then press **Sign in**.
 2. You stay signed in for 12 hours on this device. Use **Sign out** (top right) on a shared computer.
+   In the demo, **Clinic clock · 11:00 am · demo** at the top right means the clinic's clock starts at the same
+   working morning each time you sign in and then runs at real speed; the queue and every time you record use it.
 3. What you see depends on who you are: the doctor sees everything; the front desk sees patients' details, the queue,
    appointments and payments, but not diagnoses, medicines or notes.
 
@@ -180,7 +182,8 @@ only here and at the desk.
 ### Settings
 - **Letterhead:** clinic name, short name, tagline, address, phone, email, website and social links — they appear on the slip.
 - **Doctor:** qualifications and registration number, for the letterhead.
-- **Opening hours:** days and sessions. Booking never offers a closed day.
+- **Opening hours:** days and sessions. Booking never offers a closed day. Swasthya is open Monday to Saturday
+  9 am–1 pm and 5–8 pm, and Sunday 9 am–1 pm.
 - **Payments:** **Off** (Phoenix records nothing about money), **Mark as paid only**, or **Record amounts**. Off is the
   default: what Phoenix knows about the clinic's income is the doctor's choice.
 - **Payment QR:** your UPI QR for checkout. Phoenix shows when it was last changed, so a swapped QR is noticed.

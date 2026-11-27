@@ -29,7 +29,7 @@ import {
   savePatientTransaction,
   updatePatient,
 } from "@/lib/fhir-client";
-import { toClinicIso } from "@/lib/clinic-time";
+import { clinicNow, toClinicIso } from "@/lib/clinic-time";
 import { patientQuery } from "@/lib/patient-queries";
 import {
   ADDRESS_MAX,
@@ -238,7 +238,7 @@ export function PatientForm({
             resource,
             ...(patient?.id ? { edited: patient } : {}),
             photo: { contentType: photo.image.contentType, base64: photo.image.base64 },
-            now: toClinicIso(new Date()),
+            now: toClinicIso(clinicNow()),
             binaryPlaceholder: crypto.randomUUID(),
             patientPlaceholder: crypto.randomUUID(),
           }),

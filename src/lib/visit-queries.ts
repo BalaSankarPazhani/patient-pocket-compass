@@ -19,7 +19,13 @@ import { useMemo } from "react";
 import { toast } from "sonner";
 
 import type { FhirObservation, FhirResource } from "./clinical";
-import { clinicDate, clinicDayBounds, toClinicIso, type OpeningHours } from "./clinic-time";
+import {
+  clinicDate,
+  clinicDayBounds,
+  clinicNow,
+  toClinicIso,
+  type OpeningHours,
+} from "./clinic-time";
 import { reencodeImage } from "./images";
 import {
   buildClinicUrl,
@@ -248,7 +254,7 @@ function patchDay(
   });
 }
 
-const visitDate = (visit: Visit) => clinicDate(visit.start ?? new Date());
+const visitDate = (visit: Visit) => clinicDate(visit.start ?? clinicNow());
 
 // ---------------------------------------------------------------------------------------------
 // Status changes
@@ -351,7 +357,7 @@ export function useVisitActions() {
       visit: Visit;
       sendOut?: SendOut | undefined;
     }) => {
-      const now = new Date();
+      const now = clinicNow();
       // Only check-in writes clinic references; the lookup is cached for the session.
       const clinic = action === "check-in" ? await queryClient.fetchQuery(clinicQuery) : null;
       const date = visitDate(visit);
@@ -404,7 +410,7 @@ export function useVisitActions() {
           action === "check-in" && visit.token === null
             ? tokenValue(date, nextToken(date, previousDay))
             : undefined;
-        const next = plan(action, visit, new Date(), placeholderClinic, token, sendOut);
+        const next = plan(action, visit, clinicNow(), placeholderClinic, token, sendOut);
         if (next.encounter && !next.encounter.id) {
           optimisticEncounterId = `${OPTIMISTIC_PREFIX}${visit.id}`;
           next.encounter = { ...next.encounter, id: optimisticEncounterId };
@@ -477,7 +483,7 @@ export async function bookVisit(
   queryClient: QueryClient,
   input: BookingInput,
 ): Promise<{ appointment: FhirAppointment; encounter: FhirEncounter | null; token: number }> {
-  const now = new Date();
+  const now = clinicNow();
   if (input.type === "routine" && input.start.getTime() <= now.getTime()) {
     throw new Error("That time has already passed. Choose a later slot.");
   }
@@ -558,7 +564,7 @@ export function useRecordVitals() {
     mutationKey: VISIT_MUTATION,
     mutationFn: async ({ visit, values }: RecordVitalsInput) => {
       const clinic = await queryClient.fetchQuery(clinicQuery);
-      const bundle = vitalsBundle(visit, values, clinic.frontDesk, new Date());
+      const bundle = vitalsBundle(visit, values, clinic.frontDesk, clinicNow());
       const response = await postTransaction(bundle);
       const saved = (response.entry ?? []).flatMap((e) => (e.resource ? [e.resource] : []));
       return {
@@ -575,7 +581,7 @@ export function useRecordVitals() {
       const optimisticIds: string[] = [];
       try {
         const performer = queryClient.getQueryData(clinicQuery.queryKey)?.frontDesk ?? {};
-        const bundle = vitalsBundle(visit, values, performer, new Date());
+        const bundle = vitalsBundle(visit, values, performer, clinicNow());
         const observations = bundle.entry
           .filter((e) => e.resource.resourceType === "Observation")
           .map((e, i) => {
@@ -649,7 +655,7 @@ export function useCorrectVitals() {
         },
         encounter: { ...encounter, id: encounter.id },
         performer: clinic.frontDesk,
-        now: new Date(),
+        now: clinicNow(),
       });
       if (!bundle) return null;
       const response = await postTransaction(bundle);
@@ -704,7 +710,7 @@ export function useFinishVisit() {
         },
         encounter: { ...encounter, id: encounter.id },
         doctor: clinic.doctor,
-        now: new Date(),
+        now: clinicNow(),
       });
       const response = await postTransaction(bundle);
       const saved = (response.entry ?? []).flatMap((e) => (e.resource ? [e.resource] : []));
@@ -1131,7 +1137,7 @@ export function useRecordFollowUpCall() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (input: { proposed: Proposal; older?: Proposal[]; outcome: CallOutcome }) => {
-      const now = new Date();
+      const now = clinicNow();
       const all = [input.proposed, ...(input.older ?? [])].map((a) => ({
         ...recordCall(a, input.outcome, now),
         id: a.id,
@@ -1192,7 +1198,7 @@ export function useCheckout() {
       if (payment && !patient) throw new Error("The visit has no patient.");
       const invoice =
         payment && patient
-          ? buildInvoice({ payment, patient, encounterId, clinic, now: new Date() })
+          ? buildInvoice({ payment, patient, encounterId, clinic, now: clinicNow() })
           : null;
       const bundle = buildCheckoutTransaction({
         appointment: { ...visit.appointment, id: visit.id },

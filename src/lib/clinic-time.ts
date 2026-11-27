@@ -28,7 +28,7 @@ function wall(instant: Date): Date {
 }
 
 /** Clinic-local calendar date (YYYY-MM-DD) of an instant. */
-export function clinicDate(instant: Date = new Date()): string {
+export function clinicDate(instant: Date = clinicNow()): string {
   const w = wall(instant);
   return `${w.getUTCFullYear()}-${pad(w.getUTCMonth() + 1)}-${pad(w.getUTCDate())}`;
 }
@@ -188,7 +188,7 @@ export function slotTimes(date?: string, hours?: OpeningHours | null): string[] 
 export function availableSlots(
   date: string,
   hours: OpeningHours | null | undefined,
-  now: Date = new Date(),
+  now: Date = clinicNow(),
 ): string[] {
   const today = clinicDate(now);
   if (date < today) return [];
@@ -196,4 +196,82 @@ export function availableSlots(
   if (date > today) return all;
   const nowMinutes = clinicMinutes(now);
   return all.filter((t) => hhmmMinutes(t) > nowMinutes);
+}
+
+// ---------------------------------------------------------------------------------------------
+// The demo clinic clock (spec 12 0.1, D-048). With DEMO_CLOCK_START set (e.g. "11:00"), a
+// session's clinic clock starts at that clinic time on the clinic date of sign-in and runs at
+// real speed. The anchor travels in the signed session; unset, the clinic clock is real time.
+
+/** A session's clock anchor: the real instant of sign-in and the clinic instant it maps to. */
+export interface ClockAnchor {
+  /** Real sign-in, ms since the epoch. */
+  at: number;
+  /** The clinic time at that moment, ms since the epoch. */
+  start: number;
+}
+
+/** DEMO_CLOCK_START as "HH:MM", or null when unset or not a valid clinic time. */
+export function parseDemoClockStart(value: string | undefined | null): string | null {
+  const text = value?.trim() ?? "";
+  if (!text) return null;
+  const minutes = hhmmMinutes(text.length === 4 ? `0${text}` : text);
+  if (Number.isNaN(minutes)) return null;
+  return `${pad(Math.floor(minutes / 60))}:${pad(minutes % 60)}`;
+}
+
+/** The anchor for a sign-in at real `now`: `start` (HH:MM) on the clinic date of `now`. */
+export function demoClockAnchor(start: string, now: Date): ClockAnchor {
+  return {
+    at: now.getTime(),
+    start: new Date(clinicInstant(clinicDate(now), start)).getTime(),
+  };
+}
+
+/** The clinic time for an anchor at real `real` (real time itself without an anchor). */
+export function clinicNowFrom(anchor: ClockAnchor | null | undefined, real: Date = new Date()) {
+  return anchor ? new Date(real.getTime() + anchor.start - anchor.at) : real;
+}
+
+/** A valid anchor from untrusted JSON, or null. */
+export function readClockAnchor(value: unknown): ClockAnchor | null {
+  const v = value as Partial<ClockAnchor> | null;
+  if (!v || typeof v !== "object") return null;
+  if (!Number.isFinite(v.at) || !Number.isFinite(v.start)) return null;
+  return { at: v.at!, start: v.start! };
+}
+
+// The browser's clock: set from GET /api/session (and on sign-in). Never set on the server, which
+// computes clinic time from the request's session (clinicNowFrom).
+let browserAnchor: ClockAnchor | null = null;
+const listeners = new Set<() => void>();
+
+/** Sets (or clears) this browser's clinic clock; no-op on the server. */
+export function setClinicClock(anchor: ClockAnchor | null): void {
+  if (typeof window === "undefined") return;
+  const same =
+    anchor === browserAnchor ||
+    (anchor &&
+      browserAnchor &&
+      anchor.at === browserAnchor.at &&
+      anchor.start === browserAnchor.start);
+  if (same) return;
+  browserAnchor = anchor;
+  for (const listener of listeners) listener();
+}
+
+/** Called whenever the browser's clinic clock is set or cleared; returns the unsubscribe. */
+export function subscribeClinicClock(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
+
+/** True when this browser runs on a demo clock. */
+export function isDemoClock(): boolean {
+  return browserAnchor !== null;
+}
+
+/** "Now in the clinic": the demo clock when the session has one, real time otherwise. */
+export function clinicNow(): Date {
+  return clinicNowFrom(browserAnchor);
 }

@@ -1,6 +1,14 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 
 import {
+  clinicNow,
+  clinicNowFrom,
+  demoClockAnchor,
+  isDemoClock,
+  parseDemoClockStart,
+  readClockAnchor,
+  setClinicClock,
+  subscribeClinicClock,
   addDays,
   availableSlots,
   clinicClock,
@@ -156,5 +164,65 @@ describe("opening hours (spec 07 D2)", () => {
       "12:30",
       "12:45",
     ]);
+  });
+});
+
+describe("the demo clinic clock (spec 12 0.1)", () => {
+  afterEach(() => setClinicClock(null));
+
+  it("reads DEMO_CLOCK_START as HH:MM, or null", () => {
+    expect(parseDemoClockStart("11:00")).toBe("11:00");
+    expect(parseDemoClockStart(" 9:30 ")).toBe("09:30");
+    expect(parseDemoClockStart("")).toBeNull();
+    expect(parseDemoClockStart(undefined)).toBeNull();
+    expect(parseDemoClockStart("25:00")).toBeNull();
+    expect(parseDemoClockStart("eleven")).toBeNull();
+  });
+
+  it("a sign-in at real 02:00 IST starts at 11:00 that same clinic date, and runs at real speed", () => {
+    const signIn = new Date("2026-11-27T20:30:00Z"); // 28 Nov, 02:00 IST
+    const anchor = demoClockAnchor("11:00", signIn);
+    expect(toClinicIso(new Date(anchor.start))).toBe("2026-11-28T11:00:00+05:30");
+    expect(toClinicIso(clinicNowFrom(anchor, signIn))).toBe("2026-11-28T11:00:00+05:30");
+    const later = new Date(signIn.getTime() + 47 * 60_000);
+    expect(toClinicIso(clinicNowFrom(anchor, later))).toBe("2026-11-28T11:47:00+05:30");
+  });
+
+  it("a sign-in at real 23:30 IST starts at 11:00 of that day, and stays on it past real midnight", () => {
+    const signIn = new Date("2026-11-27T18:00:00Z"); // 27 Nov, 23:30 IST
+    const anchor = demoClockAnchor("11:00", signIn);
+    expect(toClinicIso(clinicNowFrom(anchor, signIn))).toBe("2026-11-27T11:00:00+05:30");
+    const afterMidnight = new Date(signIn.getTime() + 45 * 60_000); // 28 Nov, 00:15 IST
+    expect(clinicDate(afterMidnight)).toBe("2026-11-28");
+    expect(clinicDate(clinicNowFrom(anchor, afterMidnight))).toBe("2026-11-27");
+    expect(clinicClock(clinicNowFrom(anchor, afterMidnight))).toBe("11:45");
+  });
+
+  it("without an anchor, clinic time is real time", () => {
+    const real = new Date("2026-11-27T10:00:00Z");
+    expect(clinicNowFrom(null, real)).toBe(real);
+    expect(isDemoClock()).toBe(false);
+    expect(Math.abs(clinicNow().getTime() - Date.now())).toBeLessThan(1000);
+  });
+
+  it("the browser clock follows the session, tells listeners, and drives the defaults", () => {
+    const anchor = { at: Date.now(), start: new Date("2026-11-24T11:00:00+05:30").getTime() };
+    let calls = 0;
+    const unsubscribe = subscribeClinicClock(() => calls++);
+    setClinicClock(anchor);
+    setClinicClock({ ...anchor }); // same anchor: no change
+    expect(calls).toBe(1);
+    expect(isDemoClock()).toBe(true);
+    expect(clinicDate()).toBe("2026-11-24");
+    expect(clinicClock(clinicNow())).toMatch(/^11:0[01]$/);
+    setClinicClock(null);
+    expect(calls).toBe(2);
+    unsubscribe();
+  });
+
+  it("accepts only a well-formed anchor", () => {
+    expect(readClockAnchor({ at: 1, start: 2 })).toEqual({ at: 1, start: 2 });
+    expect(readClockAnchor({ at: "1", start: 2 })).toBeNull();
+    expect(readClockAnchor(null)).toBeNull();
   });
 });
