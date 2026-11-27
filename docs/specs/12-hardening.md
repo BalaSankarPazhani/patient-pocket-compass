@@ -945,9 +945,10 @@ request).
   | 90 days | 1,869 | "no earlier data" | the history covers only 60 days, so the 90 before are empty; as before the fill, not a new cliff |
 
   "Follow-ups kept" for 7 days is 48% (▼ 11 pts), because the fill proposes no follow-ups.
-- **Note:** `--rename --dry-run` would now list the 38 fill patients. It deals all history names from scratch in MRN
-  order, while the fill dealt them around the existing names. Their names already follow every A3 rule, so don't
-  run the rename again.
+- **Note (corrected later the same day, see C0 below):** I wrote here that `--rename --dry-run` would now list the 38
+  fill patients. It doesn't: a forced dry run finds **0 to rename** across all 490 history patients. The fill dealt
+  each new patient, in MRN order after the history, the same name the rename deals. `--rename` now refuses without
+  `--force` anyway (names are final).
 
 #### C-2 `/practice?range=7`
 
