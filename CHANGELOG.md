@@ -5,6 +5,8 @@ Versions are per stage (0.x while in the challenge). Dates are IST.
 
 ## [Unreleased]
 
+## [0.17.1] — 2026-11-27 — Nightly restore and rename comparison fix
+
 ### Fixed
 - **`seed-demo-history.mjs --rename` is idempotent**: after the real rename its dry run still listed 192 patients
   "renamed" to the same name, because it compared JSON strings and HAPI returns a HumanName's keys in its own order
