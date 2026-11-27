@@ -1,7 +1,11 @@
 import { describe, expect, it } from "vitest";
 
+import { credentialsLine } from "./clinic-settings";
+import { slipMedicineLine } from "./visit-record";
 import {
   buildDosageInstruction,
+  plainDoseWords,
+  withPlainPattern,
   checkDosage,
   dosageFromDefault,
   dosageText,
@@ -379,5 +383,84 @@ describe("the FHIR Dosage", () => {
 
   it("a free-text medicine has no route", () => {
     expect(buildDosageInstruction(dose({ route: null, unit: "dose" })).route).toBeUndefined();
+  });
+});
+
+describe("the slip's plain words (spec 12 A4)", () => {
+  const base: Dosage = {
+    amount: 1,
+    unit: "tablet",
+    how: "pattern",
+    pattern: [1, 0, 1],
+    everyHours: null,
+    food: "after",
+    site: null,
+    route: "oral",
+    days: 30,
+    continue: false,
+  };
+
+  it("says every pattern in words, with its food", () => {
+    const cases: [[number, number, number], string][] = [
+      [[1, 0, 0], "morning"],
+      [[0, 1, 0], "afternoon"],
+      [[0, 0, 1], "night"],
+      [[1, 1, 0], "morning and afternoon"],
+      [[1, 0, 1], "morning and night"],
+      [[0, 1, 1], "afternoon and night"],
+      [[1, 1, 1], "morning, afternoon and night"],
+      [[0.5, 0, 0.5], "morning and night"],
+      [[2, 0, 1], "morning and night"],
+      [[1.5, 0, 0], "morning"],
+    ];
+    for (const [pattern, words] of cases) {
+      for (const food of ["after", "before", "empty", null] as const) {
+        const sentence = dosageText({ ...base, pattern, food });
+        const foodText = {
+          after: "after food",
+          before: "before food",
+          empty: "on an empty stomach",
+        };
+        const plain = food ? `${words} · ${foodText[food]}` : words;
+        const out = withPlainPattern(sentence);
+        expect(out, sentence).toContain(`(${plain})`);
+        // The food is said once, inside the explanation.
+        if (food) expect(out.split(foodText[food]).length - 1).toBe(1);
+      }
+    }
+    expect(withPlainPattern(dosageText(base))).toBe(
+      "1 tablet · 1-0-1 (morning and night · after food) · 30 days",
+    );
+    expect(plainDoseWords("½-0-½", "after food")).toBe("morning and night · after food");
+  });
+
+  it("leaves the frequencies that are already words as they are", () => {
+    const others: Partial<Dosage>[] = [
+      { how: "hours", everyHours: 6, pattern: null },
+      { how: "sos", pattern: null, food: null },
+      { how: "bedtime", pattern: null, food: null },
+      { how: "weekly", pattern: null },
+      { how: "once", pattern: null, food: null },
+      { how: "pattern", pattern: [1, 0, 1], continue: true, days: null },
+    ];
+    for (const o of others.slice(0, 5)) {
+      const sentence = dosageText({ ...base, ...o });
+      expect(withPlainPattern(sentence)).toBe(sentence);
+    }
+    expect(withPlainPattern(dosageText({ ...base, ...others[5] }))).toBe(
+      "1 tablet · 1-0-1 (morning and night · after food) · continue",
+    );
+  });
+
+  it("goes with medicineLine on the slip", () => {
+    expect(slipMedicineLine({ dosage: "1 tablet · 1-0-1 · after food", days: 30 })).toBe(
+      "1 tablet · 1-0-1 (morning and night · after food) · 30 days",
+    );
+    expect(credentialsLine({ qualifications: ["MBBS"], registration: "DEMO-0001" })).toBe(
+      "MBBS · Reg. No. DEMO-0001",
+    );
+    expect(
+      credentialsLine({ qualifications: ["MBBS", "MD (General Medicine)"], registration: "" }),
+    ).toBe("MBBS, MD (General Medicine)");
   });
 });

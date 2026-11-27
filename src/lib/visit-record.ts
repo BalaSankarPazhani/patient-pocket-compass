@@ -4,6 +4,7 @@
  * this file.
  */
 import type { FhirObservation } from "./clinical";
+import { withPlainPattern } from "./dosage";
 import { vitalsLine } from "./vitals-entry";
 import { fromBase64 } from "./finish-visit";
 import type { FhirPatient } from "./patient";
@@ -228,6 +229,15 @@ export function medicineLine(m: Pick<RecordMedicine, "dosage" | "days">): string
   const days =
     m.days !== null && !statesDuration(m.dosage) ? `${m.days} day${m.days === 1 ? "" : "s"}` : null;
   return [m.dosage || null, days].filter(Boolean).join(" · ");
+}
+
+/**
+ * The line the printed slip shows (spec 12 A4): medicineLine with the pattern in plain words —
+ * "1 tablet · 1-0-1 (morning and night · after food) · 30 days". The signature still covers
+ * medicineLine, so explaining it never changes what was signed.
+ */
+export function slipMedicineLine(m: Pick<RecordMedicine, "dosage" | "days">): string {
+  return withPlainPattern(medicineLine(m));
 }
 
 const WEIGHT_LOINC = "29463-7";

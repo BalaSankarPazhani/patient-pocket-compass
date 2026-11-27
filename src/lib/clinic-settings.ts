@@ -294,6 +294,16 @@ export function doctorLine(l: Pick<Letterhead, "doctorName" | "qualifications">)
   return [l.doctorName, ...l.qualifications].filter(Boolean).join(", ");
 }
 
+/** Under the signature (spec 12 A4): "MBBS, MD (General Medicine) · Reg. No. DEMO-0001". */
+export function credentialsLine(l: Pick<Letterhead, "qualifications" | "registration">): string {
+  return [
+    l.qualifications.filter(Boolean).join(", "),
+    l.registration ? `Reg. No. ${l.registration}` : "",
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
+
 export type LetterheadErrors = Partial<Record<keyof Letterhead | `social.${number}`, string>>;
 
 /** Field errors for the Settings form; empty when it can be saved. */

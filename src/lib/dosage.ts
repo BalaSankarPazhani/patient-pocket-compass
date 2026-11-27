@@ -503,3 +503,43 @@ export function buildDosageInstruction(d: Dosage): FhirDosage {
         }),
   };
 }
+
+// ---------------------------------------------------------------------------------------------
+// Plain words on the slip (spec 12 A4)
+
+const PATTERN_TOKEN = /^(\d+(?:\.\d+)?|\d*½)-(\d+(?:\.\d+)?|\d*½)-(\d+(?:\.\d+)?|\d*½)$/;
+const SLOT_PLAIN = ["morning", "afternoon", "night"] as const;
+const amountOf = (t: string) => (t.endsWith("½") ? Number(t.slice(0, -1) || 0) + 0.5 : Number(t));
+
+/**
+ * A pattern from the dosage sentence in plain words, with the food that goes with it:
+ * "1-0-1" + "after food" → "morning and night · after food"; "1-1-1" → "morning, afternoon and
+ * night". Null for a part that isn't a pattern (it is in words already: "every 6 hours", "SOS"…).
+ */
+export function plainDoseWords(pattern: string, food: string | null = null): string | null {
+  const m = PATTERN_TOKEN.exec(pattern.trim());
+  if (!m) return null;
+  const slots = [m[1]!, m[2]!, m[3]!].map(amountOf);
+  const words = SLOT_PLAIN.filter((_, i) => slots[i]! > 0);
+  if (!words.length) return null;
+  return [listText([...words]), food].filter(Boolean).join(" · ");
+}
+
+const FOOD_PARTS = new Set(Object.values(FOOD_TEXT));
+
+/**
+ * The slip's medicine line: the dosage sentence with the pattern explained beside it, the food
+ * moved into that explanation — "1 tablet · 1-0-1 (morning and night · after food) · 30 days".
+ * Sentences without a pattern are unchanged.
+ */
+export function withPlainPattern(sentence: string): string {
+  const parts = sentence.split(" · ");
+  const i = parts.findIndex((p) => PATTERN_TOKEN.test(p.trim()));
+  if (i < 0) return sentence;
+  const food = parts.find((p) => FOOD_PARTS.has(p.trim())) ?? null;
+  const plain = plainDoseWords(parts[i]!, food);
+  if (!plain) return sentence;
+  return parts
+    .flatMap((p, j) => (j === i ? [`${p} (${plain})`] : food && p === food ? [] : [p]))
+    .join(" · ");
+}
