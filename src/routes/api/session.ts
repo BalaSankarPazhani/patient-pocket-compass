@@ -27,6 +27,8 @@ export const Route = createFileRoute("/api/session")({
           name: ROLE_PEOPLE[session.role].name,
           exp: session.exp,
           clock: session.clock ?? null,
+          // Demo mode (DEMO_SHOW_PASSWORDS=true): the "Show me" videos (spec 12 A7).
+          demo: config.showPasswords,
         });
       },
       POST: async ({ request }) => {

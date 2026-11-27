@@ -92,6 +92,10 @@ accessible · visual design and UX · business use case. Submission includes a d
 | CL-50 | The doctor sees "From other facilities" for a consenting patient: only the consented types, period and non-sensitive records, labelled with facility and date, separate from the clinic's record and statistics; withdrawal (desk or doctor), expiry ("Sharing ended … ask again") | Done (unreleased) | 10 |
 | CL-51 | The demo always opens on a working morning: a session-anchored clinic clock (`DEMO_CLOCK_START`) and a nightly job that closes open days into history, frees the demo ABHAs, restores the cast and seeds the morning | Done (unreleased) | 12 |
 | CL-52 | One ABHA belongs to one local patient, checked by the form and by the server; judges get seven free demo ABHAs in the help | Done (unreleased) | 12 |
+| CL-53 | Every patient registered in the app gets the next clinic MRN, assigned by the server and unique under concurrency | Done (unreleased) | 12 |
+| CL-54 | Before linking records from another facility the desk sees what differs (name, birth year, sex) and, after the code, each detail's old → new; the clinic's phone and address stay unless the patient asks | Done (unreleased) | 12 |
+| CL-55 | The register shows each patient's MRN, sex · age, mobile and last visit (and, for the desk, a follow-up to call) | Done (unreleased) | 12 |
+| CL-56 | In demo mode every page offers "Show me": its help video with captions and its tour steps | Done (unreleased) | 12 |
 
 ## 5. Non-functional requirements
 
@@ -106,6 +110,9 @@ accessible · visual design and UX · business use case. Submission includes a d
 | NF-7 | No internal identifiers on clinic-facing screens: no FHIR ids, request lines or codes outside the vital-sign chart captions; patients are identified by name and MRN |
 
 ## 6. Out of scope (for the challenge)
+
+- **Bulk export of patient data** (CSV or otherwise, password-protected or not): not doing it, by design (DPDP,
+  D-053). Data leaves one patient at a time, with an audit record.
 
 Per-user accounts, password changes in the app, MFA and a nurse role (Phoenix has one doctor and one front-desk
 sign-in), billing beyond an optional "paid" / amount record (no receipts, GST,

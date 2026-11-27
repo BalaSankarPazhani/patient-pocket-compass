@@ -23,7 +23,14 @@ import { clearCounter, pingCounter, sendToCounter, useCounterConnected } from "@
 import type { Role } from "@/hooks/use-role";
 import { patientAbha } from "@/lib/abha";
 import { clinicNow } from "@/lib/clinic-time";
-import { formatConsentDate, hasOtherFacilities, linkedNetworkRef } from "@/lib/consent";
+import {
+  formatConsentDate,
+  hasOtherFacilities,
+  identityDifferences,
+  linkedNetworkRef,
+  type DetailChange,
+  type Difference,
+} from "@/lib/consent";
 import { counterClinic, type OtpPayload } from "@/lib/counter";
 import {
   FhirRequestError,
@@ -42,6 +49,7 @@ import {
   sharedRecordsQuery,
   sharingStatusQuery,
 } from "@/lib/patient-queries";
+import { sharedDate } from "@/lib/shared-records";
 import { useClinicProfile } from "@/lib/visit-queries";
 import { cn } from "@/lib/utils";
 
@@ -89,6 +97,11 @@ export function OtherFacilities({ patientId, role }: { patientId: string; role: 
 function refreshSharing(queryClient: ReturnType<typeof useQueryClient>, patientId: string) {
   return Promise.all([
     queryClient.invalidateQueries({ queryKey: patientDetailKey(patientId), exact: true }),
+    // A copied name shows everywhere at once: avatar initials, the register, the token's initials.
+    queryClient.invalidateQueries({
+      predicate: (q) => q.queryKey[0] === "patients" && q.queryKey[1] !== "detail",
+    }),
+    queryClient.invalidateQueries({ queryKey: ["visits", "day"] }),
     queryClient.invalidateQueries({ queryKey: sharingStatusQuery(patientId).queryKey }),
     queryClient.invalidateQueries({ queryKey: sharedRecordsQuery(patientId).queryKey }),
   ]);
@@ -103,12 +116,13 @@ type LinkState =
   | { step: "not-found" }
   | { step: "found"; profile: NetworkProfile }
   | { step: "otp"; profile: NetworkProfile }
-  | { step: "consent"; proof: string }
+  | { step: "consent"; proof: string; changes: DetailChange[] }
   | { step: "stopped" }
   | { step: "done"; outcome: ConsentOutcome };
 
 function LinkFlow({ patientId, abha }: { patientId: string; abha: string }) {
   const [state, setState] = useState<LinkState>({ step: "idle" });
+  const { data: local } = useQuery(patientQuery(patientId));
   const [error, setError] = useState<string | null>(null);
   const queryClient = useQueryClient();
 
@@ -128,7 +142,7 @@ function LinkFlow({ patientId, abha }: { patientId: string; abha: string }) {
     return (
       <OtpStep
         patientId={patientId}
-        onProof={(proof) => setState({ step: "consent", proof })}
+        onProof={(proof, changes) => setState({ step: "consent", proof, changes })}
         onCancel={() => setState({ step: "idle" })}
       />
     );
@@ -138,6 +152,7 @@ function LinkFlow({ patientId, abha }: { patientId: string; abha: string }) {
       <ConsentStep
         patientId={patientId}
         proof={state.proof}
+        changes={state.changes}
         facility={FACILITY}
         onCancel={() => setState({ step: "idle" })}
         onFinished={(outcome) => {
@@ -168,6 +183,7 @@ function LinkFlow({ patientId, abha }: { patientId: string; abha: string }) {
       ) : state.step === "found" ? (
         <FoundCard
           profile={state.profile}
+          differences={local ? identityDifferences(local, state.profile) : []}
           onConfirm={() => setState({ step: "otp", profile: state.profile })}
           onReject={() => {
             void reportNotThisPerson(patientId).catch(() => undefined);
@@ -203,13 +219,17 @@ function LinkFlow({ patientId, abha }: { patientId: string; abha: string }) {
 
 function FoundCard({
   profile,
+  differences,
   onConfirm,
   onReject,
 }: {
   profile: NetworkProfile;
+  differences: Difference[];
   onConfirm: () => void;
   onReject: () => void;
 }) {
+  const [checked, setChecked] = useState(false);
+  const differs = differences.length > 0;
   return (
     <div
       className="space-y-3 rounded-lg border border-primary/30 bg-primary/5 p-4"
@@ -222,8 +242,50 @@ function FoundCard({
         {profile.gender && SEX[profile.gender] ? `, ${SEX[profile.gender]}` : ""}.{" "}
         {profileLine(profile)}.
       </p>
+      {differs && (
+        <div className="space-y-2" data-network-differences>
+          <p className="text-sm font-medium text-foreground">
+            Not the same as registered here — check with the patient:
+          </p>
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="text-left text-muted-foreground">
+                <th className="py-1 pr-3 font-normal">
+                  <span className="sr-only">Detail</span>
+                </th>
+                <th className="py-1 pr-3 font-normal">Registered here</th>
+                <th className="py-1 font-normal">In the record</th>
+              </tr>
+            </thead>
+            <tbody>
+              {differences.map((d) => (
+                <tr key={d.key} className="align-top">
+                  <th scope="row" className="py-1 pr-3 text-left font-medium">
+                    {d.label}
+                  </th>
+                  <td className="py-1 pr-3">
+                    <mark className="rounded bg-amber-100 px-1 text-foreground">{d.here}</mark>
+                  </td>
+                  <td className="py-1">
+                    <mark className="rounded bg-amber-100 px-1 text-foreground">{d.record}</mark>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <label className="inline-flex min-h-11 cursor-pointer items-center gap-2 text-sm">
+            <input
+              type="checkbox"
+              checked={checked}
+              onChange={(e) => setChecked(e.target.checked)}
+              className="h-4 w-4 accent-primary"
+            />
+            I've checked it's the same person
+          </label>
+        </div>
+      )}
       <div className="flex flex-wrap gap-2">
-        <Button type="button" className="h-11" onClick={onConfirm}>
+        <Button type="button" className="h-11" onClick={onConfirm} disabled={differs && !checked}>
           Confirm it's the patient
         </Button>
         <Button type="button" variant="outline" className="h-11" onClick={onReject}>
@@ -260,7 +322,7 @@ function OtpStep({
   onCancel,
 }: {
   patientId: string;
-  onProof: (proof: string) => void;
+  onProof: (proof: string, changes: DetailChange[]) => void;
   onCancel: () => void;
 }) {
   const [challenge, setChallenge] = useState<{ token: string; otp: OtpPayload } | null>(null);
@@ -294,9 +356,9 @@ function OtpStep({
     setBusy(true);
     setError(null);
     try {
-      const { proof } = await verifyOtp(challenge.token, typed);
+      const { proof, changes } = await verifyOtp(challenge.token, typed);
       clearCounter(clinic);
-      onProof(proof);
+      onProof(proof, changes ?? []);
     } catch (e) {
       const status = e instanceof FhirRequestError ? e.status : 0;
       setError(e instanceof Error ? e.message : "Couldn't check the code.");
@@ -505,16 +567,7 @@ function SharingStatus({ patientId }: { patientId: string }) {
   );
 }
 
-const formatDay = (d: string | null) => {
-  if (!d) return "Undated";
-  const [y, m, day] = d.split("-").map(Number) as [number, number, number];
-  return new Date(Date.UTC(y, m - 1, day)).toLocaleDateString("en-IN", {
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-    timeZone: "UTC",
-  });
-};
+const formatDay = sharedDate;
 
 /** The doctor's panel (spec 10 F1, F2): separate from Swasthya's own sections, never merged. */
 function SharedPanel({ patientId }: { patientId: string }) {

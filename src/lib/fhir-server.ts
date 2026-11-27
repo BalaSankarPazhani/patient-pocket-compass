@@ -68,6 +68,8 @@ export async function fhirServerJson<T>(
     noCache?: boolean;
     /** Optimistic locking for a PUT, e.g. `W/"3"`. */
     ifMatch?: string;
+    /** Conditional create for a POST, e.g. `identifier=<system>|<value>`. */
+    ifNoneExist?: string;
   } = {},
 ): Promise<T> {
   const url = path ? `${config.baseUrl}/${path}` : config.baseUrl;
@@ -81,6 +83,7 @@ export async function fhirServerJson<T>(
         ...(init.body !== undefined ? { "content-type": "application/fhir+json" } : {}),
         ...(init.noCache ? { "cache-control": "no-cache" } : {}),
         ...(init.ifMatch ? { "if-match": init.ifMatch } : {}),
+        ...(init.ifNoneExist ? { "if-none-exist": init.ifNoneExist } : {}),
       },
       ...(init.body !== undefined ? { body: JSON.stringify(init.body) } : {}),
       signal: AbortSignal.timeout(TIMEOUT_MS),

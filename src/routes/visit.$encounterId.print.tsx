@@ -18,6 +18,7 @@ import {
 } from "@/lib/patient";
 import {
   addressLine,
+  credentialsLine,
   doctorLine,
   hoursLine,
   printLink,
@@ -28,7 +29,12 @@ import { FhirRequestError, binaryImageUrl } from "@/lib/fhir-client";
 import { useRole } from "@/hooks/use-role";
 import { VERIFY_HOST } from "@/lib/rx-signature";
 import { printSlipQuery, useClinicProfile, useSignPrescription } from "@/lib/visit-queries";
-import { medicineLine, slipVitals, type SlipSignature, type VisitRecord } from "@/lib/visit-record";
+import {
+  slipMedicineLine,
+  slipVitals,
+  type SlipSignature,
+  type VisitRecord,
+} from "@/lib/visit-record";
 
 export const Route = createFileRoute("/visit/$encounterId/print")({
   head: () => ({
@@ -198,7 +204,15 @@ function SlipLetterhead({
  * the latest signature matches the slip as it is now. Otherwise the reason and the blank line for
  * a wet signature.
  */
-function SignatureBlock({ signature }: { signature: SlipSignature | undefined }) {
+function SignatureBlock({
+  signature,
+  credentials,
+}: {
+  signature: SlipSignature | undefined;
+  /** "MBBS · Reg. No. DEMO-0001" from Settings (spec 12 A4). */
+  credentials: string;
+}) {
+  const creds = credentials ? <div className="text-[8.5pt]">{credentials}</div> : null;
   if (signature?.state === "signed") {
     return (
       <div className="ml-auto w-[88mm] max-w-full text-center">
@@ -212,6 +226,7 @@ function SignatureBlock({ signature }: { signature: SlipSignature | undefined })
         <div className="border-t border-black pt-1 text-[9pt]">
           Digitally signed by {signature.by}, {signature.signedAt}
         </div>
+        {creds}
         <div className="text-[8.5pt]">
           Verify: {VERIFY_HOST} ·{" "}
           <span className="whitespace-nowrap font-mono">{signature.code}</span>
@@ -225,6 +240,7 @@ function SignatureBlock({ signature }: { signature: SlipSignature | undefined })
         {signature?.state === "changed" ? "Changed after signing — re-sign required" : "Not signed"}
       </p>
       <div className="border-t border-black pt-1">Doctor's signature</div>
+      {creds}
     </div>
   );
 }
@@ -320,7 +336,7 @@ function Slip({
             {record.medicines.map((m) => (
               <li key={m.id}>
                 <span className="font-semibold">{m.drug}</span>
-                {medicineLine(m) && <span> — {medicineLine(m)}</span>}
+                {slipMedicineLine(m) && <span> — {slipMedicineLine(m)}</span>}
               </li>
             ))}
           </ol>
@@ -342,7 +358,7 @@ function Slip({
       )}
 
       <footer className="mt-auto pt-10">
-        <SignatureBlock signature={record.signature} />
+        <SignatureBlock signature={record.signature} credentials={credentialsLine(letterhead)} />
         {links.length > 0 && (
           <p className="mt-5 text-center text-[8.5pt] [overflow-wrap:anywhere]">
             {links.join(" · ")}

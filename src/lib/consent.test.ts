@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 
 import {
   PRESETS,
+  detailChanges,
+  identityDifferences,
   buildConsent,
   consentEnd,
   consentInForce,
@@ -181,5 +183,85 @@ describe("linking and copying the ticked details (spec 10 E2)", () => {
     expect(twice.telecom).toHaveLength(2);
     expect(twice.link).toHaveLength(1);
     expect(twice.birthDate).toBe("1973");
+  });
+});
+
+describe("differences before linking (spec 12 A2)", () => {
+  const eliseo = {
+    name: [{ use: "official", text: "Eliseo Nader", given: ["Eliseo"], family: "Nader" }],
+    gender: "male",
+    birthDate: "1973-08-02",
+    address: [{ text: "Auroville, Tamil Nadu 605101" }],
+    telecom: [{ system: "phone", use: "mobile", value: "+919876500001" }],
+  };
+  const profile = { name: "E. Nader", birthYear: "1973", gender: "male" };
+
+  it("the same person: no differences (initial + family, case and accents ignored)", () => {
+    expect(identityDifferences(eliseo, profile)).toEqual([]);
+    expect(identityDifferences(eliseo, { ...profile, name: "É. NADER" })).toEqual([]);
+  });
+
+  it("shows what differs, side by side", () => {
+    const registered = { ...eliseo, birthDate: "1990-01-01", gender: "female" };
+    expect(identityDifferences(registered, profile)).toEqual([
+      { key: "birthYear", label: "Born", here: "born 1990", record: "born 1973" },
+      { key: "sex", label: "Sex", here: "female", record: "male" },
+    ]);
+    const other = {
+      ...eliseo,
+      name: [{ given: ["Jody"], family: "Monahan", text: "Jody Monahan" }],
+    };
+    expect(identityDifferences(other, profile)[0]).toEqual({
+      key: "name",
+      label: "Name",
+      here: "Jody Monahan",
+      record: "E. Nader",
+    });
+    expect(
+      identityDifferences((({ birthDate: _b, ...rest }) => rest)(eliseo), profile)[0]!.here,
+    ).toBe("no birth date");
+  });
+
+  it("old → new for each detail copying would change; phone and address are additions", () => {
+    const network = {
+      name: [{ use: "official", given: ["Eliseo", "Laverne"], family: "Nader" }],
+      gender: "male",
+      birthDate: "1973-08-02",
+      address: [{ line: ["12 Elm St"], city: "Boston", postalCode: "02101" }],
+      telecom: [{ system: "phone", use: "home", value: "555-0101" }],
+    };
+    expect(detailChanges(eliseo, network)).toEqual([
+      {
+        key: "name",
+        label: "Name",
+        kind: "replace",
+        here: "Eliseo Nader",
+        record: "Eliseo Laverne Nader",
+      },
+      {
+        key: "address",
+        label: "Address",
+        kind: "add",
+        here: "Auroville, Tamil Nadu 605101",
+        record: "12 Elm St, Boston, 02101",
+      },
+      { key: "phone", label: "Phone", kind: "add", here: "+919876500001", record: "555-0101" },
+    ]);
+    const older = { ...eliseo, birthDate: "1990", gender: "female" };
+    const changes = detailChanges(older, network);
+    expect(changes.find((c) => c.key === "birthDate")).toMatchObject({
+      here: "1990",
+      record: "2 Aug 1973",
+    });
+    expect(changes.find((c) => c.key === "gender")).toMatchObject({
+      here: "female",
+      record: "male",
+    });
+  });
+
+  it("the presets copy name, birth date and sex, and keep the clinic's phone and address", () => {
+    for (const p of [PRESETS.all, PRESETS.recent, PRESETS.details]) {
+      expect([...p.details].sort()).toEqual(["birthDate", "gender", "name"]);
+    }
   });
 });

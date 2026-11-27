@@ -367,26 +367,26 @@ describe("FHIR proxy", () => {
     });
 
     it("refuses a state-changing request from another site (403), or with no Origin", async () => {
-      const fetchMock = upstream({ resourceType: "Patient", id: "p1" });
-      const body = JSON.stringify({ resourceType: "Patient" });
-      const cross = signedIn("doctor", "https://app.example/api/fhir/Patient", {
+      const fetchMock = upstream({ resourceType: "Encounter", id: "e1" });
+      const body = JSON.stringify({ resourceType: "Encounter" });
+      const cross = signedIn("doctor", "https://app.example/api/fhir/Encounter", {
         method: "POST",
         body,
         headers: { origin: "https://example.com" },
       });
-      expect((await proxyFhirRequest(cross, "Patient")).status).toBe(403);
-      const none = signedIn("doctor", "https://app.example/api/fhir/Patient", {
+      expect((await proxyFhirRequest(cross, "Encounter")).status).toBe(403);
+      const none = signedIn("doctor", "https://app.example/api/fhir/Encounter", {
         method: "POST",
         body,
       });
-      expect((await proxyFhirRequest(none, "Patient")).status).toBe(403);
+      expect((await proxyFhirRequest(none, "Encounter")).status).toBe(403);
       expect(fetchMock).not.toHaveBeenCalled();
-      const same = signedIn("doctor", "https://app.example/api/fhir/Patient", {
+      const same = signedIn("doctor", "https://app.example/api/fhir/Encounter", {
         method: "POST",
         body,
         headers: { origin: "https://app.example" },
       });
-      expect((await proxyFhirRequest(same, "Patient")).status).toBe(200);
+      expect((await proxyFhirRequest(same, "Encounter")).status).toBe(200);
     });
 
     it("refuses the desk's clinical reads and DELETE before forwarding", async () => {

@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 
 import {
   BIRTHDATE_ESTIMATED_URL,
+  lastVisitText,
+  sexAgeText,
   ageInYears,
   formatBirthDate,
   formatMobile,
@@ -709,5 +711,35 @@ describe("patient photo with consent (spec 07 E)", () => {
     expect(tx2.entry.map((e) => e.request.method)).toEqual(["POST", "PUT"]);
     expect(isOwnPhoto("Binary/x")).toBe(true);
     expect(isOwnPhoto("https://phoenix-clinic.lovable.app/photos/a.webp")).toBe(false);
+  });
+});
+
+describe("the register's columns (spec 12 A6)", () => {
+  const today = "2026-11-27";
+  it("sex · age", () => {
+    expect(
+      sexAgeText({ resourceType: "Patient", gender: "female", birthDate: "1968-02-01" }, today),
+    ).toBe("F · 58 y");
+    expect(
+      sexAgeText(
+        {
+          resourceType: "Patient",
+          gender: "male",
+          birthDate: "1951",
+          _birthDate: { extension: [{ url: BIRTHDATE_ESTIMATED_URL, valueBoolean: true }] },
+        } as FhirPatient,
+        today,
+      ),
+    ).toBe("M · ~75 y");
+    expect(sexAgeText({ resourceType: "Patient", gender: "female" }, today)).toBe("F");
+    expect(sexAgeText({ resourceType: "Patient" }, today)).toBe("—");
+  });
+
+  it("last visit: day and month this year, the year before it, — for none", () => {
+    expect(lastVisitText("2026-11-12T10:05:00+05:30", today)).toBe("12 Nov");
+    // 23:00 UTC on 11 Nov is 12 Nov at the clinic.
+    expect(lastVisitText("2026-11-11T23:00:00Z", today)).toBe("12 Nov");
+    expect(lastVisitText("2025-09-11T10:00:00+05:30", today)).toBe("11 Sep 2025");
+    expect(lastVisitText(null, today)).toBe("—");
   });
 });

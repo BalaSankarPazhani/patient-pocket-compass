@@ -19,6 +19,7 @@ import { ABHA_SYSTEM } from "./abha";
 import { abhaClaims, alreadyRegisteredText, otherHolder } from "./abha-unique";
 import { NOT_CONFIGURED, isSameOrigin, readAuthConfig, requestSession } from "./auth-server";
 import { readFhirConfig } from "./fhir-server";
+import { assignMrns } from "./mrn-server";
 import { findNetworkPatient, mentionsNetworkPatient } from "./network";
 import type { FhirPatient } from "./patient";
 
@@ -276,6 +277,19 @@ export async function proxyFhirRequest(request: Request, splat: string | undefin
     const taken = await checkAbhaClaims(method, path, parsedBody, baseUrl, authorization);
     // 422, not 409: the client reads 409 as "changed by someone else".
     if (taken) return operationOutcome(422, taken);
+  }
+  // Every patient created here gets the next MRN, assigned by the server (spec 12 A1, D-051).
+  if (method === "POST") {
+    try {
+      const stamped = await assignMrns(fhir.config, method, path, parsedBody);
+      if (stamped.count) body = JSON.stringify(stamped.body);
+    } catch (error) {
+      console.error(
+        "MRN:",
+        error instanceof Error ? scrubFhirText(error.message, baseUrl) : "failed",
+      );
+      return operationOutcome(503, "Couldn't give the patient a clinic number (MRN). Try again.");
+    }
   }
 
   // fetch() itself asks the FHIR server for gzip and hands back decoded text, so scrubbing and

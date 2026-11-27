@@ -18,6 +18,7 @@ import {
 } from "./clinic-time";
 import type { PaymentMode } from "./clinic-settings";
 import {
+  appointmentPatientRef,
   transitionAppointment,
   type ClinicRefs,
   type FhirAppointment,
@@ -510,4 +511,18 @@ export function buildCheckoutTransaction(input: {
     });
   }
   return { resourceType: "Bundle", type: "transaction", entry };
+}
+
+/**
+ * Patients the desk should call about a follow-up today (spec 12 A6): those the Follow-up calls
+ * list shows (overdue, or due within its window). From the calls list's own data — no request
+ * per row.
+ */
+export function followUpDuePatients(appointments: FhirAppointment[], today: string): Set<string> {
+  const rows = appointments.flatMap((a) => {
+    const request = followUpRequest(a);
+    const id = appointmentPatientRef(a)?.reference?.split("/").pop();
+    return request && id ? [{ id, request }] : [];
+  });
+  return new Set(callList(rows, today).shown.map((r) => r.id));
 }

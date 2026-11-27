@@ -5,6 +5,49 @@ Versions are per stage (0.x while in the challenge). Dates are IST.
 
 ## [Unreleased]
 
+### Added
+- **Help videos: scripted recorder** (spec 11). `scripts/video/` records the key help flows as short silent videos
+  from the local dev server at real app speed: `record.mjs` (one headless Chromium over CDP, `Page.startScreencast`,
+  a drawn cursor before each real click, typing one character at a time, ffmpeg to 1920×1080 / 30 fps MP4 with a
+  0.3 s fade), `flows.mjs` (nine videos as data, with the voice-over lines), an `.srt` and `.cues.json` per video
+  for the voice-over, and a poster PNG. `prepare.mjs` readies the shared tenant and checks preconditions;
+  `cleanup.mjs` removes what a run wrote, by exact id from its manifest. Node built-ins only; no app code changed.
+- **Every patient gets an MRN** (spec 12 A1, D-051): a patient created in the app gets the next `SWC-NNNN`,
+  assigned by the proxy from one counter resource (`Basic`, advanced with `If-Match` and retried on a conflict, so
+  two registrations in the same second get different numbers; SWC-0900–0999 stay the story's). Nobody writes the
+  counter through the proxy. `scripts/backfill-mrn.mjs [--dry-run]` gives an MRN to any register patient without
+  one (none on the tenant today; Claudio Ponti is left alone unless `--include-claudio`). The recorder's cleanup
+  requires an MRN again.
+- **Consent shows differences before linking** (spec 12 A2, D-052): the found card compares the registered name,
+  birth year and sex with the record, side by side and highlighted; confirming despite a difference needs **I've
+  checked it's the same person**. After the right code, each detail copying would change shows registered here →
+  in the record (name, date of birth and sex copied by default; the clinic's phone and address kept). A copied name
+  refreshes the avatar, the register and the token's initials at once.
+- **Realistic names** (spec 12 A3): seven communities (Tamil with initials; Kerala Hindu, Christian, Muslim;
+  Pondicherry Tamil Christian, French-Tamil, Muslim), 60+ first names per sex each with their own surnames;
+  everyone has a surname or initials, no duplicate full names, no first name more than 4 times
+  (`scripts/lib/demo-names.mjs`). `seed-demo-history.mjs --rename [--dry-run]` renames the history patients
+  already on the server (name and email only, `If-Match`).
+- **The slip** (spec 12 A4): each pattern in plain words beside it — **1-0-1 (morning and night · after food)** —
+  and the doctor's qualifications and Reg. No. under the signature. (The signature still covers the unexplained
+  line, so slips signed before stay valid.)
+- **"Show me"** (spec 12 A7), demo mode only: a header button opening a side panel (full height on phones) with the
+  page's video(s), their captions on by default, the page's tour steps and **Open the full tour**. Web encodes in
+  `public/videos/` (1280×720, ~0.3–0.7 MB, WebP posters, WebVTT captions) by `scripts/video/web.mjs`; nothing is
+  fetched until the panel opens.
+
+### Changed
+- **The register** (spec 12 A6): Patient (photo, name, MRN underneath) · Sex · age · Mobile · Last visit, for both
+  roles; the desk also sees **Follow-up due** (from the Follow-up calls list's own search). Last visit is one
+  Encounter search per page shown. On phones: name, sex · age, last visit.
+- **Records from other facilities** (spec 12 A5): Synthea's social and administrative entries (employment,
+  education, housing, transport, military, criminal record, social contact, risk activity, "Medication review
+  due") aren't listed under Conditions; a medicine held as a reference is resolved in the same search
+  (`_include`), or its row left out; one date format ("resolved 11 Sept 2025"); on the doctor's page the panel sits
+  just under the visit header.
+- Help and tour: the register's columns, the MRN, the consent differences, the slip, **Show me**; tour step 7 uses
+  **Show the patient's phone**.
+
 ## [0.16.0] — 2026-11-27 — Ready for judges
 
 Stage 12 — hardening for judging (spec 12). Part 0: what every judge sees first.

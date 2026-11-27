@@ -11,6 +11,7 @@ import {
   RELATIONSHIPS,
   buildConsent,
   consentInForce,
+  detailChanges,
   formatConsentUntil,
   linkAndCopy,
   linkedNetworkRef,
@@ -165,7 +166,15 @@ export async function otpResponse(request: Request): Promise<Response> {
         { k: "link", p, a, exp: Math.floor(now.getTime() / 1000) + LINK_PROOF_TTL_SECONDS },
         secret,
       );
-      return jsonResponse(200, { proof });
+      // Now the patient has shown the ABHA is theirs: what copying their details would change,
+      // old → new (spec 12 A2), so the desk sees it before asking.
+      const networkId = findNetworkPatient(a)?.id;
+      const [local, network] = await Promise.all([
+        readLocalPatient(config, p),
+        networkId ? fhirServerJson<AnyResource>(config, `Patient/${networkId}`) : null,
+      ]);
+      const changes = local && network ? detailChanges(local, network) : [];
+      return jsonResponse(200, { proof, changes });
     } catch (error) {
       return serverFailure(error, "otp verify");
     }

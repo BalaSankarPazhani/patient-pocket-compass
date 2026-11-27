@@ -11,6 +11,7 @@ import {
   buildConditionsUrl,
   buildLabsUrl,
   buildLatestObservationUrl,
+  buildLastVisitsUrl,
   buildLatestPrescriptionUrl,
   buildMedicationsUrl,
   buildRecentEncountersUrl,
@@ -25,6 +26,7 @@ import {
   type PatientPage,
 } from "./fhir-client";
 import type { FhirPatient } from "./patient";
+import { lastVisitDates } from "./patient-match";
 import { latestPrescription } from "./slip";
 
 export const patientDetailKey = (id: string) => ["patients", "detail", id] as const;
@@ -212,3 +214,29 @@ export function mergePatientPages(pages: PatientPage[]): {
 /** The list's getNextPageParam: the server's next link, while mergePatientPages says more. */
 export const nextPatientPage = (last: PatientPage, pages: PatientPage[]): string | undefined =>
   mergePatientPages(pages).hasMore ? (last.nextUrl ?? undefined) : undefined;
+
+/** Encounters asked for per register page (50 patients, a few visits each). */
+export const REGISTER_LAST_VISITS_COUNT = 500;
+
+/**
+ * The last visit of each patient on one register page (spec 12 A6): ONE Encounter search for the
+ * page's ids. `complete` is false when the answer filled the page (then a missing date means
+ * "not in this answer", and the row shows nothing rather than "—").
+ */
+export function lastVisitsQuery(ids: string[]) {
+  const sorted = [...ids].sort();
+  return queryOptions({
+    queryKey: ["patients", "last-visits", sorted] as const,
+    queryFn: async () => {
+      const encounters = (await searchBundleResources(
+        buildLastVisitsUrl(sorted, REGISTER_LAST_VISITS_COUNT),
+      )) as { subject?: { reference?: string }; period?: { start?: string } }[];
+      return {
+        dates: lastVisitDates(encounters),
+        complete: encounters.length < REGISTER_LAST_VISITS_COUNT,
+      };
+    },
+    enabled: sorted.length > 0,
+    staleTime: 5 * 60_000,
+  });
+}

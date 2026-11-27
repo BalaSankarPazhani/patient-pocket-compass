@@ -51,6 +51,9 @@ tenant is shared with production: everything they write is live.
 
 | `node scripts/seed-demo-history.mjs --dry-run` | Plans the 60 clinic days before today (Mon–Sat from the OPD's hours; never today) and prints the window, patients, visits per weekday, new %, waits, follow-up outcomes, payments, resources and transactions; writes nothing | — |
 | `node scripts/seed-demo-history.mjs` | Writes that history tagged `demo-history` (≈ 450 patients `SWC-0111`…, ≈ 1,700 visits, ≈ 7,900 resources, ≈ 80 transactions, ~65 s). Refuses if history already exists. Tokens continue after any appointments already on a day. Re-seed after a few days so the window ends yesterday: `--clear`, then seed | No (`--clear` first) |
+| `node scripts/seed-demo-history.mjs --rename [--dry-run]` | Spec 12 A3: recomputes every history patient's name from its MRN (`lib/demo-names.mjs`: seven communities, surname or initials for all, no duplicate full names, no first name over 4 times) and PUTs only `name` and an existing `@example.com` email, with `If-Match`; never the cast, SWC-09xx or Claudio Ponti. The dry run prints before → after and the stats (distinct names, the most-used first name, bare names) | Yes (second run: 0 to rename) |
+| `node scripts/backfill-mrn.mjs [--dry-run] [--include-claudio]` | Spec 12 A1: gives every register patient without an MRN the next `SWC-NNNN` from the app's counter (`If-Match` per patient); Claudio Ponti only with `--include-claudio` | Yes |
+| `node scripts/video/web.mjs <run dir> [<later run> …]` | Spec 12 A7: re-encodes the recorder's videos for the app (`public/videos/`: 1280×720 MP4, WebP poster, WebVTT captions); later runs win. Commit the result | Yes |
 | `node scripts/seed-demo-history.mjs --add-mobiles [--dry-run]` | Gives already-seeded history patients with an even MRN their 5-series demo mobile (a fresh seed already has them; D-041): one `PUT` with `If-Match` each, only where no phone is on record (226 of 452, ~13 s) | Yes (second run: 0 to add) |
 | `node scripts/seed-demo-history.mjs --clear [--dry-run]` | Deletes only `demo-history`-tagged resources (counts per type and the date range first), patient by patient in reference order, then checks again and repeats until none are left (~75 s). Refuses, deleting nothing, if anything found lacks the tag or also carries `demo`/`demo-cast`. Cast patients are never deleted | — |
 
@@ -91,6 +94,31 @@ the whole job for today (a second run changes nothing). To seed only a day's mor
 **If CT110 is down,** nothing is closed or seeded and the live app keeps working (NF-3): judges see the previous
 state, and an empty queue on a new day. Once CT110 is back, run `node scripts/nightly.mjs --if-needed` (or wait for
 the next hourly retry); it closes every open day up to 7 back and seeds today.
+
+### Recording the help videos (spec 11)
+
+`scripts/video/` records the silent help videos from the **local dev server** (`http://localhost:8080`, the only
+place an unsandboxed Chromium may point) at real speed, with Debian `chromium`, `chromium-l10n` (dd/mm/yyyy date
+fields via `LANGUAGE=en_GB`) and `ffmpeg`; Bala adds the voice-over from each video's `.srt`. Full
+detail in `scripts/video/README.md`.
+
+1. **Prepare** — `node scripts/video/prepare.mjs --dry-run`, then without `--dry-run`: removes leftovers by exact
+   id, deletes the Provenance/AuditEvents on today's demo visits, runs `seed-demo-day.mjs --clear` and re-seeds
+   today, then checks the preconditions (Fathima with the doctor and changed vitals, a rising HbA1c, Joseph and
+   Aditya waiting for vitals, Maragatham booked, a follow-up to call, no local patient with ABHA
+   `eliseo.nader@sbx`). `--clear-old-days` also clears other `demo` days, only after the Operator has read the
+   dry run. Seed right before recording, and before ~22:00 IST.
+2. **Record** — `node --experimental-websocket scripts/video/record.mjs all` → `~/phoenix-videos/<YYYY-MM-DD-HHMM>/`
+   (outside the repo; never commit videos): 9 MP4s (1920×1080, 30 fps), an `.srt`, `.cues.json` and poster each,
+   and `manifest.json` (every write the run made).
+3. **Clean up** — `node scripts/video/cleanup.mjs <run>/manifest.json --dry-run`, then without: restores the
+   follow-up booked in flow 2, deletes the Eliseo registered in flow 07a (and his Consent, AuditEvents, walk-in) and
+   the run's signature Provenance / slip AuditEvent, then verifies.
+
+Memory rules (CT110 once took the Proxmox host down): check `free -m` first; **one Chromium at a time**
+(`record.mjs` refuses to start if any is running); it is killed with its child processes by exact PID in `finally`
+and on SIGINT/SIGTERM, never with `pkill -f`; after a run confirm `ps -eo pid,args | grep -E '[c]hromium|[c]rashpad'`
+is empty. Retake = cleanup → prepare → record.
 
 ## 4. Demo-day runbook (2026-12-03, demo 20:30 IST)
 

@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { clinicNow } from "./clinic-time";
+import { clinicDate, clinicNow } from "./clinic-time";
 import { ABHA_SYSTEM, parseAbha, patientAbha } from "./abha";
 import { binaryImageUrl } from "./fhir-client";
 
@@ -85,7 +85,7 @@ export const BIRTHDATE_ESTIMATED_URL =
 const MOBILE_PATTERN = /^[6-9]\d{9}$/;
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const EMAIL_MAX = 254;
-const NAME_PATTERN = /^[\p{L}\p{M}][\p{L}\p{M}' .-]*$/u;
+export const NAME_PATTERN = /^[\p{L}\p{M}][\p{L}\p{M}' .-]*$/u;
 /** 1–6 letters and dots with at least one letter, e.g. "G.", "S.R." or "KR". */
 const INITIALS_PATTERN = /^(?=.*\p{L})[\p{L}\p{M}.]{1,6}$/u;
 
@@ -811,4 +811,34 @@ export function buildPatientPhotoTransaction(input: {
     ...(id && old && isOwnPhoto(old) ? [{ request: { method: "DELETE" as const, url: old } }] : []),
   ];
   return { resourceType: "Bundle" as const, type: "transaction" as const, entry };
+}
+
+// ---------------------------------------------------------------------------------------------
+// The register's columns (spec 12 A6)
+
+const SEX_LETTER: Record<string, string> = { male: "M", female: "F", other: "O", unknown: "U" };
+
+/** "F · 58 y", "M · ~75 y", "F", or "—". */
+export function sexAgeText(patient: FhirPatient, today: string = todayIso()): string {
+  const sex = SEX_LETTER[patient.gender ?? ""] ?? null;
+  const age = patientAgeText(patient, today);
+  return [sex, age !== null ? `${age} y` : null].filter(Boolean).join(" · ") || "—";
+}
+
+/** "12 Nov" this year, "12 Nov 2025" before it; "—" for none. */
+export function lastVisitText(
+  start: string | null | undefined,
+  today: string = todayIso(),
+): string {
+  const m = start ? /^(\d{4})-(\d{2})-(\d{2})/.exec(clinicDayOf(start)) : null;
+  if (!m) return "—";
+  const text = `${Number(m[3])} ${SHORT_MONTHS[Number(m[2]) - 1]}`;
+  return m[1] === today.slice(0, 4) ? text : `${text} ${m[1]}`;
+}
+
+/** The clinic date of a FHIR dateTime (a bare date stays as it is). */
+function clinicDayOf(value: string): string {
+  if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return value;
+  const t = Date.parse(value);
+  return Number.isNaN(t) ? value : clinicDate(new Date(t));
 }

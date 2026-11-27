@@ -15,7 +15,15 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { birthAndAgeText, patientDisplayName, patientMrn, type FhirPatient } from "@/lib/patient";
+import {
+  formatMobile,
+  lastVisitText,
+  patientDisplayName,
+  patientMobile,
+  patientMrn,
+  sexAgeText,
+  type FhirPatient,
+} from "@/lib/patient";
 import { useRole } from "@/hooks/use-role";
 import { prefetchPatientDetails } from "@/lib/patient-queries";
 
@@ -77,11 +85,34 @@ interface Props {
   error: Error | null;
   searchTerm: string;
   onRetry: () => void;
+  /** Last visit per patient id: a date, null for none; absent while unknown (spec 12 A6). */
+  lastVisits: Map<string, string | null>;
+  /** The desk's patients with a follow-up to call about; null for the doctor. */
+  followUpDue: Set<string> | null;
+  today: string;
 }
 
-const SEX_LABEL: Record<string, string> = { male: "Male", female: "Female", other: "Other" };
-const sexLabel = (p: FhirPatient) =>
-  SEX_LABEL[p.gender ?? ""] ?? (p.gender === "unknown" ? "Unknown" : "—");
+/** The row's last visit: "12 Nov", "—" for none, empty while it loads. */
+function LastVisit({
+  id,
+  rows,
+  today,
+}: {
+  id?: string | undefined;
+  rows: Map<string, string | null>;
+  today: string;
+}) {
+  if (!id || !rows.has(id)) return <span className="text-muted-foreground" aria-label="Loading" />;
+  return <>{lastVisitText(rows.get(id), today)}</>;
+}
+
+function FollowUpDue() {
+  return (
+    <span className="ml-2 inline-flex items-center rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-900">
+      Follow-up due
+    </span>
+  );
+}
 
 /**
  * The patient's name as a link stretched over its whole row or card (spec 09c E): one real link
@@ -103,10 +134,20 @@ function PatientLink({ patient, className }: { patient: FhirPatient; className: 
 }
 
 /**
- * The patient register: Patient (photo or initials, name) · MRN · Gender · Date of birth (with
- * age). The whole row opens the patient; editing is on the patient's page.
+ * The patient register (spec 12 A6): Patient (photo, name, MRN underneath) · Sex · age · Mobile ·
+ * Last visit; the desk also sees "Follow-up due". The whole row opens the patient; editing is on
+ * the patient's page.
  */
-export function PatientTable({ patients, isLoading, error, searchTerm, onRetry }: Props) {
+export function PatientTable({
+  patients,
+  isLoading,
+  error,
+  searchTerm,
+  onRetry,
+  lastVisits,
+  followUpDue,
+  today,
+}: Props) {
   const prefetch = usePrefetchOnIntent();
   if (error && patients.length === 0) {
     return (
@@ -132,15 +173,18 @@ export function PatientTable({ patients, isLoading, error, searchTerm, onRetry }
         isLoading={isLoading}
         searchTerm={searchTerm}
         prefetch={prefetch}
+        lastVisits={lastVisits}
+        followUpDue={followUpDue}
+        today={today}
       />
       <div className="hidden sm:block">
         <Table className="text-base">
           <TableHeader>
             <TableRow className="hover:bg-transparent">
               <TableHead className="pl-6">Patient</TableHead>
-              <TableHead>MRN</TableHead>
-              <TableHead>Gender</TableHead>
-              <TableHead className="pr-6">Date of birth</TableHead>
+              <TableHead>Sex · age</TableHead>
+              <TableHead>Mobile</TableHead>
+              <TableHead className="pr-6">Last visit</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -176,6 +220,7 @@ export function PatientTable({ patients, isLoading, error, searchTerm, onRetry }
             {!isLoading &&
               patients.map((p, i) => {
                 const mrn = patientMrn(p);
+                const mobile = patientMobile(p);
                 return (
                   <TableRow
                     key={p.id ?? `row-${i}`}
@@ -187,17 +232,27 @@ export function PatientTable({ patients, isLoading, error, searchTerm, onRetry }
                     <TableCell className="pl-6">
                       <div className="flex items-center gap-3">
                         <PatientAvatar patient={p} />
-                        <PatientLink
-                          patient={p}
-                          className="font-medium text-foreground group-hover:text-primary group-hover:underline"
-                        />
+                        <div className="min-w-0">
+                          <PatientLink
+                            patient={p}
+                            className="font-medium text-foreground group-hover:text-primary group-hover:underline"
+                          />
+                          <span className="block text-sm tabular-nums text-muted-foreground">
+                            {mrn ?? "No MRN"}
+                            {p.id && followUpDue?.has(p.id) && <FollowUpDue />}
+                          </span>
+                        </div>
                       </div>
                     </TableCell>
-                    <TableCell className="tabular-nums text-muted-foreground">
-                      {mrn ?? "—"}
+                    <TableCell className="whitespace-nowrap text-foreground">
+                      {sexAgeText(p, today)}
                     </TableCell>
-                    <TableCell className="text-foreground">{sexLabel(p)}</TableCell>
-                    <TableCell className="pr-6 text-foreground">{birthAndAgeText(p)}</TableCell>
+                    <TableCell className="whitespace-nowrap tabular-nums text-foreground">
+                      {mobile ? formatMobile(mobile) : "—"}
+                    </TableCell>
+                    <TableCell className="whitespace-nowrap pr-6 text-foreground">
+                      <LastVisit id={p.id} rows={lastVisits} today={today} />
+                    </TableCell>
                   </TableRow>
                 );
               })}
@@ -230,11 +285,17 @@ function PatientCards({
   isLoading,
   searchTerm,
   prefetch,
+  lastVisits,
+  followUpDue,
+  today,
 }: {
   patients: FhirPatient[];
   isLoading: boolean;
   searchTerm: string;
   prefetch: ReturnType<typeof usePrefetchOnIntent>;
+  lastVisits: Map<string, string | null>;
+  followUpDue: Set<string> | null;
+  today: string;
 }) {
   if (isLoading) {
     return (
@@ -261,7 +322,6 @@ function PatientCards({
   return (
     <ul className="divide-y divide-border sm:hidden">
       {patients.map((p, i) => {
-        const details = [patientMrn(p), SEX_LABEL[p.gender ?? ""]].filter(Boolean).join(" · ");
         return (
           <li
             key={p.id ?? `card-${i}`}
@@ -276,8 +336,12 @@ function PatientCards({
                 patient={p}
                 className="block break-words text-base font-medium text-foreground group-hover:text-primary group-hover:underline"
               />
-              {details && <span className="block text-sm text-muted-foreground">{details}</span>}
-              <span className="block text-sm text-muted-foreground">Born {birthAndAgeText(p)}</span>
+              {/* On phones: name, sex · age and last visit (spec 12 A6). */}
+              <span className="block text-sm text-muted-foreground">
+                {sexAgeText(p, today)} · Last visit{" "}
+                <LastVisit id={p.id} rows={lastVisits} today={today} />
+                {p.id && followUpDue?.has(p.id) && <FollowUpDue />}
+              </span>
             </div>
           </li>
         );

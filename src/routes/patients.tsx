@@ -1,6 +1,12 @@
 import { useEffect, useMemo, useState } from "react";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { useInfiniteQuery, useQueryClient, type InfiniteData } from "@tanstack/react-query";
+import {
+  useInfiniteQuery,
+  useQueries,
+  useQuery,
+  useQueryClient,
+  type InfiniteData,
+} from "@tanstack/react-query";
 import { AlertCircle, Loader2, Plus, Search, X } from "lucide-react";
 
 import { AppShell } from "@/components/app-shell";
@@ -9,11 +15,14 @@ import { PatientFormDialog } from "@/components/patients/patient-form-dialog";
 import { PatientTable } from "@/components/patients/patient-table";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { useNow } from "@/hooks/use-now";
 import { useRole } from "@/hooks/use-role";
+import { followUpDuePatients } from "@/lib/checkout";
+import { clinicDate } from "@/lib/clinic-time";
 import { searchPatients, type PatientPage } from "@/lib/fhir-client";
 import { sortPatientsByName } from "@/lib/patient";
-import { mergePatientPages, nextPatientPage } from "@/lib/patient-queries";
-import { useClinicName } from "@/lib/visit-queries";
+import { lastVisitsQuery, mergePatientPages, nextPatientPage } from "@/lib/patient-queries";
+import { followUpsToBookQuery, useClinicName } from "@/lib/visit-queries";
 
 export const Route = createFileRoute("/patients")({
   head: () => ({
@@ -66,6 +75,38 @@ function PatientsPage() {
       null)
     : total;
   const isInitialLoading = query.isPending;
+  const today = clinicDate(useNow());
+
+  // Last visit: ONE Encounter search per page of 50 shown (spec 12 A6), cached per page.
+  const pageIds = useMemo(
+    () =>
+      (query.data?.pages ?? []).map((page) => page.patients.flatMap((p) => (p.id ? [p.id] : []))),
+    [query.data],
+  );
+  const lastVisits = useQueries({
+    queries: pageIds.map((ids) => lastVisitsQuery(ids)),
+    combine: (results) => {
+      const out = new Map<string, string | null>();
+      results.forEach((r, i) => {
+        if (!r.data) return;
+        for (const id of pageIds[i] ?? []) {
+          const date = r.data.dates.get(id);
+          if (date) out.set(id, date);
+          else if (r.data.complete) out.set(id, null);
+        }
+      });
+      return out;
+    },
+  });
+  // The desk's "follow-up due": the Follow-up calls list's own data, one search for every row.
+  const followUps = useQuery({ ...followUpsToBookQuery, enabled: role === "front-desk" });
+  const followUpDue = useMemo(
+    () =>
+      role === "front-desk" && followUps.data
+        ? followUpDuePatients(followUps.data.appointments, today)
+        : null,
+    [role, followUps.data, today],
+  );
 
   const openCreate = () => setDialogOpen(true);
 
@@ -142,6 +183,9 @@ function PatientsPage() {
             error={query.error}
             searchTerm={term}
             onRetry={() => void query.refetch()}
+            lastVisits={lastVisits}
+            followUpDue={followUpDue}
+            today={today}
           />
 
           {(query.isFetchNextPageError || (query.isRefetchError && patients.length > 0)) && (
