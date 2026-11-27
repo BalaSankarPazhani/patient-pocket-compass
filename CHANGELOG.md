@@ -5,6 +5,8 @@ Versions are per stage (0.x while in the challenge). Dates are IST.
 
 ## [Unreleased]
 
+## [0.18.0] — 2026-11-27 — Hardening: speed
+
 Stage 12 Part B — speed (spec 12).
 
 ### Changed
