@@ -151,6 +151,14 @@ and what is knowingly not — so nobody mistakes the prototype for a production 
   (422) an ABHA another patient already holds, by its address and by its number, so a race past the form's own
   check can't attach one person's network records to two local patients.
 
+- **MRNs are the server's (spec 12 A1).** The proxy assigns the MRN of every patient it creates (any MRN the
+  browser sends on a create is replaced), and nobody — the doctor included — writes the counter (`Basic`) through
+  the proxy (403).
+- **No bulk export (D-053).** There is no way to download the register or a list of patients, by design (DPDP):
+  data leaves one patient at a time — the printed slip, the counter screen, the shared panel — each recorded.
+- **"Show me" videos are static files** (`public/videos/`), served without sign-in like the photos and the app's
+  own code. They show demo data only (the synthetic cast on the demo tenant), never a real patient.
+
 ## 3. Known gaps (accepted for the challenge)
 
 | Gap | Risk | Why accepted / mitigation | Production fix |

@@ -141,7 +141,7 @@ sequenceDiagram
   B->>S: POST {username, password} (same Origin; the account decides the role)
   S-->>B: Set-Cookie phoenix_session (HttpOnly, Secure, SameSite=Lax, 12 h)
   B->>S: GET (each page load)
-  S-->>B: {role, name, exp}
+  S-->>B: {role, name, exp, clock, demo}
   B->>P: GET /api/fhir/Observation?…&category=vital-signs (cookie)
   P->>P: verify cookie → role; Origin on writes; access-policy
   P->>H: forward with Bearer token
@@ -157,7 +157,10 @@ sequenceDiagram
 | Binary | read, write | read by id; write only beside its Patient (photo) |
 | Everything else (Condition, MedicationRequest, AllergyIntolerance, DocumentReference, ServiceRequest, …) | read, write | 403 |
 | The prescription slip (`/api/slip`) | any finished visit | the patient's latest finished visit |
-| Everyone | no DELETE (405; `Binary/<id>` only inside a transaction), no `_history`, no Provenance/AuditEvent/Consent writes, nothing of a network patient's (403 on the way in, dropped on the way out; spec 10), writes need a same-site `Origin` | |
+| Everyone | no DELETE (405; `Binary/<id>` only inside a transaction), no `_history`, no Provenance/AuditEvent/Consent/`Basic` writes, nothing of a network patient's (403 on the way in, dropped on the way out; spec 10), writes need a same-site `Origin` | |
+
+Before forwarding a write, the proxy also checks that an ABHA saved on a patient isn't another patient's (spec 12
+0.3) and gives every patient it creates the next MRN from the counter (spec 12 A1, D-051).
 
 Details and reasons: security.md §2, decisions.md D-032, D-033.
 

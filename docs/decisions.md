@@ -411,3 +411,26 @@ the proxy, by the address and its number). **Decision (spec 12 0.3):** each nigh
 demo ABHA — except Clarinda and Ezekiel (`SWC-0901/0902`), who are part of the story — has its consents ended,
 `Patient.link` and the ABHA removed. The patient stays: judges may come back to what they made.
 
+## D-051 — The MRN is assigned on the server, unique under concurrency (2026-11-28)
+Patients registered in the app had no clinic number, so the register and the slip identified them by name alone.
+**Decision (spec 12 A1):** the proxy stamps every Patient it creates (a POST, or POST entries of a transaction) with
+the next `SWC-NNNN`, replacing any the browser sent. The last number lives in one `Basic` resource
+(`…/id|mrn-counter`, extension `mrn-last`), read and advanced with `If-Match`; a concurrent writer makes the PUT
+fail (HAPI: 409) and the loser reads again and retries; a first-ever race on creating the counter is a conditional
+create, the loser's 409 ignored. A number whose Patient then fails to save is skipped, never reused. Chosen over a
+search for the highest MRN (racy) and over client-side numbering (any browser could pick one). Scripts use the same
+counter (`scripts/lib/mrn.mjs`, kept equal by a test).
+
+## D-052 — Consent shows differences, and keeps the clinic's phone and address by default (2026-11-28)
+Linking the wrong person's records is the worst failure of the network. **Decision (spec 12 A2):** before the code,
+the found card compares the registered name (initial + family), birth year and sex with the record and asks for an
+extra tick when any differ; after the code (the patient has shown the ABHA is theirs), the OTP check returns what
+copying each detail would change — computed with the same `linkAndCopy` that saves it — so the desk sees old → new
+before asking. Name, birth date and sex default to the record's; phone and address are only ever added, and only
+when ticked.
+
+## D-053 — No bulk export of patient data (2026-11-28)
+A "download the patient list" (CSV, with or without a password) was asked for. **Decision (spec 12):** not doing it.
+Under DPDP, data leaves one patient at a time, for that patient's care, with an audit record (the slip, the shared
+panel); a register export is a breach waiting to be emailed. See security.md.
+
