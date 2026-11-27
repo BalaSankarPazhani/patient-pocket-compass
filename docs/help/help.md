@@ -22,12 +22,15 @@ Pick what you want to do.
 
 ### The menu
 - **Queue** — today's patients, from arrival to leaving.
-- **Patients** — the clinic's register: Swasthya's own patients. Search by name, MRN (the clinic number, e.g. SWC-0103) or mobile (all 10 digits, or the last 4 or more).
+- **Patients** — the clinic's register: Swasthya's own patients, each with their MRN (the clinic number, e.g.
+  SWC-0103), sex · age, mobile and last visit; the front desk also sees **Follow-up due** for a patient to call.
+  Search by name, MRN or mobile (all 10 digits, or the last 4 or more).
 - **Appointments** — any day's bookings, and follow-ups to arrange.
 - **Practice** (doctor) — how the clinic is doing: visits, waiting times, follow-ups, money.
 - **Counter screen** — opens a second window for a screen on the desk, facing the patient you're serving. Optional.
 - **Settings** (doctor) — clinic details, opening hours, payments, letterhead, signature.
-- **Help** — this page. The **?** next to a page's title opens the part about that page.
+- **Help** — this page. The **?** next to a page's title opens the part about that page. In the demo, **Show me**
+  (top right) plays a short video of the page you're on, with captions, and lists its steps from the tour.
 
 ## A patient's visit, step by step [both]
 
@@ -53,7 +56,7 @@ should come back.
 5. **Add photo** (optional): take a picture with the webcam or a phone camera. Tick the consent box — the patient must
    agree. The photo helps the doctor recognise returning patients.
 6. **Show to patient** lets the patient read what you typed and correct spellings before you save.
-7. **Create patient**.
+7. **Create patient**. Phoenix gives the patient the clinic's next number (MRN), e.g. SWC-0612.
 
 ### Check in
 - **Booked patient arrives:** on the **Queue**, find them under **Booked** and press **Check in**. They get the
@@ -79,8 +82,9 @@ properly the first time.
 ### Checkout
 When the doctor finishes, the patient appears under **Checkout**.
 1. Press **Checkout** on their card.
-2. **Print prescription** opens the slip to print. The doctor's signature appears on it only if the doctor signed it and nothing
-   has changed since.
+2. **Print prescription** opens the slip to print. Each medicine's pattern is explained beside it, e.g. **1-0-1
+   (morning and night · after food)**. The doctor's signature appears on it only if the doctor signed it and nothing
+   has changed since; her qualifications and registration number are printed under it.
 3. If the doctor asked for a follow-up, **book it** now: pick one of the days offered.
 4. Payment: what you record depends on the clinic's setting — nothing, just **Paid**, or the amount and Cash/UPI.
    The clinic's UPI QR is shown for the patient to scan.
@@ -97,6 +101,9 @@ A patient may have records at other hospitals. Phoenix sees them only if the pat
 1. Save the patient's **ABHA address or number** (**Edit**). The patient page then shows **From other facilities**.
 2. Press **Look for records at other facilities**. If there are some, a card names the hospital, the patient's
    initial, birth year and what is there. Ask: is this you? **Confirm it's the patient**, or **Not this person**.
+   If the name, birth year or sex there differ from what you registered, the card shows both side by side —
+   **Registered here** and **In the record**. Check with the patient, then tick **I've checked it's the same
+   person** to confirm.
 3. **Send the code to the patient**: a 6-digit code appears on the patient's side — the counter screen, or press
    **Show the patient's phone** (demo: no SMS is sent). It is never on your screen. The patient reads it out; type it
    in **Enter the code the patient received** and press **Check the code**. Three wrong codes, or 5 minutes: start again.
@@ -104,7 +111,9 @@ A patient may have records at other hospitals. Phoenix sees them only if the pat
    months), **Share my details only** — or **Don't share**. Press what they say, then **Patient agreed** (or
    **Patient declined**). Every choice leaves sensitive records out and lasts 30 days. **Choose in detail…** sets
    each part, including someone agreeing for the patient (a parent, a son or daughter).
-5. Their address and phone here stay as they are unless the patient asks to copy them.
+5. Once the code is right, Phoenix shows each of the patient's details that would change, registered here → in
+   the record. Name, date of birth and sex are copied from the record; the clinic's own address and phone stay
+   unless the patient asks to add theirs (**Choose in detail…** → **Their details**).
 6. An ABHA belongs to one patient. If it is already saved on someone else, Phoenix says so and offers to open
    that patient instead.
 
@@ -150,9 +159,12 @@ rule-based reminders — for example an HbA1c that's overdue or rising. They are
 acting.
 
 ### Records from other facilities
-If the patient agreed to share records from another hospital, the patient page shows **From other facilities**:
+If the patient agreed to share records from another hospital, the patient page shows **From other facilities**, just
+under the visit header:
 their visits, conditions, medicines, lab results and so on — only what they chose, from the period they chose,
-never sensitive records they left out — each with the hospital and date, and until when sharing lasts. These are
+never sensitive records they left out — each with the hospital and date (e.g. "resolved 11 Sept 2025"), and until
+when sharing lasts. Employment, schooling, housing and similar entries from the other hospital's system aren't
+listed under conditions. These are
 **not part of Swasthya's record**: they are not in your problem list, medicines, reminders, charts, the slip or
 Practice. Copy anything you rely on into your note. **Withdraw sharing** stops it; when sharing has ended, **Ask to
 share again**.
@@ -233,8 +245,9 @@ Phoenix is an EHR for a one-doctor clinic in India — the fictional **Swasthya 
 6. As the doctor: **Practice** — 60 days of clinic history in charts.
 7. **Records from other facilities, only with consent (2 minutes).** As the front desk, register **Eliseo Nader**
    as a walk-in with the address *Auroville, Tamil Nadu 605101* and ABHA `eliseo.nader@sbx`. On his page press
-   **Look for records at other facilities** → **Confirm it's the patient** → **Send the code to the patient**, read
-   the code off the counter screen (**Counter screen** in the menu), type it in, and press **Share all my records** →
+   **Look for records at other facilities** → **Confirm it's the patient** (if what you typed differs from his
+   record, Phoenix shows both and asks you to tick that you've checked) → **Send the code to the patient**, press
+   **Show the patient's phone** and read the code off it, type it in, and press **Share all my records** →
    **Patient agreed** (his records end in 2025, so "recent" would share nothing). His address stays Auroville. As the doctor, open him: **From other facilities**, then
    **Withdraw sharing**. Clarinda O'Connell already shares hers. If he's already registered today, open him
    instead: Phoenix keeps one patient per ABHA.
