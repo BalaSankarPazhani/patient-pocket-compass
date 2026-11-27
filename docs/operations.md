@@ -101,11 +101,15 @@ the next hourly retry); it closes every open day up to 7 back and seeds today.
   `Patient?link=Patient/<network id>` (script, server token) and delete them with their Consents, RelatedPersons and
   AuditEvents by id — never Clarinda (`SWC-0901`).
 - **Dec 2 evening:** submit the form (hard deadline Dec 3, 10:29 IST).
-- **Demo day, morning:** history: `seed-demo-history.mjs --clear`, then `seed-demo-history.mjs`, so the 30 days
-  end yesterday (or do it on Dec 2); check the cast is there (`seed-demo-patients.mjs` and `seed-network-cast.mjs` report all `unchanged`; Clarinda's
-  consent must run past the demo — re-run `seed-network-cast.mjs` if it ends before Dec 4);
-  `seed-demo-day.mjs <day> --clear --dry-run` for any stale day, read the list, then `--clear`; then `seed-demo-day.mjs` for today; open the
-  live app on two devices, signed in as the doctor and the front desk; check the queue and three patient pages.
+- **Demo day, morning:** no history reseed and no manual day seeding — the nightly job has already closed the
+  open days into history (so the 30 days end yesterday) and seeded today's morning. Run, on CT110:
+  1. `node scripts/nightly.mjs --status` — expect `2026-12-03 seeded 00:05, 13 visits, ABHAs free 7/7, 10/10 free
+     or seeded`. If it says `STALE` or `FAILED`, run `node scripts/nightly.mjs --if-needed` and check again.
+  2. Clarinda's consent: `node scripts/seed-network-cast.mjs --dry-run` must print `unchanged consent for SWC-0901
+     (until …)` with a date after Dec 4 (the nightly renews it when it ends within 7 days). If it says `would write`,
+     run `node scripts/nightly.mjs` (it renews the consent and changes nothing else that is already in order).
+  3. Open the live app on two devices, signed in as the doctor and the front desk; check the queue and three patient
+     pages.
 - **T-3h:** re-check the live URL, console and request counts; have the video ready as a fallback.
 
 ## 5. Rollback
