@@ -8,6 +8,7 @@
  * the two identical.
  */
 import { patientAbha } from "./abha";
+import { formatBirthDate } from "./patient";
 import { addDays, clinicDate, clinicDayBounds, toClinicIso } from "./clinic-time";
 
 export const SHARE_CLASSES = [
@@ -511,4 +512,152 @@ export function hasOtherFacilities(
   patient: (Patientish & { identifier?: { system?: string; value?: string }[] }) | undefined,
 ): boolean {
   return Boolean(patient && (patientAbha(patient) || linkedNetworkRef(patient)));
+}
+
+// ---------------------------------------------------------------------------------------------
+// Differences before linking (spec 12 A2, D-052)
+
+const SEX_WORD: Record<string, string> = {
+  male: "male",
+  female: "female",
+  other: "other",
+  unknown: "sex not recorded",
+};
+const sexWord = (g: string | null | undefined) => (g ? (SEX_WORD[g] ?? g) : "sex not recorded");
+
+/** One difference between the clinic's record and the record elsewhere, as shown side by side. */
+export interface Difference {
+  key: string;
+  label: string;
+  /** What Swasthya has ("Registered here"). */
+  here: string;
+  /** What the record elsewhere has ("In the record"). */
+  record: string;
+}
+
+const norm = (s: string | null | undefined) =>
+  (s ?? "").normalize("NFKD").replace(/[̀-ͯ]/g, "").trim().toLowerCase();
+
+/**
+ * Before the code is sent (spec 12 A2): the registered name, birth year and sex against the
+ * network's minimal profile ("E. Nader", "1973", "male"). The name matches when the first given
+ * name's initial and the family name agree (case and accents ignored).
+ */
+export function identityDifferences(
+  local: Patientish,
+  profile: { name: string; birthYear: string | null; gender: string | null },
+): Difference[] {
+  const out: Difference[] = [];
+  const n = local.name?.[0];
+  const given = n?.given?.[0] ?? "";
+  const family = n?.family ?? "";
+  const hereName =
+    n?.text?.trim() || [...(n?.given ?? []), family].filter(Boolean).join(" ") || "no name";
+  const m = /^\s*(\p{L})\.?\s+(.+?)\s*$/u.exec(profile.name);
+  const sameName = m
+    ? norm(given).startsWith(norm(m[1])) && norm(family) === norm(m[2])
+    : norm(hereName) === norm(profile.name);
+  if (!sameName) out.push({ key: "name", label: "Name", here: hereName, record: profile.name });
+  const year = local.birthDate?.slice(0, 4) ?? null;
+  if (profile.birthYear && year !== profile.birthYear) {
+    out.push({
+      key: "birthYear",
+      label: "Born",
+      here: year ? `born ${year}` : "no birth date",
+      record: `born ${profile.birthYear}`,
+    });
+  }
+  if (profile.gender && local.gender !== profile.gender) {
+    out.push({
+      key: "sex",
+      label: "Sex",
+      here: sexWord(local.gender),
+      record: sexWord(profile.gender),
+    });
+  }
+  return out;
+}
+
+const nameText = (p: Patientish) => {
+  const n = p.name?.[0];
+  return n?.text?.trim() || [...(n?.given ?? []), n?.family ?? ""].join(" ").trim();
+};
+const addressText = (value: unknown) => {
+  const a = (value ?? {}) as { text?: string; line?: string[]; city?: string; postalCode?: string };
+  return a.text?.trim() || [...(a.line ?? []), a.city, a.postalCode].filter(Boolean).join(", ");
+};
+
+/** One detail as it would change if copied: `record` is the new value (or what is added). */
+export interface DetailChange extends Difference {
+  key: DetailField;
+  /** "replace" for name, birth date and sex; "add" for address and phone (never replaced). */
+  kind: "replace" | "add";
+}
+
+/**
+ * After the code (spec 12 A2): for each detail that copying would change, the clinic's value and
+ * the record's — computed with linkAndCopy itself, so what is shown is what would be saved.
+ */
+export function detailChanges(local: Patientish, network: Patientish): DetailChange[] {
+  const out: DetailChange[] = [];
+  const after = (field: DetailField) =>
+    linkAndCopy(local, network, "Patient/x", [field]) as typeof local;
+  const label = (key: DetailField) => DETAIL_FIELDS.find((f) => f.key === key)!.label;
+  const name = after("name");
+  if (nameText(name) !== nameText(local)) {
+    out.push({
+      key: "name",
+      label: label("name"),
+      kind: "replace",
+      here: nameText(local) || "no name",
+      record: nameText(name),
+    });
+  }
+  const born = after("birthDate");
+  if (born.birthDate !== local.birthDate) {
+    out.push({
+      key: "birthDate",
+      label: label("birthDate"),
+      kind: "replace",
+      here: local.birthDate ? formatBirthDate(local.birthDate) : "not recorded",
+      record: formatBirthDate(born.birthDate),
+    });
+  }
+  const sex = after("gender");
+  if (sex.gender !== local.gender) {
+    out.push({
+      key: "gender",
+      label: label("gender"),
+      kind: "replace",
+      here: sexWord(local.gender),
+      record: sexWord(sex.gender),
+    });
+  }
+  const addr = after("address");
+  const added = (addr.address ?? []).slice((local.address ?? []).length);
+  if (added.length) {
+    out.push({
+      key: "address",
+      label: label("address"),
+      kind: "add",
+      here: (local.address ?? []).map(addressText).join("; ") || "none",
+      record: added.map(addressText).join("; "),
+    });
+  }
+  const phone = after("phone");
+  const newPhones = (phone.telecom ?? []).slice((local.telecom ?? []).length);
+  if (newPhones.length) {
+    out.push({
+      key: "phone",
+      label: label("phone"),
+      kind: "add",
+      here:
+        (local.telecom ?? [])
+          .filter((t) => t.system === "phone")
+          .map((t) => t.value)
+          .join(", ") || "none",
+      record: newPhones.map((t) => t.value).join(", "),
+    });
+  }
+  return out;
 }

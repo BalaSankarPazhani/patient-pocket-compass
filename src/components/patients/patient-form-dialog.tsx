@@ -261,6 +261,8 @@ export function PatientForm({
       const name = buildNameText(values.initials, values.given.trim().split(/\s+/), values.family);
       toast.success(isEdit ? `Updated ${name}` : `Added ${name}`);
       await queryClient.invalidateQueries({ queryKey: ["patients"] });
+      // The queue's token initials come from the day's visits (spec 12 A2).
+      void queryClient.invalidateQueries({ queryKey: ["visits", "day"] });
       onSaved?.(saved);
       onDone();
     },

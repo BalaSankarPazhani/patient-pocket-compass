@@ -17,6 +17,8 @@ import {
   detailedDefault,
   parseChoice,
   type ConsentChoice,
+  type DetailChange,
+  type DetailField,
   type Preset,
   type Relationship,
 } from "@/lib/consent";
@@ -38,6 +40,7 @@ const ASKER = "Dr. Anu Darshini, Swasthya Clinic";
 export function ConsentStep({
   patientId,
   proof,
+  changes = [],
   facility,
   onFinished,
   onCancel,
@@ -45,6 +48,8 @@ export function ConsentStep({
   patientId: string;
   /** The OTP proof; absent when the patient is already linked ("Ask to share again"). */
   proof?: string;
+  /** What copying each detail would change, old → new (spec 12 A2; from the code check). */
+  changes?: DetailChange[];
   facility: string;
   onFinished: (outcome: ConsentOutcome) => void;
   onCancel: () => void;
@@ -176,6 +181,10 @@ export function ConsentStep({
         <DetailForm choice={detail} onChange={setDetail} facility={facility} />
       )}
 
+      {changes.length > 0 && (
+        <DetailChanges changes={changes} details={(choice ?? detailedDefault()).details} />
+      )}
+
       {choice && (
         <p className="rounded-md bg-muted px-3 py-2 text-sm text-foreground" data-consent-summary>
           {choiceSummary(choice)}
@@ -222,6 +231,44 @@ export function ConsentStep({
           <ArrowLeft /> {step === "detail" ? "Back to the three choices" : "Cancel"}
         </Button>
       </div>
+    </div>
+  );
+}
+
+/**
+ * Their details, old → new (spec 12 A2): what each ticked detail would change, highlighted, and
+ * what stays the clinic's own. Phone and address are added only when ticked, never replaced.
+ */
+function DetailChanges({ changes, details }: { changes: DetailChange[]; details: DetailField[] }) {
+  return (
+    <div className="space-y-1.5 rounded-lg border border-border p-3 text-sm" data-detail-changes>
+      <p className="font-medium text-foreground">Their details: registered here → in the record</p>
+      <ul className="space-y-1">
+        {changes.map((c) => {
+          const copied = details.includes(c.key);
+          return (
+            <li key={c.key} data-detail-change={c.key} data-copied={copied}>
+              <span className="font-medium">{c.label}:</span>{" "}
+              {copied ? (
+                <>
+                  <span className="line-through decoration-muted-foreground">{c.here}</span> →{" "}
+                  <mark className="rounded bg-amber-100 px-1 text-foreground">
+                    {c.kind === "add" ? `adds ${c.record}` : c.record}
+                  </mark>
+                </>
+              ) : (
+                <>
+                  {c.here}{" "}
+                  <span className="text-muted-foreground">(kept; the record has {c.record})</span>
+                </>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+      <p className="text-muted-foreground">
+        Change what is copied in <span className="font-medium">Choose in detail…</span>
+      </p>
     </div>
   );
 }

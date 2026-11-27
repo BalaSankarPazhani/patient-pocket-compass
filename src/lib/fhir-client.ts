@@ -18,7 +18,7 @@ import {
   type Reference,
 } from "./visits";
 import type { VisitRecord } from "./visit-record";
-import type { ConsentChoice } from "./consent";
+import type { ConsentChoice, DetailChange } from "./consent";
 import type { SharedResponse, SharingStatus } from "./consent-server";
 import type { NetworkProfile } from "./network";
 
@@ -1204,7 +1204,11 @@ export const startOtp = (patientId: string) =>
 
 /** The typed code → a proof the patient owns the ABHA (400 wrong, 410 expired, 429 too many). */
 export const verifyOtp = (challenge: string, code: string) =>
-  appJson<{ proof: string }>("POST", "/api/network/otp", { action: "verify", challenge, code });
+  appJson<{ proof: string; changes?: DetailChange[] }>("POST", "/api/network/otp", {
+    action: "verify",
+    challenge,
+    code,
+  });
 
 export const reportNotThisPerson = (patientId: string) =>
   appJson<{ ok: true }>("POST", "/api/network/not-this-person", { patientId });
