@@ -6,6 +6,7 @@
 // `demo` or `demo-cast`), so clearing a demo day can't touch history and clearing history can't
 // touch a demo day or the cast.
 
+import { demoEmail, nameDealer } from "./demo-names.mjs";
 import { INVOICE_ENCOUNTER_URL } from "./demo-day-clear.mjs";
 import {
   MRN_SYSTEM,
@@ -105,146 +106,6 @@ export function clinicDays(today, sessions, count = 60) {
 // ---------------------------------------------------------------------------------------------
 // The people
 
-const FEMALE_TAMIL = [
-  "Lakshmi",
-  "Selvi",
-  "Kavitha",
-  "Revathi",
-  "Meena",
-  "Devi",
-  "Vasanthi",
-  "Malathi",
-  "Sumathi",
-  "Priya",
-  "Divya",
-  "Saranya",
-  "Gayathri",
-  "Bhuvana",
-  "Kalaiselvi",
-  "Jayanthi",
-  "Anitha",
-  "Thenmozhi",
-  "Nandhini",
-  "Pavithra",
-  "Yamuna",
-  "Chitra",
-  "Valli",
-  "Kamala",
-  "Indira",
-];
-const MALE_TAMIL = [
-  "Murugan",
-  "Senthil",
-  "Karthik",
-  "Ramesh",
-  "Suresh",
-  "Vignesh",
-  "Arun",
-  "Balaji",
-  "Saravanan",
-  "Prakash",
-  "Manikandan",
-  "Dinesh",
-  "Gopal",
-  "Rajendran",
-  "Kumaresan",
-  "Velu",
-  "Anand",
-  "Sathish",
-  "Elango",
-  "Muthu",
-  "Ganesan",
-  "Pandian",
-  "Raghu",
-  "Siva",
-  "Hari",
-];
-const FEMALE_KERALA = [
-  "Anjali",
-  "Sreeja",
-  "Lekshmi",
-  "Divya",
-  "Reshma",
-  "Ammu",
-  "Sneha",
-  "Nimmi",
-  "Bindu",
-  "Shilpa",
-  "Asha",
-  "Remya",
-];
-const MALE_KERALA = [
-  "Biju",
-  "Rajesh",
-  "Anoop",
-  "Jithin",
-  "Sajan",
-  "Manoj",
-  "Vineeth",
-  "Sreejith",
-  "Arjun",
-  "Rahul",
-  "Unni",
-  "Shibu",
-];
-const KERALA_FAMILY = [
-  "Nair",
-  "Menon",
-  "Pillai",
-  "Kurup",
-  "Varghese",
-  "Thomas",
-  "Mathew",
-  "Kurian",
-  "Panicker",
-  "Namboothiri",
-  "Joseph",
-  "Kutty",
-];
-const FEMALE_PONDY = [
-  "Marie Josephine",
-  "Arokiamary",
-  "Jeyanthi",
-  "Stella",
-  "Agnes",
-  "Sagayamary",
-  "Fathima",
-  "Ayesha",
-  "Shabana",
-];
-const MALE_PONDY = [
-  "Antony Raj",
-  "Arul",
-  "Xavier",
-  "Prabhu",
-  "Jean Paul",
-  "Abdul Rahman",
-  "Imran",
-  "Rafiq",
-  "Michael",
-];
-const PONDY_FAMILY = ["", "", "", "Raj", "David", "Begum", "Basha", "Selvam"];
-const INITIALS = [
-  "A.",
-  "B.",
-  "C.",
-  "D.",
-  "E.",
-  "G.",
-  "J.",
-  "K.",
-  "L.",
-  "M.",
-  "N.",
-  "P.",
-  "R.",
-  "S.",
-  "T.",
-  "V.",
-  "K.R.",
-  "S.P.",
-  "R.M.",
-];
 const PLACES = [
   ["Lawspet", "605008"],
   ["Muthialpet", "605003"],
@@ -264,27 +125,14 @@ const PLACES = [
   ["Kottakuppam", "605104"],
 ];
 
-/** A Swasthya patient: Tamil, Kerala or Pondicherry naming in the cast's style. */
-function makePerson(r, n) {
+/**
+ * A Swasthya patient. The name comes from the dealer (lib/demo-names.mjs, spec 12 A3): Tamil with
+ * initials; Kerala Hindu, Christian and Muslim; Pondicherry Tamil Christian, French-Tamil and
+ * Muslim — each with its own surnames, dealt in MRN order.
+ */
+function makePerson(r, mrn, names) {
   const gender = r() < 0.52 ? "female" : "male";
-  const style = weighted(r, [
-    ["tamil", 6],
-    ["kerala", 2.5],
-    ["pondy", 1.5],
-  ]);
-  let initials = "";
-  let given;
-  let family = "";
-  if (style === "tamil") {
-    initials = pick(r, INITIALS);
-    given = [pick(r, gender === "female" ? FEMALE_TAMIL : MALE_TAMIL)];
-  } else if (style === "kerala") {
-    given = [pick(r, gender === "female" ? FEMALE_KERALA : MALE_KERALA)];
-    family = pick(r, KERALA_FAMILY);
-  } else {
-    given = pick(r, gender === "female" ? FEMALE_PONDY : MALE_PONDY).split(" ");
-    family = pick(r, PONDY_FAMILY);
-  }
+  const { initials, given, family, text } = names.next(mrn, gender);
   // Ages 1–85, adults most often (an OPD in Pondicherry).
   const band = weighted(r, [
     [[1, 12], 14],
@@ -295,11 +143,7 @@ function makePerson(r, n) {
   ]);
   const age = int(r, band[0], band[1]);
   const [place, pin] = pick(r, PLACES);
-  const text = [initials, ...given, family].filter(Boolean).join(" ");
-  const email =
-    age >= 18 && r() < 0.06
-      ? `${[...given, family].filter(Boolean).join(".").toLowerCase().replace(/\s+/g, "")}${n}@example.com`
-      : null;
+  const email = age >= 18 && r() < 0.06 ? demoEmail({ given, family }, mrn) : null;
   return {
     gender,
     initials,
@@ -500,13 +344,16 @@ export function planHistory({
   const keptOn = new Map(); // date → proposals kept that day
   const noshowOn = new Map(); // date → proposals missed that day
   let mrn = firstMrn;
+  // The cast's names are never dealt again (no exact duplicate full names).
+  const names = nameDealer(cast.map((c) => c.entry?.name?.text).filter(Boolean));
 
   const newPatient = (date) => {
     const n = patients.length + 1;
-    const person = makePerson(r, n);
+    const mrnText = `SWC-${String(mrn++).padStart(4, "0")}`;
+    const person = makePerson(r, mrnText, names);
     const p = {
       key: `p${n}`,
-      mrn: `SWC-${String(mrn++).padStart(4, "0")}`,
+      mrn: mrnText,
       ...person,
       birthDate: person.estimated
         ? String(Number(today.slice(0, 4)) - person.age)

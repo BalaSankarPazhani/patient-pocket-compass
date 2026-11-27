@@ -85,7 +85,7 @@ export const BIRTHDATE_ESTIMATED_URL =
 const MOBILE_PATTERN = /^[6-9]\d{9}$/;
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const EMAIL_MAX = 254;
-const NAME_PATTERN = /^[\p{L}\p{M}][\p{L}\p{M}' .-]*$/u;
+export const NAME_PATTERN = /^[\p{L}\p{M}][\p{L}\p{M}' .-]*$/u;
 /** 1–6 letters and dots with at least one letter, e.g. "G.", "S.R." or "KR". */
 const INITIALS_PATTERN = /^(?=.*\p{L})[\p{L}\p{M}.]{1,6}$/u;
 

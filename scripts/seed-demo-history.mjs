@@ -17,6 +17,10 @@
 //   node scripts/seed-demo-history.mjs --add-mobiles [--dry-run]
 //                                                        # give already-seeded history patients
 //                                                        # their demo mobile (spec 09c)
+//   node scripts/seed-demo-history.mjs --rename [--dry-run]
+//                                                        # give history patients their dealt
+//                                                        # names (spec 12 A3): name (+ email)
+//                                                        # only, If-Match; dry run: before → after
 //
 // About half the generated patients have a mobile, in the 5-series (+91 50000 0xxxx): no Indian
 // mobile starts with 5, so no real person is reached (demoMobile in lib/demo-cast.mjs).
@@ -41,7 +45,9 @@ import {
   planHistoryClear,
   sessionsByWeekday,
 } from "./lib/demo-history.mjs";
+import { nameStats, planRename } from "./lib/demo-names.mjs";
 import { ID_SYSTEM, TOKEN_SYSTEM, fhir, scrub, searchAll } from "./lib/fhir.mjs";
+import { CLAUDIO_PONTI } from "./lib/network-cast.mjs";
 
 /** Cast members whose authored story allows a past visit or two in the window. */
 const CAST_WITH_HISTORY = ["SWC-0103", "SWC-0104", "SWC-0105", "SWC-0106", "SWC-0107", "SWC-0110"];
@@ -62,13 +68,14 @@ async function searchEvery(path) {
 
 function parseArgs() {
   const args = process.argv.slice(2);
-  const known = ["--clear", "--dry-run", "--add-mobiles"];
+  const known = ["--clear", "--dry-run", "--add-mobiles", "--rename"];
   const unknown = args.filter((a) => !known.includes(a));
   if (unknown.length) throw new Error(`unknown argument ${unknown[0]}`);
   return {
     clear: args.includes("--clear"),
     dryRun: args.includes("--dry-run"),
     addMobiles: args.includes("--add-mobiles"),
+    rename: args.includes("--rename"),
   };
 }
 
@@ -104,6 +111,53 @@ async function addMobiles({ dryRun }) {
     );
   }
   console.log(`${done} patients updated`);
+}
+
+/**
+ * Spec 12 A3: recomputes every history patient's name from its MRN (lib/demo-names.mjs) and PUTs
+ * only `name` (and an existing email, rebuilt from the new name), with If-Match. Never the cast,
+ * SWC-09xx or Claudio Ponti. A second run changes nothing.
+ */
+async function rename({ dryRun }) {
+  const tag = q(`${HISTORY_TAG.system}|${HISTORY_TAG.code}`);
+  const [history, register] = await Promise.all([
+    searchEvery(`Patient?_tag=${tag}&_count=500`),
+    searchEvery(
+      `Patient?organization.identifier=${q("https://phoenix-clinic.lovable.app/id|swasthya-clinic")}&_elements=name,identifier&_count=500`,
+    ),
+  ]);
+  const historyIds = new Set(history.map((p) => p.id));
+  const taken = register
+    .filter((p) => !historyIds.has(p.id))
+    .map((p) => p.name?.[0]?.text ?? "")
+    .filter(Boolean);
+  const { changes, after, eligible } = planRename(history, { taken, skipIds: [CLAUDIO_PONTI] });
+  const before = nameStats(eligible);
+  const then = nameStats(after);
+  for (const c of changes) {
+    console.log(`${dryRun ? "would rename" : "rename"} ${c.mrn}: ${c.before} → ${c.after}`);
+  }
+  console.log(
+    `before: ${before.distinct} distinct of ${before.patients}, most-used first name ${before.mostUsedFirst}, ${before.bare} bare`,
+  );
+  console.log(
+    `after:  ${then.distinct} distinct of ${then.patients}, most-used first name ${then.mostUsedFirst}, ${then.bare} bare`,
+  );
+  console.log(`${changes.length} to rename${dryRun ? " (dry run)" : ""}`);
+  if (dryRun) return;
+  let done = 0;
+  for (let i = 0; i < changes.length; i += 6) {
+    await Promise.all(
+      changes.slice(i, i + 6).map(async (c) => {
+        await call("PUT", `Patient/${c.id}`, {
+          body: c.next,
+          headers: { "if-match": `W/"${c.next.meta.versionId}"` },
+        });
+        done += 1;
+      }),
+    );
+  }
+  console.log(`${done} patients renamed`);
 }
 
 async function clear({ dryRun }) {
@@ -356,9 +410,10 @@ function report(plan, { today, fee, mode, tokenOffset, patientUnits, visitUnits 
 }
 
 async function main() {
-  const { clear: wantClear, dryRun, addMobiles: wantMobiles } = parseArgs();
+  const { clear: wantClear, dryRun, addMobiles: wantMobiles, rename: wantRename } = parseArgs();
   const started = Date.now();
-  if (wantMobiles) await addMobiles({ dryRun });
+  if (wantRename) await rename({ dryRun });
+  else if (wantMobiles) await addMobiles({ dryRun });
   else if (wantClear) await clear({ dryRun });
   else await seed({ dryRun });
   console.log(`${requests} requests, ${Math.round((Date.now() - started) / 1000)} s`);
