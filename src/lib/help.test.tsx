@@ -89,13 +89,13 @@ describe("parseHelp", () => {
   it("drops comments and rules, and keeps line numbers in errors", () => {
     const sections = parseHelp("<!--\n a\n b\n-->\n# Help\n\n---\n\nText.\n");
     expect(sections).toHaveLength(1);
-    expect(() => parseHelp("<!--\nx\n-->\n# Help\n\n> quote")).toThrow(/line 6/);
+    expect(() => parseHelp("<!--\nx\n-->\n# Help\n\n| a | b |")).toThrow(/line 6/);
   });
 
   it("refuses what it can't render", () => {
     for (const bad of [
       "#### Deep",
-      "> a quote",
+      "> 1. a numbered list in a box",
       "| a | b |",
       "* star bullet",
       "```\ncode\n```",
@@ -107,6 +107,21 @@ describe("parseHelp", () => {
       expect(() => doc(bad), bad).toThrow(HelpSyntaxError);
     }
     expect(() => parseHelp("Text before a heading")).toThrow(HelpSyntaxError);
+  });
+
+  it("reads a box: `> ` lines with a paragraph and bullets (spec 12 0.3)", () => {
+    const [section] = doc(
+      "> **Try it**\n> Two lines.\n>\n> - one\n>   continued\n> - two\n\nAfter.",
+    );
+    const [, box, after] = section!.blocks;
+    expect(box!.kind).toBe("box");
+    const inner = (box as Extract<HelpBlock, { kind: "box" }>).blocks;
+    expect(inner.map((b) => b.kind)).toEqual(["paragraph", "list"]);
+    const list = inner[1] as Extract<HelpBlock, { kind: "list" }>;
+    expect(list.items.map(inlineText)).toEqual(["one continued", "two"]);
+    expect(after!.kind).toBe("paragraph");
+    const html = renderToStaticMarkup(<>{renderBlocks([box!])}</>);
+    expect(html).toMatch(/^<aside[^>]*><p><strong[^>]*>Try it<\/strong> Two lines\.<\/p><ul/);
   });
 
   it("makes unique anchors", () => {

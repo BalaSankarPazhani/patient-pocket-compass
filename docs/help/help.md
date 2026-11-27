@@ -105,8 +105,22 @@ A patient may have records at other hospitals. Phoenix sees them only if the pat
    **Patient declined**). Every choice leaves sensitive records out and lasts 30 days. **Choose in detail…** sets
    each part, including someone agreeing for the patient (a parent, a son or daughter).
 5. Their address and phone here stay as they are unless the patient asks to copy them.
+6. An ABHA belongs to one patient. If it is already saved on someone else, Phoenix says so and offers to open
+   that patient instead.
 
 **Withdraw sharing** on the patient page stops it at once. When sharing has ended, **Ask to share again**.
+
+> **Try the health network yourself.** Register a new patient with one of these demo ABHAs, then link it as
+> above. Each ABHA belongs to one patient at a time; every night they are freed again.
+>
+> - `jody.monahan@sbx` — male, born 1943; has sensitive records (mental health)
+> - `lindsay.zieme@sbx` — female, born 2007
+> - `shalanda.treutel@sbx` — female, born 1996; has sensitive records (pregnancy, mental health): share with
+>   **Leave out sensitive records** ticked and see them left out
+> - `wilfredo.fritsch@sbx` — male, born 2010
+> - `rosario.ortiz@sbx` — male, born 1944; has sensitive records (mental health)
+> - `cristobal.montero@sbx` — male, born 1946; has sensitive records (mental health)
+> - `eunice.fay@sbx` — female, born 2009
 
 ### Follow-up calls
 **Appointments → Follow-up calls** lists patients the doctor asked to come back, overdue first, with their mobile
@@ -222,8 +236,21 @@ Phoenix is an EHR for a one-doctor clinic in India — the fictional **Swasthya 
    **Look for records at other facilities** → **Confirm it's the patient** → **Send the code to the patient**, read
    the code off the counter screen (**Counter screen** in the menu), type it in, and press **Share all my records** →
    **Patient agreed** (his records end in 2025, so "recent" would share nothing). His address stays Auroville. As the doctor, open him: **From other facilities**, then
-   **Withdraw sharing**. Clarinda O'Connell already shares hers.
+   **Withdraw sharing**. Clarinda O'Connell already shares hers. If he's already registered today, open him
+   instead: Phoenix keeps one patient per ABHA.
 8. Open your browser's network tab on the queue: **one request** for the whole day, compressed.
+
+> **Try the health network yourself.** Register a new patient with one of these demo ABHAs, then link it as in
+> step 7. Each ABHA belongs to one patient at a time; every night they are freed again.
+>
+> - `jody.monahan@sbx` — male, born 1943; has sensitive records (mental health)
+> - `lindsay.zieme@sbx` — female, born 2007
+> - `shalanda.treutel@sbx` — female, born 1996; has sensitive records (pregnancy, mental health): share with
+>   **Leave out sensitive records** ticked and see them left out
+> - `wilfredo.fritsch@sbx` — male, born 2010
+> - `rosario.ortiz@sbx` — male, born 1944; has sensitive records (mental health)
+> - `cristobal.montero@sbx` — male, born 1946; has sensitive records (mental health)
+> - `eunice.fay@sbx` — female, born 2009
 
 **What is real FHIR:** every record is a standard FHIR R4 resource on the challenge server — Patient, Appointment,
 Encounter, Observation, Condition, MedicationRequest, ServiceRequest, DocumentReference, Invoice, Provenance,
