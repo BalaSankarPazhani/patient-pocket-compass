@@ -6,7 +6,10 @@
 // restores the seeded letterhead and hours after a test edited them in Settings.
 //
 //   set -a; source .env.local; set +a
-//   node scripts/seed-clinic.mjs [--payment-qr] [--signature]
+//   node scripts/seed-clinic.mjs [--payment-qr] [--signature] [--dry-run] [--hours-only]
+//
+// --dry-run lists the letterhead/doctor/hours updates it would make, and makes none.
+// --hours-only writes only the opening hours (leaves a letterhead edited in Settings alone).
 //
 // --payment-qr also uploads scripts/assets/demo-upi-qr.png as the clinic's payment QR: a
 // non-decodable placeholder with a DEMO band ("not a real payee"). Never upload a real UPI QR to
@@ -231,10 +234,17 @@ const canonical = (v) =>
       : JSON.stringify(v);
 
 /** PUT `next` with If-Match when it differs from `current` (ignoring meta). */
+const DRY_RUN = process.argv.includes("--dry-run");
+const HOURS_ONLY = process.argv.includes("--hours-only");
+
 async function update(label, current, next) {
   const strip = ({ meta: _m, ...rest }) => canonical(rest);
   if (strip(current) === strip(next)) {
     console.log(`same    ${label}`);
+    return current;
+  }
+  if (DRY_RUN) {
+    console.log(`would update ${label}`);
     return current;
   }
   const { body } = await fhir("PUT", `${current.resourceType}/${current.id}`, {
@@ -323,6 +333,10 @@ async function main() {
   });
 
   // Letterhead and opening hours (spec 07 D4).
+  if (HOURS_ONLY) {
+    await update("opening hours (Location)", opd, withDemoHours(opd));
+    return;
+  }
   const lettered = await update("letterhead (Organization)", org, withDemoLetterhead(org));
   const doctor = await update(
     "qualifications and registration (Practitioner)",
