@@ -5,6 +5,18 @@ Versions are per stage (0.x while in the challenge). Dates are IST.
 
 ## [Unreleased]
 
+Stage 12 Part C (spec 12): C1, C2, C4 and the rename guard.
+
+### Changed
+- **Vital-sign trend charts show once they have a reading** (C1): a chart without readings isn't drawn, and a
+  patient with none at all has no trends section (was a wall of "No readings recorded").
+- **No queue name is cut** (C2): the queue and appointment lists keep the table from 1280 px; below that each visit
+  is a stacked row (at 768–1279 px the fixed columns left the name and reason ~0–120 px), and names wrap.
+- **Consent choices don't look chosen before anyone chooses** (C4): right after **Check the code** the pointer
+  rests on "Share recent records only", whose hover fill (`#f3eadb`) was nearly the selected tint (`#f2e7e4`). Hover
+  now only darkens the border; a choice made is outlined and says **Selected**.
+- `seed-demo-history.mjs --rename` refuses without `--force` (names are final).
+
 ## [0.19.0] — 2026-11-27 — Practice history without gaps
 
 Stage 12 Part C (spec 12): C-1, C-2.
