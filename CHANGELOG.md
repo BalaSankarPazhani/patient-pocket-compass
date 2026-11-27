@@ -5,6 +5,8 @@ Versions are per stage (0.x while in the challenge). Dates are IST.
 
 ## [Unreleased]
 
+## [0.17.0] — 2026-11-27 — Hardening: correctness and the register
+
 ### Added
 - **Help videos: scripted recorder** (spec 11). `scripts/video/` records the key help flows as short silent videos
   from the local dev server at real app speed: `record.mjs` (one headless Chromium over CDP, `Page.startScreencast`,
