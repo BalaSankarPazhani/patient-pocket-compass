@@ -188,7 +188,7 @@ describe("daily rows and takeaways", () => {
     const { cells, hours } = arrivalHeatmap(
       early,
       { start: "2026-11-01", end: "2026-11-21" },
-      openHoursFrom(DEFAULT_HOURS),
+      openHoursFrom({ ...DEFAULT_HOURS, sun: [] }),
     );
     expect(hours).toEqual([9, 10, 11, 12, 17, 18, 19]);
     expect(cells.find((c) => c.weekday === 1 && c.hour === 9)!.total).toBe(1);

@@ -5,6 +5,41 @@ Versions are per stage (0.x while in the challenge). Dates are IST.
 
 ## [Unreleased]
 
+Stage 12 — hardening for judging (spec 12). Part 0: what every judge sees first.
+
+### Added
+- **Demo clinic clock** (D-048). With the new server env `DEMO_CLOCK_START` (e.g. `11:00`), each sign-in starts a
+  clinic clock at that time on today's clinic date (IST), running at real speed; the anchor (real sign-in instant +
+  clinic start) travels in the signed session cookie and `GET /api/session` returns it. One `clinicNow()` (browser:
+  `src/lib/clinic-time.ts`; server: `sessionClinicNow(session)`) now drives the queue header, waits and "minutes
+  ago", check-in / vitals / call-in / finish times, prescription signing and the slip, consent periods and the OTP
+  expiry, AuditEvent `recorded`, booking ("today" and the slots left), follow-ups overdue and Practice's periods.
+  Session expiry, token expiry and caches stay on real time. A quiet header badge, **Clinic clock · 11:32 am ·
+  demo**, shows on both roles only in demo-clock sessions. Unset, the clock is real time, exactly as before.
+- **The nightly job**, `scripts/nightly.mjs` (D-049, D-050): closes yesterday and any open day up to 7 days back
+  (never arrived → no-show; arrived/ready/with the doctor/sent out → finished at the close of its session and
+  fulfilled; at checkout → fulfilled with the Invoice the desk's checkout writes), so those days become Practice
+  history; frees the demo ABHAs (every local patient holding one, except `SWC-0901/0902`: consents ended now,
+  `Patient.link` and the ABHA removed, the patient kept); restores the story (the cast, `SWC-0901/0902` and Claudio
+  Ponti get back their seeded name, sex, birth date, mobile, address and photo, field by field with `If-Match`;
+  Clarinda's consent is renewed when withdrawn or ending within 7 days); seeds today's demo morning at
+  `DEMO_CLOCK_START`; writes a status line (`--status`). Idempotent, `--dry-run`, `--if-needed` for the hourly
+  retry. Logs to `~/phoenix-nightly/`. Installed by the Operator (crontab in operations.md).
+- **One ABHA, one patient** (D-050): saving a patient with an ABHA another patient holds is refused — the form asks
+  once (`Patient?identifier=<ABHA system>|<value>`) and shows "Already registered: Eliseo Nader · SWC-0612 — open";
+  the proxy checks every Patient write again, by the ABHA's address and its number (422).
+- **"Try the health network yourself"** in the help and the tour: the seven free demo ABHAs, each with sex, birth
+  year and whether it has records marked sensitive (`shalanda.treutel@sbx` shows them left out best). The tour says
+  to open Eliseo if he is already registered. Help Markdown gains a box (`> ` lines).
+- `seed-clinic.mjs --dry-run` and `--hours-only`.
+
+### Changed
+- **Sunday mornings open** (09:00–13:00) in the seeded hours and the Settings default, so a seeded Sunday's demo
+  clock, slots and walk-ins agree; written to the tenant's Location.
+- `seed-demo-day.mjs`'s plan and seeding moved to `scripts/lib/demo-day.mjs` (shared with the nightly job; the
+  script behaves as before). The cast's Patient builder moved to `lib/demo-cast.mjs` and the local network cast
+  (Clarinda, Ezekiel) to `lib/network-cast.mjs`, so the nightly restores them with the seeds' own code.
+
 ## [0.15.0] — 2026-11-24 — Consent network
 
 Stage 10 — records from other facilities, only with the patient's consent (spec 10): the simulated network, the

@@ -4,7 +4,14 @@
  * in visit-queries.ts.
  */
 import type { FhirObservation } from "./clinical";
-import { clinicDate, minutesBetween, parseInstant, toClinicIso, SLOT_MINUTES } from "./clinic-time";
+import {
+  clinicDate,
+  clinicNow,
+  minutesBetween,
+  parseInstant,
+  toClinicIso,
+  SLOT_MINUTES,
+} from "./clinic-time";
 import type { FhirPatient } from "./patient";
 
 export const ID_SYSTEM = "https://phoenix-clinic.lovable.app/id";
@@ -575,7 +582,7 @@ const time = (d: Date | null) => d?.getTime() ?? Number.POSITIVE_INFINITY;
  * (by arrival) → sent out, not yet due (by recall time) → checkout (by finish) → booked (by time)
  * → done → no-show / cancelled. Ties fall back to the token.
  */
-export function sortQueue(visits: Visit[], now: Date = new Date()): Visit[] {
+export function sortQueue(visits: Visit[], now: Date = clinicNow()): Visit[] {
   const rank = (v: Visit) => (isRecallDue(v, now) ? 0.5 : STAGE_ORDER.indexOf(v.stage));
   const key = (v: Visit): number => {
     if (v.stage === "booked") return time(v.start);
@@ -641,7 +648,7 @@ export function queueStats(visits: Visit[], now: Date): QueueStats {
  * Who the doctor should call next: a sent-out patient whose recall is due (earliest first), else
  * the longest-waiting ready patient, else the longest arrived.
  */
-export function nextToCall(visits: Visit[], now: Date = new Date()): Visit | null {
+export function nextToCall(visits: Visit[], now: Date = clinicNow()): Visit | null {
   const recall =
     visits
       .filter((v) => v.encounter && isRecallDue(v, now))
@@ -736,7 +743,7 @@ export const DESK_LANES: readonly Lane[] = ["booked", "front-desk", "checkout"];
  * is due moves to the top of Ready for doctor, as in the doctor's queue and Call next. No-shows and
  * cancelled visits are in no lane.
  */
-export function groupByLane(visits: Visit[], now: Date = new Date()): Record<Lane, Visit[]> {
+export function groupByLane(visits: Visit[], now: Date = clinicNow()): Record<Lane, Visit[]> {
   const lanes = Object.fromEntries(LANES.map((l) => [l, [] as Visit[]])) as Record<Lane, Visit[]>;
   for (const v of sortQueue(visits, now)) {
     if (isRecallDue(v, now)) lanes.ready.push(v);

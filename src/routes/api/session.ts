@@ -26,6 +26,7 @@ export const Route = createFileRoute("/api/session")({
           role: session.role,
           name: ROLE_PEOPLE[session.role].name,
           exp: session.exp,
+          clock: session.clock ?? null,
         });
       },
       POST: async ({ request }) => {

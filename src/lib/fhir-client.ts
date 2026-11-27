@@ -1,3 +1,5 @@
+import { ABHA_SYSTEM } from "./abha";
+import { otherHolder } from "./abha-unique";
 import type { FhirObservation } from "./clinical";
 import {
   MRN_SYSTEM,
@@ -317,6 +319,31 @@ export function buildPatientMatchUrl(by: "given" | "phone" | "email", value: str
     _elements: MATCH_ELEMENTS,
   });
   return `${PROXY}/Patient?${params.toString()}`;
+}
+
+/**
+ * Who already holds a demo ABHA (spec 12 0.3): one search on the ABHA identifier, any of the
+ * given forms (an address and its number name the same person). Name and MRN only.
+ */
+export function buildAbhaHolderUrl(abhas: string[]): string {
+  const params = new URLSearchParams({
+    identifier: abhas.map((a) => `${ABHA_SYSTEM}|${a}`).join(","),
+    _elements: "name,identifier",
+    _count: "5",
+  });
+  return `${PROXY}/Patient?${params.toString()}`;
+}
+
+/** Another patient holding this ABHA, or null (one request). */
+export async function findAbhaHolder(
+  abha: string,
+  selfId: string | null,
+): Promise<(FhirPatient & { id: string }) | null> {
+  const bundle = await fhirFetch<Bundle>(buildAbhaHolderUrl([abha]));
+  const holders = (bundle.entry ?? [])
+    .map((e) => e.resource as FhirPatient | undefined)
+    .filter((r): r is FhirPatient => r?.resourceType === "Patient");
+  return otherHolder(holders, selfId);
 }
 
 /** The newest Encounters (50) of a few patients, for each one's "last visit" date. */

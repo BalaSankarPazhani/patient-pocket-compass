@@ -29,6 +29,20 @@ describe("signSession / verifySession", () => {
     expect(payload.exp - payload.iat).toBe(12 * 60 * 60);
   });
 
+  it("carries the demo clock's anchor, and expiry stays on real time (spec 12 0.1)", async () => {
+    const payload = newSession("doctor", NOW, "11:00");
+    expect(payload.clock).toEqual({
+      at: NOW.getTime(),
+      start: new Date("2026-11-26T11:00:00+05:30").getTime(),
+    });
+    const token = await signSession(payload, SECRET);
+    expect(await verifySession(token, SECRET, NOW)).toEqual(payload);
+    // Expiry is 12 real hours after sign-in, whatever the clinic clock says.
+    const late = new Date(NOW.getTime() + 12 * 60 * 60 * 1000);
+    expect(await verifySession(token, SECRET, late)).toBeNull();
+    expect(newSession("doctor", NOW).clock).toBeUndefined();
+  });
+
   it("rejects a bad signature (other secret)", async () => {
     const token = await signSession(newSession("doctor", NOW), SECRET);
     expect(await verifySession(token, "another-secret", NOW)).toBeNull();

@@ -143,6 +143,7 @@ one page (the queue's day does: ≤ 200) or not use includes (the dashboard). `_
 | Action | Requests | Resource changes |
 |---|---|---|
 | Create / edit a patient **with a new photo** | `POST /` — one `transaction`: `POST Binary` (`urn:uuid` placeholder, WebP 480²) + `POST Patient` (or `PUT Patient/{id}` with `ifMatch`) whose `photo[0]` points at it + `DELETE Binary/<old>` only when the photo it replaces was a Phoenix Binary | As below, plus the photo |
+| ABHA already registered? (create/edit with a new ABHA, spec 12 0.3) | `GET Patient?identifier=<ABHA system>\|<value>&_elements=name,identifier&_count=5` before saving; the proxy repeats it server-side for every Patient write carrying an ABHA (both forms) | — (a holder other than the patient being saved refuses the save: 422 from the proxy) |
 | Create patient | `POST Patient` | `name[0]`: `use` official, `given`, `family` (only if entered), `text` = initials + given + family; `telecom` mobile/email when given; `birthDate` exact, or the year + `_birthDate` estimate flag ("Age only") |
 | Edit patient | `PUT Patient/{id}` + `If-Match` | Merged onto the fresh server copy; unshown fields kept. `name[0]` is kept exactly when the name fields are unchanged; otherwise rebuilt as above. An estimated birth year is kept while the age is unchanged; an exact date never becomes an estimate unless the user switches to Age only |
 | Book (later) | `POST Appointment` | `status: booked`, `appointmentType` ROUTINE, `reasonCode[0].text`, participants (Patient, Dr. Anu, OPD), token identifier |
@@ -337,6 +338,15 @@ user to reload; the vitals form says nothing was saved and keeps its values. 404
 Patient read → "Patient not found".
 
 ## 6. Operator scripts
+
+**The nightly job** (spec 12 0.2): per day up to 7 back, `Appointment?date=ge…&date=lt…&_revinclude=Encounter:appointment&_count=500`
+(one page, refused if there is a next link), then one `transaction` per open visit: `PUT Appointment` (`noshow` /
+`fulfilled`) and `PUT Encounter` (`finished`, `statusHistory` closed at the session's end, `period.end`) with
+`ifMatch`, and at checkout `POST Invoice` as the desk writes it. ABHAs:
+`Patient?identifier=<ABHA system>|<all 20 forms>` and `Patient?link=<the 10 network ids>`, then per patient
+`Consent?patient=` and one transaction (`PUT Consent` `inactive`, period ended; `PUT Patient` without link and ABHA).
+Story: `Patient?identifier=<MRN>` per cast member, `PUT Patient` with `ifMatch` only when a story field differs;
+Claudio Ponti is compared with `Patient/<id>/_history/5` (his record before judging).
 
 See [operations.md](operations.md). Scripts use conditional create (`If-None-Exist`) or GET → change → PUT with
 `If-Match`, and are idempotent.

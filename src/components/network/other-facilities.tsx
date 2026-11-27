@@ -22,6 +22,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { clearCounter, pingCounter, sendToCounter, useCounterConnected } from "@/hooks/use-counter";
 import type { Role } from "@/hooks/use-role";
 import { patientAbha } from "@/lib/abha";
+import { clinicNow } from "@/lib/clinic-time";
 import { formatConsentDate, hasOtherFacilities, linkedNetworkRef } from "@/lib/consent";
 import { counterClinic, type OtpPayload } from "@/lib/counter";
 import {
@@ -415,7 +416,7 @@ function WithdrawButton({ consentId, patientId }: { consentId: string; patientId
                   // The panel goes at once; the next reads confirm it.
                   const ended: SharedResponse = {
                     state: "ended",
-                    endedOn: formatConsentDate(new Date().toISOString()),
+                    endedOn: formatConsentDate(clinicNow().toISOString()),
                     linked: true,
                   };
                   queryClient.setQueryData(sharedRecordsQuery(patientId).queryKey, ended as never);

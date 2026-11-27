@@ -24,6 +24,7 @@ import {
   useCounterSupported,
 } from "@/hooks/use-counter";
 import { useHydrated } from "@/hooks/use-hydrated";
+import { useNow } from "@/hooks/use-now";
 import { useRole, type Role } from "@/hooks/use-role";
 import {
   AlertDialog,
@@ -42,6 +43,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { counterClinic } from "@/lib/counter";
+import { formatClinicTime } from "@/lib/clinic-time";
 import { sessionQuery, signOut } from "@/lib/login";
 import { useClinicProfile } from "@/lib/visit-queries";
 import { cn } from "@/lib/utils";
@@ -195,6 +197,24 @@ function SignedIn() {
         Sign out
       </button>
     </div>
+  );
+}
+
+/**
+ * "Clinic clock · 11:32 am · demo" (spec 12 0.1): only when the session runs on the demo clinic
+ * clock (DEMO_CLOCK_START), so a judge can tell the clinic's time from their own.
+ */
+function DemoClock() {
+  const { data: session } = useQuery(sessionQuery);
+  const now = useNow(15_000);
+  if (!session?.clock) return null;
+  return (
+    <span
+      className="inline-flex min-h-7 items-center rounded-full border border-white/25 px-2.5 text-xs text-[#F3E3CF]"
+      title="A demo clock: every session starts at the same clinic morning"
+    >
+      Clinic clock · {formatClinicTime(now)} · demo
+    </span>
   );
 }
 
@@ -418,6 +438,7 @@ export function AppShell({ children, title }: { children: ReactNode; title?: str
 
           <div className="ml-auto flex flex-wrap items-center justify-end gap-x-3 gap-y-1">
             <CounterConnected />
+            {hydrated && <DemoClock />}
             {hydrated && <SignedIn />}
           </div>
           <MenuBar items={items} section={section} onCounter={openCounter} />

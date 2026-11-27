@@ -21,6 +21,7 @@ import {
   availableSlots,
   clinicDate,
   clinicInstant,
+  clinicNow,
   formatClinicDay,
   formatClinicTime,
   isOpenOn,
@@ -119,7 +120,7 @@ function BookingForm({
         patient,
         type,
         date: walkIn ? clinicDate() : laterDate,
-        start: walkIn ? new Date() : new Date(clinicInstant(laterDate, slot)),
+        start: walkIn ? clinicNow() : new Date(clinicInstant(laterDate, slot)),
         reason,
       });
     },

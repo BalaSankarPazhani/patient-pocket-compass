@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { clinicNow } from "./clinic-time";
 import { ABHA_SYSTEM, parseAbha, patientAbha } from "./abha";
 import { binaryImageUrl } from "./fhir-client";
 
@@ -88,7 +89,8 @@ const NAME_PATTERN = /^[\p{L}\p{M}][\p{L}\p{M}' .-]*$/u;
 /** 1–6 letters and dots with at least one letter, e.g. "G.", "S.R." or "KR". */
 const INITIALS_PATTERN = /^(?=.*\p{L})[\p{L}\p{M}.]{1,6}$/u;
 
-export function todayIso(now: Date = new Date()): string {
+/** Today's date at the clinic clock (the session's demo clock when it has one). */
+export function todayIso(now: Date = clinicNow()): string {
   const y = now.getFullYear();
   const m = String(now.getMonth() + 1).padStart(2, "0");
   const d = String(now.getDate()).padStart(2, "0");

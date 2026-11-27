@@ -6,9 +6,10 @@
  * - paragraphs (lines joined until a blank line)
  * - numbered (`1. `) and bulleted (`- `) lists, one level; an item continues on indented lines
  * - inline `**bold**`, `*italics*` and `` `code` ``
+ * - a box: consecutive `> ` lines (paragraphs and `- ` bullets inside), shown as a framed aside
  * - `<!-- comments -->` and `---` rules are dropped
  *
- * Anything else (links, images, tables, quotes, nested lists, HTML, deeper headings, an unclosed
+ * Anything else (links, images, tables, nested lists, HTML, deeper headings, an unclosed
  * marker) throws a HelpSyntaxError naming the line, and a test parses the real file, so the help
  * can't silently render broken. The renderer builds React elements; never raw HTML.
  */
@@ -27,7 +28,8 @@ export type Inline =
 export type HelpBlock =
   | { kind: "task"; id: string; title: string }
   | { kind: "paragraph"; content: Inline[] }
-  | { kind: "list"; ordered: boolean; items: Inline[][] };
+  | { kind: "list"; ordered: boolean; items: Inline[][] }
+  | { kind: "box"; blocks: HelpBlock[] };
 
 export interface HelpTask {
   id: string;
@@ -179,6 +181,43 @@ export function parseHelp(source: string): HelpSection[] {
       list = null;
     }
   };
+  let box: { lines: string[]; line: number } | null = null;
+  const flushBox = () => {
+    if (!box) return;
+    const b = box;
+    box = null;
+    const blocks: HelpBlock[] = [];
+    let para: string[] = [];
+    let items: string[] = [];
+    const end = () => {
+      if (para.length)
+        blocks.push({ kind: "paragraph", content: parseInline(para.join(" "), b.line) });
+      if (items.length)
+        blocks.push({
+          kind: "list",
+          ordered: false,
+          items: items.map((i) => parseInline(i, b.line)),
+        });
+      para = [];
+      items = [];
+    };
+    for (const inner of b.lines) {
+      const bullet = inner.match(/^-\s+(.*)$/);
+      if (inner.trim() === "") end();
+      else if (bullet) {
+        if (para.length) end();
+        items.push(bullet[1]!.trim());
+      } else if (/^\s+/.test(inner) && items.length) items[items.length - 1] += ` ${inner.trim()}`;
+      else if (/^(\d+\.\s|[*+]\s|>|\|)/.test(inner))
+        throw new HelpSyntaxError(b.line, `unsupported markup in a box: ${inner.slice(0, 20)}`);
+      else {
+        if (items.length) end();
+        para.push(inner.trim());
+      }
+    }
+    end();
+    current(b.line).blocks.push({ kind: "box", blocks });
+  };
   const current = (line: number): HelpSection => {
     if (!section) throw new HelpSyntaxError(line, "text before the first heading");
     return section;
@@ -187,6 +226,13 @@ export function parseHelp(source: string): HelpSection[] {
   lines.forEach((raw, index) => {
     const n = index + 1;
     const line = raw.replace(/\s+$/, "");
+    if (/^>(\s|$)/.test(line)) {
+      flush();
+      if (!box) box = { lines: [], line: n };
+      box.lines.push(line.replace(/^>\s?/, ""));
+      return;
+    }
+    flushBox();
     if (line === "") {
       flush();
       return;
@@ -240,6 +286,7 @@ export function parseHelp(source: string): HelpSection[] {
     if (!paragraph.length) paragraphLine = n;
     paragraph.push(line.trim());
   });
+  flushBox();
   flush();
   return sections;
 }
@@ -335,6 +382,12 @@ export function renderBlocks(blocks: HelpBlock[]): ReactNode[] {
               renderInline(item, `${key}-${j}`),
             ),
           ),
+        );
+      case "box":
+        return createElement(
+          "aside",
+          { key, className: "space-y-2 rounded-lg border border-border bg-secondary/40 p-4" },
+          renderBlocks(block.blocks),
         );
     }
   });

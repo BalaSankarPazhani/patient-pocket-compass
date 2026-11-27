@@ -15,6 +15,8 @@ Pick what you want to do.
 ### Signing in
 1. Open the clinic's Phoenix address, type your **Username** and **Password**, then press **Sign in**.
 2. You stay signed in for 12 hours on this device. Use **Sign out** (top right) on a shared computer.
+   In the demo, **Clinic clock · 11:00 am · demo** at the top right means the clinic's clock starts at the same
+   working morning each time you sign in and then runs at real speed; the queue and every time you record use it.
 3. What you see depends on who you are: the doctor sees everything; the front desk sees patients' details, the queue,
    appointments and payments, but not diagnoses, medicines or notes.
 
@@ -103,8 +105,22 @@ A patient may have records at other hospitals. Phoenix sees them only if the pat
    **Patient declined**). Every choice leaves sensitive records out and lasts 30 days. **Choose in detail…** sets
    each part, including someone agreeing for the patient (a parent, a son or daughter).
 5. Their address and phone here stay as they are unless the patient asks to copy them.
+6. An ABHA belongs to one patient. If it is already saved on someone else, Phoenix says so and offers to open
+   that patient instead.
 
 **Withdraw sharing** on the patient page stops it at once. When sharing has ended, **Ask to share again**.
+
+> **Try the health network yourself.** Register a new patient with one of these demo ABHAs, then link it as
+> above. Each ABHA belongs to one patient at a time; every night they are freed again.
+>
+> - `jody.monahan@sbx` — male, born 1943; has sensitive records (mental health)
+> - `lindsay.zieme@sbx` — female, born 2007
+> - `shalanda.treutel@sbx` — female, born 1996; has sensitive records (pregnancy, mental health): share with
+>   **Leave out sensitive records** ticked and see them left out
+> - `wilfredo.fritsch@sbx` — male, born 2010
+> - `rosario.ortiz@sbx` — male, born 1944; has sensitive records (mental health)
+> - `cristobal.montero@sbx` — male, born 1946; has sensitive records (mental health)
+> - `eunice.fay@sbx` — female, born 2009
 
 ### Follow-up calls
 **Appointments → Follow-up calls** lists patients the doctor asked to come back, overdue first, with their mobile
@@ -180,7 +196,8 @@ only here and at the desk.
 ### Settings
 - **Letterhead:** clinic name, short name, tagline, address, phone, email, website and social links — they appear on the slip.
 - **Doctor:** qualifications and registration number, for the letterhead.
-- **Opening hours:** days and sessions. Booking never offers a closed day.
+- **Opening hours:** days and sessions. Booking never offers a closed day. Swasthya is open Monday to Saturday
+  9 am–1 pm and 5–8 pm, and Sunday 9 am–1 pm.
 - **Payments:** **Off** (Phoenix records nothing about money), **Mark as paid only**, or **Record amounts**. Off is the
   default: what Phoenix knows about the clinic's income is the doctor's choice.
 - **Payment QR:** your UPI QR for checkout. Phoenix shows when it was last changed, so a swapped QR is noticed.
@@ -219,8 +236,21 @@ Phoenix is an EHR for a one-doctor clinic in India — the fictional **Swasthya 
    **Look for records at other facilities** → **Confirm it's the patient** → **Send the code to the patient**, read
    the code off the counter screen (**Counter screen** in the menu), type it in, and press **Share all my records** →
    **Patient agreed** (his records end in 2025, so "recent" would share nothing). His address stays Auroville. As the doctor, open him: **From other facilities**, then
-   **Withdraw sharing**. Clarinda O'Connell already shares hers.
+   **Withdraw sharing**. Clarinda O'Connell already shares hers. If he's already registered today, open him
+   instead: Phoenix keeps one patient per ABHA.
 8. Open your browser's network tab on the queue: **one request** for the whole day, compressed.
+
+> **Try the health network yourself.** Register a new patient with one of these demo ABHAs, then link it as in
+> step 7. Each ABHA belongs to one patient at a time; every night they are freed again.
+>
+> - `jody.monahan@sbx` — male, born 1943; has sensitive records (mental health)
+> - `lindsay.zieme@sbx` — female, born 2007
+> - `shalanda.treutel@sbx` — female, born 1996; has sensitive records (pregnancy, mental health): share with
+>   **Leave out sensitive records** ticked and see them left out
+> - `wilfredo.fritsch@sbx` — male, born 2010
+> - `rosario.ortiz@sbx` — male, born 1944; has sensitive records (mental health)
+> - `cristobal.montero@sbx` — male, born 1946; has sensitive records (mental health)
+> - `eunice.fay@sbx` — female, born 2009
 
 **What is real FHIR:** every record is a standard FHIR R4 resource on the challenge server — Patient, Appointment,
 Encounter, Observation, Condition, MedicationRequest, ServiceRequest, DocumentReference, Invoice, Provenance,

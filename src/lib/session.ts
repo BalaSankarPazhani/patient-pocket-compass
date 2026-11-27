@@ -6,6 +6,8 @@
  * Cookie value: base64url(JSON payload) + "." + base64url(HMAC-SHA-256(payload, SESSION_SECRET)).
  */
 
+import { demoClockAnchor, readClockAnchor, type ClockAnchor } from "./clinic-time";
+
 export const SESSION_COOKIE = "phoenix_session";
 /** Sessions last one clinic day. */
 export const SESSION_TTL_SECONDS = 12 * 60 * 60;
@@ -77,6 +79,8 @@ export interface SessionPayload {
   iat: number;
   /** Expires at, seconds since the epoch. */
   exp: number;
+  /** The demo clinic clock's anchor (DEMO_CLOCK_START set at sign-in), spec 12 0.1. */
+  clock?: ClockAnchor;
 }
 
 export function isSessionRole(value: unknown): value is SessionRole {
@@ -126,10 +130,19 @@ export function constantTimeEqual(a: Uint8Array, b: Uint8Array): boolean {
   return diff === 0;
 }
 
-/** A new session for `role`, valid for 12 h from `now`. */
-export function newSession(role: SessionRole, now: Date = new Date()): SessionPayload {
+/**
+ * A new session for `role`, valid for 12 h from `now` (real time). With a demo clock start
+ * ("11:00"), the session carries its clinic clock: that time on today's clinic date, from now.
+ */
+export function newSession(
+  role: SessionRole,
+  now: Date = new Date(),
+  demoClockStart: string | null = null,
+): SessionPayload {
   const iat = Math.floor(now.getTime() / 1000);
-  return { role, iat, exp: iat + SESSION_TTL_SECONDS };
+  const session: SessionPayload = { role, iat, exp: iat + SESSION_TTL_SECONDS };
+  if (demoClockStart) session.clock = demoClockAnchor(demoClockStart, now);
+  return session;
 }
 
 export async function signSession(payload: SessionPayload, secret: string): Promise<string> {
@@ -169,7 +182,10 @@ export async function verifySession(
   if (typeof p.iat !== "number" || typeof p.exp !== "number") return null;
   const nowSeconds = Math.floor(now.getTime() / 1000);
   if (p.exp <= nowSeconds || p.iat > nowSeconds + 60) return null;
-  return { role: p.role, iat: p.iat, exp: p.exp };
+  const clock = readClockAnchor(p.clock);
+  return clock
+    ? { role: p.role, iat: p.iat, exp: p.exp, clock }
+    : { role: p.role, iat: p.iat, exp: p.exp };
 }
 
 /**

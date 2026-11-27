@@ -402,7 +402,7 @@ export function withDoctorDetails(
 
 // --- Opening hours ----------------------------------------------------------------------------
 
-/** Mon–Sat 09:00–13:00 and 17:00–20:00, Sunday closed: the seeded default. */
+/** Mon–Sat 09:00–13:00 and 17:00–20:00, Sunday 09:00–13:00: the seeded default (spec 12). */
 export const DEFAULT_HOURS: OpeningHours = (() => {
   const both = [
     { start: "09:00", end: "13:00" },
@@ -415,7 +415,7 @@ export const DEFAULT_HOURS: OpeningHours = (() => {
     thu: both,
     fri: both,
     sat: both,
-    sun: [],
+    sun: [both[0]!],
   };
 })();
 

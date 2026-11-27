@@ -166,13 +166,22 @@ Details and reasons: security.md §2, decisions.md D-032, D-033.
 The clinic runs on **Asia/Kolkata**. "Today", day boundaries and displayed times are clinic-local
 (`src/lib/clinic-time.ts`); FHIR instants are compared as instants, never as strings (the server echoes `+05:30`).
 
+**The clinic clock (D-048).** Everything that means "now in the clinic" reads one clock: `clinicNow()` in the
+browser, `sessionClinicNow(session)` on the server. With `DEMO_CLOCK_START` set (e.g. `11:00`), each sign-in puts an
+anchor in the signed session — the real sign-in instant and that clinic time on the day's clinic date — and the
+clock runs from there at real speed; `GET /api/session` hands the anchor to the browser, which sets it before any
+screen reads the session (`setClinicClock`; `useNow` re-renders when it changes). The server never keeps a clock of
+its own: each request's session carries it. Without the env the clock is real time. Session and token expiry and
+cache ages stay on real time. Two people signed in at different moments see different clinic times on the same
+queue (accepted for the demo).
+
 ## 6. Environments
 
 | | Development (CT110) | Production (Lovable) |
 |---|---|---|
 | URL | `http://192.168.0.110:8080` (sign-in works on `http://localhost:8080` only — elsewhere the cookie is `Secure`) | `https://phoenix-clinic.lovable.app` |
 | Code | any branch | `main`, after Publish |
-| Secrets | `.env.local` (`FHIR_BASE_URL`, `FHIR_AUTH_TOKEN`, `SESSION_SECRET`, `SIGNING_SECRET`, `DOCTOR_PASSWORD`, `FRONTDESK_PASSWORD`; `DEMO_SHOW_PASSWORDS=true`) | Lovable Secrets (same names) |
+| Secrets | `.env.local` (`FHIR_BASE_URL`, `FHIR_AUTH_TOKEN`, `SESSION_SECRET`, `SIGNING_SECRET`, `DOCTOR_PASSWORD`, `FRONTDESK_PASSWORD`; `DEMO_SHOW_PASSWORDS=true`; `DEMO_CLOCK_START` for the demo clock) | Lovable Secrets (same names) |
 | Transport | HTTP/1.1 dev server | HTTP/2+ (Cloudflare) |
 | FHIR tenant | shared | shared |
 

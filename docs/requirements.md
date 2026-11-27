@@ -90,6 +90,8 @@ accessible · visual design and UX · business use case. Submission includes a d
 | CL-48 | Records from other facilities reach Phoenix only with the patient's consent, enforced by the server for both roles; the patient starts discovery with their ABHA (demo formats); every network step is audited | Done (unreleased) | 10 |
 | CL-49 | The desk links a patient's ABHA: discover, confirm, a demo OTP shown only on the patient's side (3 tries, 5 minutes), then the patient's choice — Share all · recent (12 months) · details only · Don't share, or in detail (details, record types, sensitive left out, from, for how long, a guardian) — recorded in one transaction as a FHIR `Consent`, `Patient.link` and the ticked details | Done (unreleased) | 10 |
 | CL-50 | The doctor sees "From other facilities" for a consenting patient: only the consented types, period and non-sensitive records, labelled with facility and date, separate from the clinic's record and statistics; withdrawal (desk or doctor), expiry ("Sharing ended … ask again") | Done (unreleased) | 10 |
+| CL-51 | The demo always opens on a working morning: a session-anchored clinic clock (`DEMO_CLOCK_START`) and a nightly job that closes open days into history, frees the demo ABHAs, restores the cast and seeds the morning | Done (unreleased) | 12 |
+| CL-52 | One ABHA belongs to one local patient, checked by the form and by the server; judges get seven free demo ABHAs in the help | Done (unreleased) | 12 |
 
 ## 5. Non-functional requirements
 
