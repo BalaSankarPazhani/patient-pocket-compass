@@ -31,6 +31,7 @@ import {
   type FhirAppointment,
   type FhirEncounter,
   visitRecordMissing,
+  pollsPatientPage,
 } from "./visits";
 
 const clinic: ClinicRefs = {
@@ -694,5 +695,17 @@ describe("swimlanes (spec 07 A)", () => {
       encounter: { ...byId.get("desk")!.encounter!, statusHistory: [] },
     };
     expect(stageSince(bare)).toEqual(at("09:50"));
+  });
+});
+
+describe("the patient page polls only while the other role will move the visit (spec 12 B1)", () => {
+  it("polls for waiting, ready, with the doctor, sent out and checkout; not otherwise", () => {
+    for (const stage of ["front-desk", "ready", "with-doctor", "sent-out", "checkout"] as const) {
+      expect(pollsPatientPage({ stage }), stage).toBe(true);
+    }
+    for (const stage of ["booked", "done", "no-show", "cancelled"] as const) {
+      expect(pollsPatientPage({ stage }), stage).toBe(false);
+    }
+    expect(pollsPatientPage(null)).toBe(false);
   });
 });

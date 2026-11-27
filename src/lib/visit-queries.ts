@@ -96,6 +96,7 @@ import {
   buildAppointment,
   buildCheckInEncounter,
   nextToken,
+  pollsPatientPage,
   sendOutEncounter,
   tokenValue,
   transitionAppointment,
@@ -126,6 +127,27 @@ export function dayVisitsQuery(date: string, queryClient?: QueryClient, live = f
       live && queryClient
         ? () => (queryClient.isMutating({ mutationKey: VISIT_MUTATION }) > 0 ? false : REFRESH_MS)
         : false,
+  });
+}
+
+/**
+ * Today's visits as the patient page reads them (spec 12 B1): the queue's query and cache, but
+ * refreshed every 15 s only while this patient's visit is in a stage the other role will move
+ * (`pollsPatientPage`), and when the tab regains focus. Never in the background.
+ */
+export function patientDayVisitsQuery(
+  date: string,
+  queryClient: QueryClient,
+  pick: (data: DayVisitsResult) => Visit | null,
+) {
+  return queryOptions({
+    ...dayVisitsQuery(date),
+    refetchOnWindowFocus: true,
+    refetchInterval: (query) => {
+      if (queryClient.isMutating({ mutationKey: VISIT_MUTATION }) > 0) return false;
+      const data = query.state.data as DayVisitsResult | undefined;
+      return data && pollsPatientPage(pick(data)) ? REFRESH_MS : false;
+    },
   });
 }
 
