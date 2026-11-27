@@ -248,7 +248,7 @@ describe("opening hours (spec 07 D2)", () => {
   it("stores one hoursOfOperation entry per session, with the days that share it", () => {
     expect(toHoursOfOperation(DEFAULT_HOURS)).toEqual([
       {
-        daysOfWeek: ["mon", "tue", "wed", "thu", "fri", "sat"],
+        daysOfWeek: ["mon", "tue", "wed", "thu", "fri", "sat", "sun"],
         openingTime: "09:00:00",
         closingTime: "13:00:00",
       },
@@ -272,12 +272,14 @@ describe("opening hours (spec 07 D2)", () => {
   });
 
   it("writes the compact line, grouping days with the same sessions", () => {
-    expect(hoursLine(DEFAULT_HOURS)).toBe("Mon–Sat 9–1, 5–8 · Sun closed");
+    expect(hoursLine(DEFAULT_HOURS)).toBe("Mon–Sat 9–1, 5–8 · Sun 9–1");
+    expect(hoursLine({ ...DEFAULT_HOURS, sun: [] })).toBe("Mon–Sat 9–1, 5–8 · Sun closed");
     expect(
       hoursLine({
         ...DEFAULT_HOURS,
         wed: [{ start: "09:30", end: "13:00" }],
         sat: [{ start: "09:00", end: "13:00" }],
+        sun: [],
       }),
     ).toBe("Mon–Tue 9–1, 5–8 · Wed 9:30–1 · Thu–Fri 9–1, 5–8 · Sat 9–1 · Sun closed");
   });

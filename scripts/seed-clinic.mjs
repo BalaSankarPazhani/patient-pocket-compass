@@ -72,11 +72,13 @@ function withDemoDoctor(practitioner) {
 
 const MON_SAT = ["mon", "tue", "wed", "thu", "fri", "sat"];
 
+// Sunday mornings too (spec 12): the nightly job seeds a working morning every day, so the demo
+// clock, booking slots and walk-ins agree on a seeded Sunday.
 function withDemoHours(location) {
   return {
     ...location,
     hoursOfOperation: [
-      { daysOfWeek: MON_SAT, openingTime: "09:00:00", closingTime: "13:00:00" },
+      { daysOfWeek: [...MON_SAT, "sun"], openingTime: "09:00:00", closingTime: "13:00:00" },
       { daysOfWeek: MON_SAT, openingTime: "17:00:00", closingTime: "20:00:00" },
     ],
     availabilityExceptions: "Closed on public holidays",
