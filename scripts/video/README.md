@@ -60,7 +60,7 @@ time of every driver call.
 1. Follow-ups booked in flow 2 go back to their version from before the run (only if unchanged since).
 2. The Eliseo Nader registered in flow 07a (id from his queue link), with his Consent, AuditEvents and walk-in
    Appointment/Encounter. It refuses a Patient in `src/data/network.json`, not managed by Swasthya Clinic, or
-   without ABHA `eliseo.nader@sbx` (the app gives app-registered patients no MRN, so the MRN can't be the guard).
+   without ABHA `eliseo.nader@sbx`, or without an MRN (the app gives every patient it registers one, spec 12 A1).
 3. The signature Provenance and slip AuditEvents on the recording day's demo visits.
 
 Then it checks that no local patient has the ABHA and that every id it deleted reads gone.

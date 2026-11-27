@@ -135,6 +135,9 @@ function checkOne(
   const writing = method === "POST" || method === "PUT" || method === "PATCH";
   const bodyType = (body as Resource | undefined)?.resourceType;
 
+  if (writing && (type === "Basic" || bodyType === "Basic")) {
+    return deny(403, "The clinic's counters are kept by its server.");
+  }
   if (writing && (NOBODY_WRITES.has(type) || NOBODY_WRITES.has(String(bodyType)))) {
     return deny(403, "Signature and audit records are written only by the clinic's server.");
   }

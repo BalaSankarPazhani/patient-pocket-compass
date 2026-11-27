@@ -90,9 +90,9 @@ export async function referencedBy(type, id) {
 export const RECORDER_ABHA = "eliseo.nader@sbx";
 
 /**
- * Reasons a Patient may not be deleted. The app gives no MRN to a patient registered in the app,
- * so the guard (agreed with Bala, 25 Nov) is: asked for by exact id, not in network.json, managed
- * by Swasthya Clinic, and carrying the recorder's ABHA.
+ * Reasons a Patient may not be deleted: asked for by exact id, not in network.json, managed by
+ * Swasthya Clinic, carrying the recorder's ABHA, and — since the app gives every patient it
+ * registers an MRN (spec 12 A1) — carrying an MRN.
  */
 export function patientRefusals(patient, network, organizationRef) {
   const problems = [];
@@ -103,6 +103,11 @@ export function patientRefusals(patient, network, organizationRef) {
   }
   if (!patient.identifier?.some((i) => i.system === ABHA_SYSTEM && i.value === RECORDER_ABHA)) {
     problems.push(`${key} does not carry ABHA ${RECORDER_ABHA}`);
+  }
+  if (
+    !patient.identifier?.some((i) => i.system === MRN_SYSTEM && /^SWC-\d{4,}$/.test(i.value ?? ""))
+  ) {
+    problems.push(`${key} has no MRN`);
   }
   return problems;
 }
