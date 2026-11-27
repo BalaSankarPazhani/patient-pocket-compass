@@ -171,7 +171,12 @@ function Dashboard() {
             }}
           />
         ) : (
-          <PracticeTiles current={summary.current} previous={summary.previous} days={range.days} />
+          <PracticeTiles
+            current={summary.current}
+            previous={summary.previous}
+            days={range.days}
+            ready={data.tilesReady}
+          />
         )}
       </div>
 
