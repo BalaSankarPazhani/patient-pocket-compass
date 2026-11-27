@@ -12,7 +12,7 @@ export interface LoginInfo {
   /** False when the server lacks SESSION_SECRET or a password: nobody can sign in. */
   configured: boolean;
   /** The clinic's name and letterhead line; null when the server couldn't read it. */
-  clinic: { name: string; tagline: string; city: string } | null;
+  clinic: { name: string; tagline: string; city: string; shortName?: string } | null;
   /** Only with DEMO_SHOW_PASSWORDS=true. */
   demoAccounts: DemoAccount[] | null;
 }
@@ -42,6 +42,9 @@ export function loginClinic(resources: unknown[]): LoginInfo["clinic"] {
     name,
     tagline: ext.find((e) => e.url === TAGLINE_URL)?.valueString ?? "",
     city: address?.city ?? "",
+    ...(typeof (org["alias"] as unknown[] | undefined)?.[0] === "string"
+      ? { shortName: (org["alias"] as string[])[0] }
+      : {}),
   };
 }
 
@@ -139,10 +142,15 @@ export async function signIn(username: string, password: string): Promise<Sessio
     throw new SessionError(0, "Couldn't reach the server. Check your connection and try again.");
   }
   if (!response.ok) throw new SessionError(response.status, await readError(response));
-  const body = (await response.json()) as { role: SessionRole; name: string; clock?: unknown };
+  const body = (await response.json()) as {
+    role: SessionRole;
+    name: string;
+    clock?: unknown;
+    demo?: boolean;
+  };
   const clock = readClockAnchor(body.clock);
   setClinicClock(clock);
-  return { role: body.role, name: body.name, exp: 0, clock };
+  return { role: body.role, name: body.name, exp: 0, clock, demo: body.demo === true };
 }
 
 export async function signOut(): Promise<void> {

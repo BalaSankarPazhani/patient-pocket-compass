@@ -97,7 +97,13 @@ export async function signInResponse(
   const token = await signSession(session, config.sessionSecret);
   return jsonResponse(
     200,
-    { role, name: ROLE_PEOPLE[role].name, clock: session.clock ?? null },
+    {
+      role,
+      name: ROLE_PEOPLE[role].name,
+      clock: session.clock ?? null,
+      // Demo mode, as GET /api/session says it: "Show me" right after signing in (spec 12 A7).
+      demo: config.showPasswords,
+    },
     { "set-cookie": sessionCookie(token, request.url, SESSION_TTL_SECONDS) },
   );
 }
