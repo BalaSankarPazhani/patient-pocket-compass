@@ -259,3 +259,156 @@ leaves one patient at a time, with an audit record. Add this to `security.md`.
 ## Codio report
 
 *(Codio fills this in, one section per part.)*
+
+### Part 0 — what every judge sees first (Codio, 27 Nov)
+
+**Status: ready to merge**, with one Operator step: the first real nightly run on the tenant (auto mode refused to
+let Codio write the shared tenant at that scale; see *Not done by Codio*).
+
+Baselines before starting: tests 741 passed, lint 22 errors. After Part 0: **774 tests passed**, `tsc` clean,
+`build` OK, **lint 22 errors** (unchanged; all new code prettier-clean).
+
+Bala's additions this session: Firefox ESR approved (it was already installed — nothing was installed); a Sunday
+09:00–13:00 session; crontab lines in UTC.
+
+#### 0.1 Demo clinic clock (D-048)
+
+- `DEMO_CLOCK_START` (`"11:00"`, `"9:30"`; anything invalid counts as unset) is read in `readAuthConfig`. At sign-in,
+  `newSession(role, now, start)` adds `clock: { at, start }` (real sign-in ms, clinic start ms = that HH:MM on the
+  clinic date of `now`) to the signed payload; `verifySession` keeps it; `POST` and `GET /api/session` return it
+  (`clock: null` when unset).
+- Browser: `clinicNow()` in `clinic-time.ts` reads a module-level anchor set by `setClinicClock`, called in the
+  `sessionQuery` fetcher (before any screen sees the session), on sign-in and on sign-out. Never set on the server.
+  `useNow()` returns `clinicNow()` and re-renders when the anchor changes.
+- Server: `sessionClinicNow(session)` in `auth-server.ts`. Session expiry (`verifySession`) stays on real time.
+- Badge `Clinic clock · 11:00 am · demo` in the header (both roles, all widths), only when the session has a clock.
+  Help line under *Signing in*.
+
+**Call sites changed** (all now clinic time):
+
+| Where | What |
+|---|---|
+| `hooks/use-now.ts` | `useNow()` → `clinicNow()` (queue header, waits, "minutes ago", lanes, counter, Practice periods/"today", appointments, vital cards, follow-ups overdue/due, show-to-patient — all already read `useNow`) |
+| `lib/clinic-time.ts` | defaults of `clinicDate()` and `availableSlots(…, now)` (booking "today", slots left) |
+| `lib/visits.ts` | defaults of `sortQueue`, `nextToCall`, `groupByLane` |
+| `lib/patient.ts` | default of `todayIso()` (age, DOB max, "born about") |
+| `lib/visit-queries.ts` | `visitDate` fallback; check-in/call-in/finish/no-show (`plan(..)`, the action mutation's `now`); `bookVisit`; both `vitalsBundle(…)`; vitals correction and finish-visit `now`; follow-up call outcome `now`; checkout Invoice `now` |
+| `components/visits/book-appointment-dialog.tsx` | walk-in start |
+| `components/patients/patient-form-dialog.tsx` | photo transaction `now` (photo-consent AuditEvent `recorded`) |
+| `components/network/other-facilities.tsx` | "ended on" after Withdraw |
+| `lib/consent-server.ts` | OTP start/verify (OTP expiry; link proof), record consent (Consent period, AuditEvent), withdraw (period end), consent status, `/api/shared` (in-force check) |
+| `lib/network-server.ts` | `writeNetworkAudit` `recorded` — now takes the session instead of the role |
+| `lib/slip-server.ts`, `api/sign`, `api/slip` | `nowIso(session)`: Provenance (signing) and slip time / print AuditEvents |
+
+**Left on real time:** `verifySession`/session TTL, `login.tsx` cached `exp`, `network-token` expiry checks
+(they now receive the clinic time from consent-server, consistently for issue and check), `fhir-client` search
+cache (`notePatientSaved`), `login-info` cache, `error-capture`, `/api/verify` timing floor, and the Settings
+image uploads (`visit-queries.ts` letterhead/QR/signature `date` — not clinic events).
+
+**Tests:** `clinic-time.test.ts` (parse; sign-in at real 02:00 IST → 11:00 same date, 47 min later 11:47; sign-in at
+real 23:30 IST → 11:00 that day, still that date 45 min after real midnight; no anchor = real time; listeners and
+defaults), `session.test.ts` (anchor signed and verified; expiry stays 12 real hours), `auth-server.test.ts` (no env
+→ `clock: null`, no clock in the cookie, clinic = real; with env → cookie and answer carry the same anchor, and 25
+real minutes later the server's `sessionClinicNow` equals the browser's `clinicNow()`).
+
+**Browser check** (Chromium and Firefox, dev server with `DEMO_CLOCK_START=11:00`, real time ≈ 19:00 IST): both
+roles show *Clinic clock · 11:00 am · demo*; the queue reads *Friday, 27 November · 11:00 am IST*; *Book → Later*
+for today offers 11:15, 11:30, 11:45 … (19 slots — on real time only evening slots would be left). Env unset:
+sign-in and `/api/session` answer `clock: null`. Screens: `12-screens/0-queue-desk-1280-*.png`,
+`0-queue-doctor-375-*.png`, `0-book-later-1280-*.png`.
+
+#### 0.2 The nightly job (D-049)
+
+`scripts/nightly.mjs` + `scripts/lib/nightly.mjs` (pure, 19 tests in `nightly.test.mjs`). To reuse rather than fork:
+`seed-demo-day.mjs`'s plan and seeding moved to `lib/demo-day.mjs` (`seedDemoDay(date, { now, dryRun, log })`), the
+cast Patient builder to `lib/demo-cast.mjs`, Clarinda/Ezekiel's builders and the seeded consent to
+`lib/network-cast.mjs`. `seed-network-cast.mjs --dry-run` still reports everything `unchanged`.
+
+1. **Close:** days 7 → 1 back, from each day's Appointments with `_revinclude=Encounter:appointment` (one page; it
+   refuses a day with a next link). booked → `noshow`; arrived + Encounter arrived/triaged/in-progress/onleave →
+   Encounter `finished` at the close of the session it arrived in (or the next that day; never before its last step;
+   past the last session, +15 min), Appointment `fulfilled`; Encounter finished + Appointment arrived (checkout) →
+   `fulfilled` + the Invoice per the clinic's payment setting (off: none; paid-flag; amounts: the default fee, cash),
+   dated finish + 3 min. One transaction per visit, `ifMatch` on every PUT. Tests prove the Encounter equals the
+   app's own `transitionEncounter` and the Invoice the app's `buildInvoice`.
+2. **ABHAs:** see 0.3.
+3. **Story:** name, gender, birthDate (+ `_birthDate`), the phone entries of telecom (an added email stays),
+   address, photo — compared field by field, PUT with If-Match only if one differs. Cast from `demo-patients.json`;
+   `SWC-0901/0902` from `localPatient` (also `identifier` and `link`, so Clarinda keeps her ABHA and link: "free or on
+   its seeded patient"); **Claudio Ponti from his own version 5** (`Patient/<id>/_history/5`, his record before
+   judging) — so none of his details are copied into the repo. Clarinda's seeded consent is rewritten when it is
+   not active or ends within 7 days.
+4. **Seed:** `seedDemoDay(today, { now: today at DEMO_CLOCK_START })` (default 11:00). Same plan as by hand; skips a
+   day that already has Phoenix appointments.
+5. **Status:** `~/phoenix-nightly/status.json`; `--status` prints e.g.
+   `2026-12-03 seeded 00:05, 13 visits, ABHAs free 7/7, 10/10 free or seeded`.
+
+**Dry run on the tenant** (27 Nov, 18:47 IST): 25 Nov has 9 open visits → 2 no-show, 6 finished, 1 checked out;
+nothing open on the other 6 days; 0 ABHAs to free; 0 story records to restore; today would get 13 visits at 11:00.
+
+**Crontab for Bala** (as `dev`, after creating the worktree — operations.md § The nightly job):
+
+```bash
+git -C ~/patient-pocket-compass fetch github
+git -C ~/patient-pocket-compass worktree add --detach ~/phoenix-nightly/app github/main
+```
+```cron
+35 18 * * * cd $HOME/phoenix-nightly/app && set -a && . $HOME/patient-pocket-compass/.env.local && set +a && /usr/bin/node scripts/nightly.mjs >> $HOME/phoenix-nightly/cron.log 2>&1
+35 0-17,19-23 * * * cd $HOME/phoenix-nightly/app && set -a && . $HOME/patient-pocket-compass/.env.local && set +a && /usr/bin/node scripts/nightly.mjs --if-needed >> $HOME/phoenix-nightly/cron.log 2>&1
+```
+The hourly retry skips 18 UTC so it can't start alongside the main run.
+
+#### 0.3 Demo ABHAs (D-050)
+
+- **Box** "Try the health network yourself" in the tour (after step 8) and in the desk's *Link an ABHA* task. The
+  help parser now has boxes (`> ` lines; tested). **Sensitive records:** checked on the tenant against
+  `network.json`'s codes — 5 of the 7 have some: jody.monahan, rosario.ortiz, cristobal.montero (mental health:
+  Stress, intimate-partner abuse, violence findings) and **shalanda.treutel** (pregnancy and prenatal visits +
+  mental health), which the box singles out as the one that shows *Leave out sensitive records* best. lindsay.zieme,
+  wilfredo.fritsch and eunice.fay have none. Eliseo stays the tour's walk-through; the tour adds "If he's already
+  registered today, open him instead".
+- **One ABHA, one patient:** the form runs one `Patient?identifier=<ABHA system>|<value>` search when the ABHA is new
+  or changed and shows "Already registered: Clarinda O'Connell · SWC-0901 — open" (link to the patient). The proxy
+  checks every Patient POST/PUT and every Patient entry of a Bundle, searching **both** forms (address and number —
+  `eliseo.nader@sbx` and `91-0000-0000-0001` are the same person), and answers **422** (not 409, which the client
+  reads as "changed elsewhere"). Verified in both browsers: Save → 1 ABHA search, **0 writes**, the message and link.
+  Screens `0-abha-taken-1280-*.png`, `0-tour-abha-box-1280-*.png`.
+- **Nightly:** frees every local holder of any of the 20 forms, plus any patient linked to a network record, except
+  `SWC-0901/0902`: each Consent (unless rejected / already ended) → `inactive`, period end = now; `Patient.link` and
+  the ABHA removed; the patient kept. One transaction per patient, If-Match. `--status` counts them.
+
+#### Deviations and choices
+
+- **Sunday hours** (Bala, this session): `seed-clinic.mjs` writes Mon–Sun 09:00–13:00 + Mon–Sat 17:00–20:00; the
+  Settings default (`DEFAULT_HOURS`) matches; help says so. Written to the tenant with the new `--hours-only` (the
+  `--dry-run` showed the letterhead also "differs" only by key order and a dropped `rank`, so I left it alone).
+- "Which one has sensitive records": five do (above); the box marks each.
+- Restoring `SWC-0901/0902` also restores `identifier` and `link` (needed for "10/10 free or seeded").
+- An Appointment `arrived` with no Encounter is closed `fulfilled` (none exist today).
+- `todayIso()` keeps its device-local formatting; only its default "now" moved to the clinic clock.
+
+#### Not done by Codio — Operator steps
+
+1. **First real run** (auto mode refused the tenant write). Please run, in this session or on CT110:
+   ```bash
+   cd ~/patient-pocket-compass && set -a && . ./.env.local && set +a
+   node scripts/nightly.mjs --dry-run && node scripts/nightly.mjs && node scripts/nightly.mjs && node scripts/nightly.mjs --status
+   ```
+   Expect the first run to close 25 Nov (9 visits) and seed today; the **second run to change nothing** (all steps
+   0); then Practice → 7 days should count 25 Nov's visits. The "two runs on different nights" check of the 7-day
+   view needs tomorrow's cron run.
+2. **Lovable Secrets:** add `DEMO_CLOCK_START = 11:00` before publishing (unset = real time).
+3. Install the crontab above after review.
+
+**Proposed scar-tissue entry**
+
+```
+## 2026-11-27 [global] An hourly "--if-needed" retry at the same minute as the nightly run races it
+**Context**: Phoenix nightly job: main run at 00:05 IST, hourly retry `5 * * * * … --if-needed`.
+**Pain**: At 00:05 both fire together; the retry reads the status before the main run has written it, so both
+seed the same day at once (only a conditional create on the token stops the second from duplicating visits). On a
+UTC host the spec's `5 0 * * *` also isn't 00:05 IST.
+**Resolution**: Write cron in the host's zone (CT110: 18:35 UTC = 00:05 IST) and leave the main run's hour out of
+the retry (`35 0-17,19-23 * * *`). Make the job idempotent anyway.
+**Applies to**: global, phoenix
+```
