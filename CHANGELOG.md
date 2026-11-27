@@ -5,6 +5,23 @@ Versions are per stage (0.x while in the challenge). Dates are IST.
 
 ## [Unreleased]
 
+Stage 12 Part B — speed (spec 12).
+
+### Changed
+- **The patient page polls today's visits only while it matters** (B1): every 15 s while this patient's visit is
+  waiting for vitals, ready, with the doctor, sent out or at checkout; otherwise it is fetched once. It refetches
+  when the tab regains focus and never polls in the background. The queue's own 15 s refresh is unchanged.
+- **Practice's headline tiles appear as their data arrives** (B2): follow-ups and no-shows no longer wait for the
+  visits searches; visits, waits and consults come together, new patients once "seen before" is in.
+- **No header flicker while a page loads** (B3): the root route reads the session from the cookie (and the clinic's
+  name line, cached) on the server once per full page load and seeds the first render, so the server's HTML already
+  has the right menu, the name and Sign out, the demo badge and **Show me**. A signed-in page load no longer sends
+  `GET /api/session`. The Counter screen item no longer appears after load.
+
+### Fixed
+- **Show me** now appears right after signing in with the form (the sign-in answer carries the demo flag).
+- The demo clock badge keeps its spaces ("Clinic clock · 11:00 am · demo").
+
 ## [0.17.1] — 2026-11-27 — Nightly restore and rename comparison fix
 
 ### Fixed

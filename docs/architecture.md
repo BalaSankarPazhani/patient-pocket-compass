@@ -140,7 +140,8 @@ sequenceDiagram
   participant H as HAPI
   B->>S: POST {username, password} (same Origin; the account decides the role)
   S-->>B: Set-Cookie phoenix_session (HttpOnly, Secure, SameSite=Lax, 12 h)
-  B->>S: GET (each page load)
+  Note over B,S: a full page load: the server renders with the session read from the cookie (root loader), no GET
+  B->>S: GET (only when the server had no session for the page, e.g. after signing in on /login)
   S-->>B: {role, name, exp, clock, demo}
   B->>P: GET /api/fhir/Observation?…&category=vital-signs (cookie)
   P->>P: verify cookie → role; Origin on writes; access-policy
@@ -163,6 +164,13 @@ Before forwarding a write, the proxy also checks that an ABHA saved on a patient
 0.3) and gives every patient it creates the next MRN from the counter (spec 12 A1, D-051).
 
 Details and reasons: security.md §2, decisions.md D-032, D-033.
+
+**The shell's first render (spec 12 B3).** The root route's loader (`src/lib/shell.ts`, a server function) reads
+the session from the signed cookie and the clinic's name line (`clinic-line-server.ts`, cached 5 min per isolate,
+waited for at most 600 ms) once per full page load; client navigations never reload it. The root seeds the session
+query with it before the first render, and `useRole` uses it during hydration, so the server's HTML and the
+hydrating render agree and the header doesn't change after load. Without a session (signed out, public pages)
+everything is as before: the session is fetched in the browser and role-dependent UI waits for it.
 
 ## 5. Time
 
