@@ -160,7 +160,7 @@ describe("MRNs (spec 12 A1)", () => {
     expect(r.count).toBe(2);
     expect(
       bundle.entry.map(
-        (e) => (e.resource as { identifier: { value: string }[] }).identifier[0]!.value,
+        (e) => (e.resource as unknown as { identifier: { value: string }[] }).identifier[0]!.value,
       ),
     ).toEqual(["SWC-0012", "SWC-0013"]);
     const edit = { resourceType: "Patient" };
