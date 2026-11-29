@@ -120,6 +120,56 @@ Bala and Claudio watch the video before Bala uploads it.
 
 *(Codio fills this in, one section per checkpoint.)*
 
+### Checkpoint 1 — Part 5's docs fix, Part 1, demo days (29 Nov)
+
+- **Docs fix:** operations.md's `seed-demo-history.mjs` row says never re-seed (the nightly fills each closed day;
+  a fresh seed would reuse MRNs); `--clear` only to remove the demo entirely.
+- **Narration:** `flows.mjs` lines as recorded (appendix, plus Bala's 07a and 07c wording: "they", "The patient can
+  withdraw sharing at any time.").
+- **Splitter (Bala's rule):** `voice.mjs` cuts at pauses ≥ 0.7 s and needs exactly lines − 1 of them, else it stops.
+  All nine split on the second recording set (no titles). The first set (spoken titles, short pauses) failed on 04
+  and 07b at every threshold; reported, and Bala re-recorded.
+- **record.mjs:** a step's time, action included, is ≥ its line + 0.3 s; each line is mixed in at its step's start,
+  never stretched; `<id>.voiced.mp4` beside the silent take.
+- **Demo days (deviation approved by Bala):** past demo scenes are removed, not kept as history; judges' visits are
+  still closed. One-off after a dry run: 25 Nov 94 deleted, topped up 19 → 31; 26 Nov 0 deleted (27 ≥ target 26);
+  27 Nov 78 deleted, 15 → 27; 28 Nov 78 deleted, 23 → 35 (10 new patients SWC-0619–0628, 161 resources).
+
+### Checkpoint 2 — Parts 2 and 3 (29 Nov)
+
+**Final takes** (`~/phoenix-videos/final-2026-11-29/`, `DEMO_CLOCK_START=11:00`, the nightly's fixed 11:00 scene):
+
+| Take | Length | Holds that grew for the line |
+|---|---|---|
+| 01 | 28.23 s | queue +2.4, check in +1.7 |
+| 02 | 15.10 s | open +0.3, list +0.5 |
+| 03 | 20.20 s | open +0.1, vitals +2.1, reminders +1.6 |
+| 04 | 23.53 s | dose +0.2, reminder +1.0 |
+| 05 | 24.97 s | slip +2.6, verify +0.6, valid +2.6 |
+| 06 | 25.03 s | — |
+| 07a | 27.17 s | open +1.2 |
+| 07b | 30.80 s (limit raised to 31.5 s by Bala; agreed hold 1000 → 800 ms) | found +3.2, choices +4.3 |
+| 07c | 19.90 s | withdraw +0.1, ended +0.9 |
+
+- **Incidents:** the first voiced runs hung in the mux (`apad` without a length; `-shortest` doesn't stop it with
+  `-c:v copy`), filling the disk, then memory. Fixed: padded and trimmed to the take's ffprobe length, `-t`, no
+  `-shortest`, killed by PID past 60 s or 3× the silent file (`lib/mux.mjs`, tested). 07c first failed on the demo
+  clock ("Sharing ended" for the desk's 11:00:29 consent at the doctor's fresh 11:00); fixed in the app (D-048a,
+  released as 0.20.1).
+- **Cleanup:** every run cleaned up by its manifest after a dry run (run 1513, 1519, final 01, 02–07c, 07a–07c);
+  the scene re-seeded at 11:00; 0 ZZTest patients, no local holder of `eliseo.nader@sbx`, ABHAs free 7/7.
+- **Show me:** `web.mjs` encodes `<id>.voiced.mp4` with its AAC (96 kb/s); `public/videos/` replaced (6.8 MB for
+  nine). The release commit for 0.20.1 picked these files up from the working copy; this branch's encodes are
+  byte-identical.
+- **Checked in Chromium and Firefox** (dev server, front desk, the queue's panel): 0 requests in 4 s before the
+  panel opens; on open only the two posters and caption files (the MP4 loads on play); playing: unmuted at
+  volume 1, audio decoded (Chromium 34 KB decoded; Firefox `mozHasAudio`), captions `showing` with the current cue;
+  no console errors.
+- **Proposed scar-tissue entry:** ffmpeg `apad` with no length + `-shortest` + `-c:v copy` never ends — pad to
+  `whole_dur` from ffprobe, `-t`, and a watchdog that kills by PID; background helper loops need their PID
+  recorded and killed. Also: Node 20 `writeHead(rawHeaders)` after any `setHeader` (Vite's CORS in dev) keeps only
+  the last `Set-Cookie` — send one cookie per response.
+
 ## Appendix — Narration as recorded (29 Nov)
 
 Update `flows.mjs` so each step's line matches what Bala recorded. These are the **real spellings** for the
