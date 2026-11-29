@@ -5,6 +5,8 @@ Versions are per stage (0.x while in the challenge). Dates are IST.
 
 ## [Unreleased]
 
+## [0.20.1] — 2026-11-29 — Demo clock across sign-in, consent fix
+
 Stage 13 (spec 13): final videos.
 
 ### Added
