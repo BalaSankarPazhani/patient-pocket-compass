@@ -5,6 +5,23 @@ Versions are per stage (0.x while in the challenge). Dates are IST.
 
 ## [Unreleased]
 
+Stage 13 (spec 13): final videos.
+
+### Added
+- **Show me videos with voice-over** (in progress): `scripts/video/voice.mjs` splits Bala's recordings at their line
+  breaks (pauses ≥ 0.7 s; exactly one fewer than the video's lines, or it stops) into one file per line, never
+  stretched; `record.mjs` holds each step, action included, for its line + 0.3 s and writes `<id>.voiced.mp4`
+  (H.264 + AAC) next to the silent take. Captions keep the real spellings from `flows.mjs`.
+- `seed-demo-day.mjs --at HH:MM`: a fixed scene time (the recorder now seeds the nightly's 11:00 scene).
+
+### Changed
+- **Past demo scenes are removed, not kept** (nightly step 1a): kept, the cast gained an identical visit every day,
+  so the doctor's "today vs last visit" showed no change and Recent visits filled with copies. Judges' own visits
+  are still closed as history, and the fill tops each day from 21 Nov up to its target. One-off on 29 Nov: the
+  scenes of 25, 27 and 28 Nov removed (250 resources) and the days topped up (+36 visits).
+- `seed-demo-day.mjs --clear` also deletes the visits' signatures and slip AuditEvents.
+- operations.md: never re-seed the history.
+
 ## [0.20.0] — 2026-11-29 — Hardening: polish
 
 Stage 12 Part C (spec 12): C1, C2, C4 and the rename guard.
