@@ -22,6 +22,15 @@ Stage 13 (spec 13): final videos.
 - `seed-demo-day.mjs --clear` also deletes the visits' signatures and slip AuditEvents.
 - operations.md: never re-seed the history.
 
+### Fixed (for 0.20.1)
+- **Desk → doctor on one browser no longer says "Sharing ended"** for a consent just recorded: the demo clock's
+  anchor now survives sign-out and sign-in in the same browser (its own `HttpOnly`, signed `phoenix_clock` cookie,
+  reused for today's clinic date), so the doctor's clock continues the desk's. Across devices, a consent whose
+  period starts later the same clinic day counts as in force, and Practice's waits and consult lengths never go
+  below 0 (D-048a). Without `DEMO_CLOCK_START`: real time, unchanged.
+- The voiced take's mux is bounded (ffprobe length, `-t`, no `-shortest`) and watched (killed by PID past 60 s or
+  3× the silent file): an unbounded `apad` filled the disk and memory on CT110.
+
 ## [0.20.0] — 2026-11-29 — Hardening: polish
 
 Stage 12 Part C (spec 12): C1, C2, C4 and the rename guard.

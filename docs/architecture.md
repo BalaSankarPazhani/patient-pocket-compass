@@ -178,13 +178,16 @@ The clinic runs on **Asia/Kolkata**. "Today", day boundaries and displayed times
 (`src/lib/clinic-time.ts`); FHIR instants are compared as instants, never as strings (the server echoes `+05:30`).
 
 **The clinic clock (D-048).** Everything that means "now in the clinic" reads one clock: `clinicNow()` in the
-browser, `sessionClinicNow(session)` on the server. With `DEMO_CLOCK_START` set (e.g. `11:00`), each sign-in puts an
-anchor in the signed session — the real sign-in instant and that clinic time on the day's clinic date — and the
-clock runs from there at real speed; `GET /api/session` hands the anchor to the browser, which sets it before any
+browser, `sessionClinicNow(session)` on the server. With `DEMO_CLOCK_START` set (e.g. `11:00`), the first sign-in of
+the clinic day in a browser starts an anchor — the real sign-in instant and that clinic time on the day's clinic
+date — and the clock runs from there at real speed. The anchor goes in the signed session and in its own long-lived
+`phoenix_clock` cookie, which sign-out leaves, so a later sign-in in the same browser that day continues the clock
+instead of restarting it (D-048a); `GET /api/session` hands the anchor to the browser, which sets it before any
 screen reads the session (`setClinicClock`; `useNow` re-renders when it changes). The server never keeps a clock of
 its own: each request's session carries it. Without the env the clock is real time. Session and token expiry and
-cache ages stay on real time. Two people signed in at different moments see different clinic times on the same
-queue (accepted for the demo).
+cache ages stay on real time. Two browsers signed in at different moments see different clinic times on the same
+queue (accepted for the demo); so a consent whose period starts later the same clinic day counts as in force, and
+every wait and consult length clamps at 0.
 
 ## 6. Environments
 
