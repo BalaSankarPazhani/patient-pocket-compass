@@ -170,6 +170,29 @@ Bala and Claudio watch the video before Bala uploads it.
   recorded and killed. Also: Node 20 `writeHead(rawHeaders)` after any `setHeader` (Vite's CORS in dev) keeps only
   the last `Set-Cookie` — send one cookie per response.
 
+### Checkpoint 3 — Part 4 (29 Nov)
+
+- **Output:** `~/phoenix-videos/demo/phoenix-demo.mp4` — **4:39.2** (279.2 s; aim 4:35, cap 5:00), 1920×1080,
+  30 fps, H.264 + AAC 48 kHz stereo, 21 MB, −16.4 LUFS overall (−16.1 to −17.1 per stretch). Not committed.
+- **Parts against their slots** (speech after trimming leading and trailing silence; not sped up):
+
+  | Part | Speech | Slot | In the video |
+  |---|---|---|---|
+  | part1 | 40.0 s | ~0:40 | 41.5 s |
+  | part5 | 45.6 s | ~0:40 | **47.1 s — 5.6 s over its slot** |
+  | part6 | 20.9 s | ~0:20 | 22.4 s |
+
+  Clips: 01 28.2, 03 20.2, 04 23.5, 05 25.0, 07b 30.8, 07c 19.9, 06 25.0 s. Each part carries 0.75 s of silence
+  each side so the crossfades never touch speech; every clip has ≥ 0.69 s before its first line and ≥ 1.2 s after
+  its last.
+- **Card timing is provisional.** There is no transcript of part1/part5/part6 and no speech-to-text on CT110, and
+  part5's pauses don't separate its sentences (one pause ≥ 0.7 s; Part 1's rule can't place six lines). The card
+  changes are pause numbers in `TIMING` at the top of `demo.mjs` (`--plan` lists the pauses); needs Bala's wording
+  of part1 and part5 (or the moments) to set them.
+- **Deviations:** within part1, part5 and part6 the cards change with a cut (the crossfades are between parts and
+  clips). The join is two passes (video, then audio) and a mux: one graph for both stalled for 15 minutes. Audio is
+  padded (bounded, `whole_dur`) to the picture's length: nine `acrossfade`s lose ~0.03 s each.
+
 ## Appendix — Narration as recorded (29 Nov)
 
 Update `flows.mjs` so each step's line matches what Bala recorded. These are the **real spellings** for the

@@ -13,6 +13,11 @@ Stage 13 (spec 13): final videos, continued.
   the panel opens and nothing plays until the viewer presses play; then the sound is on and the captions show
   (checked in Firefox and Chromium).
 
+### Added
+- **The demo video** (`scripts/video/demo.mjs`, never committed): part1 over three cards and the queue → voiced
+  clips 01, 03, 04, 05, 07b, 07c, 06 → part5 over the FHIR card → part6 over the closing card; 0.5 s crossfades,
+  every segment at −16 LUFS (two-pass `loudnorm`). 4:39 on 29 Nov.
+
 ## [0.20.1] — 2026-11-29 — Demo clock across sign-in, consent fix
 
 Stage 13 (spec 13): final videos.
