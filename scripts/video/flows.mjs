@@ -573,7 +573,7 @@ export const FLOWS = [
       {
         key: "agreed",
         line: "The patient then agrees. Sharing is time-limited, for treatment only.",
-        hold: 1000,
+        hold: 800,
         run: async (ui) => {
           await ui.click({ role: "button", name: "Patient agreed" });
           await ui.waitText(/Shared by the patient · for treatment · until/);
