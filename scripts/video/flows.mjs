@@ -452,7 +452,7 @@ export const FLOWS = [
     steps: [
       {
         key: "open",
-        line: "A walk-in who's new to the clinic? Register him right from the booking screen.",
+        line: "A walk-in who's new to the clinic? Register them right from the booking screen.",
         hold: 600,
         run: async (ui) => {
           await ui.click({ role: "button", name: "Book appointment" });
@@ -463,7 +463,7 @@ export const FLOWS = [
       },
       {
         key: "details",
-        line: "Name, sex, date of birth, address — and his ABHA ID, the Indian national health ID, if he has one.",
+        line: "Name, sex, date of birth, address — and their ABHA ID, the Indian national health ID, if they have one.",
         hold: 900,
         run: async (ui) => {
           await ui.fill({ role: "textbox", name: "Given name", within: "@dialog" }, "Eliseo");
@@ -487,7 +487,7 @@ export const FLOWS = [
       },
       {
         key: "created",
-        line: "Book and check in, and he joins the queue with a token.",
+        line: "Book and check in, and they join the queue with a token.",
         hold: 1500,
         run: async (ui) => {
           await ui.click({ role: "button", name: "Create patient", within: "@dialog" });
@@ -611,7 +611,7 @@ export const FLOWS = [
       },
       {
         key: "withdraw",
-        line: "The doctor can withdraw sharing at any time.",
+        line: "The patient can withdraw sharing at any time.",
         hold: 900,
         run: async (ui) => {
           await ui.click({ role: "button", name: "Withdraw sharing" });
