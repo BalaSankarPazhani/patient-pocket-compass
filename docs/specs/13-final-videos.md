@@ -185,10 +185,11 @@ Bala and Claudio watch the video before Bala uploads it.
   Clips: 01 28.2, 03 20.2, 04 23.5, 05 25.0, 07b 30.8, 07c 19.9, 06 25.0 s. Each part carries 0.75 s of silence
   each side so the crossfades never touch speech; every clip has ≥ 0.69 s before its first line and ≥ 1.2 s after
   its last.
-- **Card timing is provisional.** There is no transcript of part1/part5/part6 and no speech-to-text on CT110, and
-  part5's pauses don't separate its sentences (one pause ≥ 0.7 s; Part 1's rule can't place six lines). The card
-  changes are pause numbers in `TIMING` at the top of `demo.mjs` (`--plan` lists the pauses); needs Bala's wording
-  of part1 and part5 (or the moments) to set them.
+- **Card timing** (from Bala's wording in the demo doc): each sentence's character position, spread over the
+  speaking time, snapped to a pause ≥ 0.3 s within 1 s, else a breath ≥ 0.2 s within 0.5 s (pauses < 0.2 s
+  apart count as one). In the video: part1 1a 0:00.0, 1b 0:18.1 (pause), 1c 0:30.3 (breath), queue still 0:38.3
+  (pause); part5 lines 1–6 at 3:30.2, 3:38.4 (breath), 3:50.6, 3:56.2, 4:03.1, 4:08.4 (pauses); part6 second line
+  4:22.7 (pause).
 - **Deviations:** within part1, part5 and part6 the cards change with a cut (the crossfades are between parts and
   clips). The join is two passes (video, then audio) and a mux: one graph for both stalled for 15 minutes. Audio is
   padded (bounded, `whole_dur`) to the picture's length: nine `acrossfade`s lose ~0.03 s each.

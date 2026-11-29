@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  alignSentences,
   CARD_1A,
   CARD_1B,
   CARD_1C,
@@ -35,6 +36,14 @@ describe("the demo video's plan (spec 13 Part 4)", () => {
     expect(span.pauses[0].end).toBeCloseTo(1.9);
     expect(cueTimes(span.pauses, [0])).toEqual([1.9]);
     expect(() => cueTimes(span.pauses, [3])).toThrow(/no pause 3/);
+    const blip = speechSpan(
+      [
+        { start: 5, end: 5.4 },
+        { start: 5.55, end: 6 },
+      ],
+      10,
+    );
+    expect(blip.pauses).toEqual([{ start: 5, end: 6 }]);
   });
 
   it("puts the spec's words on the cards, exactly", () => {
@@ -49,6 +58,30 @@ describe("the demo video's plan (spec 13 Part 4)", () => {
     expect(cardHtml("6", 0)).toMatch(/visibility:hidden">Demo passwords/);
     expect(CARD_6_LINE).toBe(
       "Demo passwords on the sign-in page · Show me on every page · 7 demo ABHAs in Help",
+    );
+  });
+});
+
+describe("aligning sentences to a recording (spec 13 Part 4)", () => {
+  const text = "One two. Three four five six. Seven.";
+  const pauses = [{ start: 2.0, end: 2.5 }];
+  it("snaps to a clear pause, else a near breath, else stays proportional", () => {
+    const [first, second, third] = alignSentences({
+      text,
+      starts: ["One", "Three", "Seven"],
+      pauses,
+      breaths: [{ start: 7.5, end: 7.7 }],
+      speech: 9,
+    });
+    expect(first).toMatchObject({ t: 0, method: "start" });
+    expect(second).toMatchObject({ t: 2.5, method: "pause" });
+    expect(third.method).toBe("breath");
+    expect(third.t).toBe(7.7);
+    const alone = alignSentences({ text, starts: ["Seven"], pauses, speech: 9 })[0];
+    expect(alone.method).toBe("proportional");
+    expect(alone.t).toBeCloseTo(2.5 + ((text.indexOf("Seven") / text.length) * 8.5 - 2.0), 5);
+    expect(() => alignSentences({ text, starts: ["Nine"], pauses, speech: 9 })).toThrow(
+      /not in the text/,
     );
   });
 });

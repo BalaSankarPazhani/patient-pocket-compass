@@ -5,7 +5,7 @@
 //
 //   node --experimental-websocket scripts/video/demo.mjs [--run <final takes>] [--out <dir>] [--plan]
 //
-// --plan prints each part's trimmed length and numbered pauses (to set TIMING) and builds nothing.
+// --plan prints each part's trimmed length, its pauses and when each card changes, and builds nothing.
 // Output: <out>/phoenix-demo.mp4 (1920×1080, 30 fps, H.264 + AAC). Never commit it.
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -18,6 +18,7 @@ import {
   FADE_S,
   PART_PAD_S,
   SEGMENTS,
+  alignSentences,
   cardHtml,
   cueTimes,
   speechSpan,
@@ -27,15 +28,41 @@ import {
 import { parseSilences } from "./lib/voice-split.mjs";
 
 /**
- * When the cards change, as pause numbers in each trimmed recording (`--plan` lists them; 0 is the
- * first pause inside the speech). part1: card 1b, card 1c and the queue still each start after
- * the named pause. part5: the six lines appear one at a time (-1 = at the start). part6: the
- * second line appears after the named pause.
+ * What Bala reads in part1 and part5, as written in the demo doc ("Phoenix — demo video and
+ * submission", 29 Nov), and the sentence each card change starts at: card 1a from the start, 1b,
+ * 1c, then the queue still (part1); one FHIR line per sentence (part5). The times come from
+ * alignSentences: a clear pause, else a near breath, else the character position. part6: its
+ * second line appears after the first pause.
  */
-export const TIMING = {
-  part1: { "1b": 1, "1c": 3, queue: 4 },
-  part5: [-1, 1, 3, 6, 8, 11],
-  part6: 0,
+export const NARRATION = {
+  part1: {
+    text:
+      "I'm Bala. I've spent the last few years as a business analyst on software for small clinics, in tier-two " +
+      "towns in India and in Liberia. Most of them run on one doctor, one person at the front desk, a paper " +
+      "register and a prescription pad. The desk juggles the queue out loud. Follow-ups get forgotten. The doctor " +
+      "can't see last month's numbers, let alone a hospital's records. And a prescription slip is easy to fake. " +
+      "Phoenix is a clinic system for exactly that clinic, built on FHIR so the records can travel with the " +
+      "patient. Meet Swasthya Clinic, in Puducherry.",
+    starts: ["I'm Bala.", "The desk juggles", "Phoenix is a clinic system", "Meet Swasthya Clinic"],
+  },
+  part5: {
+    text:
+      "Under the hood, everything is plain FHIR R4 on the challenge server, with no other database. The whole " +
+      "queue is one search: appointments, with their patients, visits and vitals pulled in through include and " +
+      "revinclude, about ten kilobytes on the wire. Finishing a visit is one transaction, so it all saves or none " +
+      "of it does. Every prescription is signed with a Provenance that anyone can check at slash verify. Sharing " +
+      "from another hospital is a FHIR Consent, checked on the server at every read. And the browser never holds " +
+      "the FHIR token: a server proxy decides what the front desk and the doctor may see.",
+    starts: [
+      "Under the hood",
+      "The whole queue",
+      "Finishing a visit",
+      "Every prescription",
+      "Sharing from another hospital",
+      "And the browser",
+    ],
+  },
+  part6: { secondLineAfterPause: 0 },
 };
 
 const HOME = os.homedir();
@@ -118,7 +145,33 @@ function partInfo(id) {
   const duration = probe(file);
   const err = stderrOf(["-i", file, "-af", "silencedetect=noise=-35dB:d=0.3", "-f", "null", "-"]);
   const span = speechSpan(parseSilences(err, duration), duration);
-  return { id, file, duration, ...span, speech: span.to - span.from };
+  // Breaths (≥ 0.2 s) inside the speech, for sentences with no clear pause.
+  const errB = stderrOf(["-i", file, "-af", "silencedetect=noise=-35dB:d=0.2", "-f", "null", "-"]);
+  const breaths = speechSpan(parseSilences(errB, duration), duration).pauses;
+  return { id, file, duration, ...span, breaths, speech: span.to - span.from };
+}
+
+/** When each card of a part starts, in seconds into its trimmed speech: [{ card, t, method }]. */
+function cardTimes(p) {
+  if (p.id === "part6") {
+    const [t] = cueTimes(p.pauses, [NARRATION.part6.secondLineAfterPause]);
+    return [
+      { card: "6 (address)", t: 0, method: "start" },
+      { card: "6 (second line)", t, method: "pause" },
+    ];
+  }
+  const n = NARRATION[p.id];
+  const names =
+    p.id === "part1"
+      ? ["1a", "1b", "1c", "queue still"]
+      : [1, 2, 3, 4, 5, 6].map((k) => `5 line ${k}`);
+  return alignSentences({
+    text: n.text,
+    starts: n.starts,
+    pauses: p.pauses,
+    breaths: p.breaths,
+    speech: p.speech,
+  }).map((r, k) => ({ card: names[k], t: r.t, est: r.est, method: r.method }));
 }
 
 // Render every card state to PNG in one Chromium, from a page served on 127.0.0.1.
@@ -268,11 +321,10 @@ async function main() {
         `(slot ~${slots[p.id]} s${p.speech > slots[p.id] ? `, over by ${(p.speech - slots[p.id]).toFixed(1)} s` : ""})`,
     );
     if (PLAN_ONLY)
-      p.pauses.forEach((x, i) =>
+      for (const c of cardTimes(p))
         console.log(
-          `   pause ${i}: ${x.start.toFixed(2)}–${x.end.toFixed(2)} (${(x.end - x.start).toFixed(2)} s)`,
-        ),
-      );
+          `   ${String(c.card).padEnd(16)} from ${c.t.toFixed(2)} s of speech (${c.method}${c.est ? `, estimate ${c.est.toFixed(2)}` : ""})`,
+        );
   }
   if (PLAN_ONLY) return;
 
@@ -307,6 +359,8 @@ async function main() {
 
   // Segments.
   const segs = [];
+  const cardLog = [];
+  const k0 = (c, at) => (c.t === 0 ? 0 : at(c.t)); // the first card from the segment's start
   for (const s of SEGMENTS) {
     if (s.kind === "clip") {
       segs.push({ id: s.id, ...clipSegment(s.id) });
@@ -315,32 +369,34 @@ async function main() {
     const p = parts[s.id];
     const a = partAudio(p);
     const at = (t) => a.offset + t; // speech time → segment time
-    let frames;
-    if (s.id === "part1") {
-      const [b, c, q] = cueTimes(p.pauses, [
-        TIMING.part1["1b"],
-        TIMING.part1["1c"],
-        TIMING.part1.queue,
-      ]);
-      frames = [
-        { png: png("card-1a"), until: at(b) },
-        { png: png("card-1b"), until: at(c) },
-        { png: png("card-1c"), until: at(q) },
-        { png: png("queue-still") },
-      ];
-    } else if (s.id === "part5") {
-      const times = TIMING.part5.map((i) => (i < 0 ? 0 : cueTimes(p.pauses, [i])[0]));
-      frames = times.map((t, k) => ({
-        png: png(`card-5-${k + 1}`),
-        until: k + 1 < times.length ? at(times[k + 1]) : undefined,
-      }));
-    } else {
-      const [t] = cueTimes(p.pauses, [TIMING.part6]);
-      frames = [{ png: png("card-6-0"), until: at(t) }, { png: png("card-6-1") }];
-    }
+    const times = cardTimes(p);
+    const pngs =
+      s.id === "part1"
+        ? ["card-1a", "card-1b", "card-1c", "queue-still"]
+        : s.id === "part5"
+          ? [1, 2, 3, 4, 5, 6].map((k) => `card-5-${k}`)
+          : ["card-6-0", "card-6-1"];
+    // The first card covers the lead-in silence; each later one starts at its sentence.
+    const frames = pngs.map((name, k) => ({
+      png: png(name),
+      until: k + 1 < times.length ? at(times[k + 1].t) : undefined,
+    }));
+    cardLog.push({
+      seg: segs.length,
+      id: s.id,
+      times: times.map((c) => ({ ...c, at: k0(c, at) })),
+    });
     segs.push({ id: s.id, file: stillSegment(s.id, frames, a.wav, a.seconds), seconds: a.seconds });
   }
   for (const s of segs) console.log(`  ${s.id.padEnd(26)} ${s.seconds.toFixed(2)} s`);
+  const startOf = [0, ...xfadeOffsets(segs.map((s) => s.seconds))];
+  const clock = (sec) => `${Math.floor(sec / 60)}:${(sec % 60).toFixed(1).padStart(4, "0")}`;
+  console.log("card times (in the video):");
+  for (const { seg, id, times } of cardLog)
+    for (const c of times)
+      console.log(
+        `  ${id} ${String(c.card).padEnd(16)} ${clock(startOf[seg] + c.at)}  (${c.method})`,
+      );
 
   // Join: video xfade and audio acrossfade, 0.5 s each.
   const durations = segs.map((s) => s.seconds);

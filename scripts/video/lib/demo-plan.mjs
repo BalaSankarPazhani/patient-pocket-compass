@@ -71,9 +71,16 @@ export function speechSpan(silences, duration) {
   return {
     from,
     to,
+    // A blip under 0.2 s between two silences is one pause (a click, a breath catch).
     pauses: inner
       .filter((p) => p.start > from && p.end < to)
-      .map((p) => ({ start: p.start - from, end: p.end - from })),
+      .map((p) => ({ start: p.start - from, end: p.end - from }))
+      .reduce((out, p) => {
+        const last = out[out.length - 1];
+        if (last && p.start - last.end < 0.2) last.end = p.end;
+        else out.push({ ...p });
+        return out;
+      }, []),
   };
 }
 
@@ -154,4 +161,58 @@ export function cardHtml(kind, shown = Infinity) {
 <main>${body}</main>
 ${STRIP}<div class="bar" style="height:56px"></div>
 </body></html>`;
+}
+
+/**
+ * When each sentence starts, in seconds into the trimmed speech (spec 13 Part 4, as Bala asked on
+ * 29 Nov): its character position in `text`, spread over the speaking time (pauses taken out), is
+ * the estimate; it snaps to the end of a pause (≥ 0.3 s) within `pauseWindow` of the estimate, else
+ * to the end of a breath (≥ 0.2 s) within `breathWindow`, else stays proportional. Returns
+ * [{ prefix, t, est, method }], the first sentence of the text at 0.
+ */
+export function alignSentences({
+  text,
+  starts,
+  pauses,
+  breaths = [],
+  speech,
+  pauseWindow = 1.0,
+  breathWindow = 0.5,
+}) {
+  const segs = [];
+  let t = 0;
+  for (const p of pauses) {
+    segs.push([t, p.start]);
+    t = p.end;
+  }
+  segs.push([t, speech]);
+  const speaking = segs.reduce((a, [s, e]) => a + e - s, 0);
+  const at = (frac) => {
+    let left = frac * speaking;
+    for (const [s, e] of segs) {
+      if (left <= e - s) return s + left;
+      left -= e - s;
+    }
+    return speech;
+  };
+  const nearest = (list, est) => {
+    let best = null;
+    for (const p of list) {
+      const d = est < p.start ? p.start - est : est > p.end ? est - p.end : 0;
+      if (!best || d < best.d) best = { d, p };
+    }
+    return best;
+  };
+  return starts.map((prefix) => {
+    const c = text.indexOf(prefix);
+    if (c < 0) throw new Error(`not in the text: ${prefix}`);
+    if (c === 0) return { prefix, t: 0, est: 0, method: "start" };
+    const est = at(c / text.length);
+    const pause = nearest(pauses, est);
+    if (pause && pause.d <= pauseWindow) return { prefix, t: pause.p.end, est, method: "pause" };
+    const breath = nearest(breaths, est);
+    if (breath && breath.d <= breathWindow)
+      return { prefix, t: breath.p.end, est, method: "breath" };
+    return { prefix, t: est, est, method: "proportional" };
+  });
 }
