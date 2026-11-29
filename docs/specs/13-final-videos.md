@@ -119,3 +119,24 @@ Bala and Claudio watch the video before Bala uploads it.
 ## Codio report
 
 *(Codio fills this in, one section per checkpoint.)*
+
+## Appendix — Narration as recorded (29 Nov)
+
+Update `flows.mjs` so each step's line matches what Bala recorded. These are the **real spellings** for the
+captions; the audio uses phonetic names, which don't matter for captions. `[step]` marks where each line starts.
+Lines not listed are unchanged.
+
+- **03 [open]:** "Dr. Anu opens Fathima Beevi, here for her diabetes follow-up."
+- **07a [details]:** "Name, sex, date of birth, address — and his ABHA ID, the Indian national health ID, if he has one."
+- **07b** (4 lines):
+  - [found] "The ABHA ID shows they have records at another hospital — Phoenix shows only that they exist."
+  - [code] "To share them, the patient needs a code sent to their phone."
+  - [choices] "They then choose what to share — everything, recent only, or just their basic details."
+  - [agreed] "The patient then agrees. Sharing is time-limited, for treatment only."
+- **07c** (3 lines):
+  - [panel] "The doctor sees their hospital records in their own panel, kept apart from the clinic's notes."
+  - [withdraw] "The doctor can withdraw sharing at any time." *(Bala may re-record this one as "The patient can
+    withdraw…"; if `07c.mp3` changes, use whichever the audio says.)*
+  - [ended] "Access ends at once. Anything already copied into the notes stays."
+
+Sentence counts per line are unchanged everywhere, so the split rule in Part 1 still holds.
