@@ -6,9 +6,20 @@
  * Cookie value: base64url(JSON payload) + "." + base64url(HMAC-SHA-256(payload, SESSION_SECRET)).
  */
 
-import { demoClockAnchor, readClockAnchor, type ClockAnchor } from "./clinic-time";
+import {
+  demoClockAnchor,
+  readClockAnchor,
+  reusableClockAnchor,
+  type ClockAnchor,
+} from "./clinic-time";
 
 export const SESSION_COOKIE = "phoenix_session";
+/**
+ * The demo clinic clock's anchor, kept apart from the session so it survives sign-out and
+ * sign-in in the same browser (spec 13): HttpOnly, signed, long-lived.
+ */
+export const CLOCK_COOKIE = "phoenix_clock";
+export const CLOCK_TTL_SECONDS = 30 * 24 * 60 * 60;
 /** Sessions last one clinic day. */
 export const SESSION_TTL_SECONDS = 12 * 60 * 60;
 
@@ -132,17 +143,55 @@ export function constantTimeEqual(a: Uint8Array, b: Uint8Array): boolean {
 
 /**
  * A new session for `role`, valid for 12 h from `now` (real time). With a demo clock start
- * ("11:00"), the session carries its clinic clock: that time on today's clinic date, from now.
+ * ("11:00"), the session carries its clinic clock: the browser's `previous` anchor when it is for
+ * today's clinic date, else that time on today's clinic date, from now.
  */
 export function newSession(
   role: SessionRole,
   now: Date = new Date(),
   demoClockStart: string | null = null,
+  previous: ClockAnchor | null = null,
 ): SessionPayload {
   const iat = Math.floor(now.getTime() / 1000);
   const session: SessionPayload = { role, iat, exp: iat + SESSION_TTL_SECONDS };
-  if (demoClockStart) session.clock = demoClockAnchor(demoClockStart, now);
+  if (demoClockStart) {
+    session.clock = reusableClockAnchor(previous, now) ?? demoClockAnchor(demoClockStart, now);
+  }
   return session;
+}
+
+/** The clock cookie's signature covers this prefix, so a session token never passes as one. */
+const CLOCK_SIGNING_PREFIX = "clock.";
+
+export async function signClock(anchor: ClockAnchor, secret: string): Promise<string> {
+  if (!secret) throw new Error("SESSION_SECRET is not configured.");
+  const body = base64UrlEncode(
+    encoder.encode(JSON.stringify({ at: anchor.at, start: anchor.start })),
+  );
+  const sig = base64UrlEncode(await hmacSha256(secret, CLOCK_SIGNING_PREFIX + body));
+  return `${body}.${sig}`;
+}
+
+/** The anchor in a clock cookie value, or null when it is malformed or its signature is wrong. */
+export async function verifyClock(
+  token: string | null | undefined,
+  secret: string,
+): Promise<ClockAnchor | null> {
+  if (!token || !secret || token.length > 512) return null;
+  const parts = token.split(".");
+  if (parts.length !== 2) return null;
+  const [body, sig] = parts as [string, string];
+  const given = base64UrlDecode(sig);
+  if (!given || !body) return null;
+  const expected = await hmacSha256(secret, CLOCK_SIGNING_PREFIX + body);
+  if (!constantTimeEqual(given, expected)) return null;
+  const raw = base64UrlDecode(body);
+  if (!raw) return null;
+  try {
+    return readClockAnchor(JSON.parse(new TextDecoder().decode(raw)));
+  } catch {
+    return null;
+  }
 }
 
 export async function signSession(payload: SessionPayload, secret: string): Promise<string> {
@@ -235,6 +284,11 @@ export function allowsInsecureCookie(requestUrl: string): boolean {
 export function sessionCookie(value: string, requestUrl: string, maxAgeSeconds: number): string {
   const secure = allowsInsecureCookie(requestUrl) ? "" : "; Secure";
   return `${SESSION_COOKIE}=${value}; Max-Age=${maxAgeSeconds}; Path=/; HttpOnly; SameSite=Lax${secure}`;
+}
+
+export function clockCookie(value: string, requestUrl: string): string {
+  const secure = allowsInsecureCookie(requestUrl) ? "" : "; Secure";
+  return `${CLOCK_COOKIE}=${value}; Max-Age=${CLOCK_TTL_SECONDS}; Path=/; HttpOnly; SameSite=Lax${secure}`;
 }
 
 export function clearSessionCookie(requestUrl: string): string {

@@ -6,14 +6,18 @@
 import { clinicNowFrom, parseDemoClockStart } from "./clinic-time";
 import { jsonResponse } from "./fhir-server";
 import {
+  CLOCK_COOKIE,
   ROLE_PEOPLE,
   SESSION_TTL_SECONDS,
   authenticate,
+  clockCookie,
   isSameOrigin,
   newSession,
   readCookie,
   sessionCookie,
+  signClock,
   signSession,
+  verifyClock,
   verifySession,
   type SessionPayload,
   type SessionRole,
@@ -24,7 +28,10 @@ export interface AuthConfig {
   passwords: Record<SessionRole, string>;
   /** DEMO_SHOW_PASSWORDS=true: the login page shows both passwords (judges). */
   showPasswords: boolean;
-  /** DEMO_CLOCK_START ("11:00"): each session's clinic clock starts there (spec 12 0.1). */
+  /**
+   * DEMO_CLOCK_START ("11:00"): a browser's clinic clock starts there on its first sign-in of the
+   * clinic day and keeps running across sign-out and sign-in (spec 12 0.1, spec 13).
+   */
   demoClockStart: string | null;
 }
 
@@ -93,9 +100,15 @@ export async function signInResponse(
     await sleep(failureDelayMs);
     return jsonResponse(401, { error: SIGN_IN_FAILED });
   }
-  const session = newSession(role, new Date(), config.demoClockStart);
+  const previous = config.demoClockStart
+    ? await verifyClock(
+        readCookie(request.headers.get("cookie"), CLOCK_COOKIE),
+        config.sessionSecret,
+      )
+    : null;
+  const session = newSession(role, new Date(), config.demoClockStart, previous);
   const token = await signSession(session, config.sessionSecret);
-  return jsonResponse(
+  const response = jsonResponse(
     200,
     {
       role,
@@ -106,4 +119,12 @@ export async function signInResponse(
     },
     { "set-cookie": sessionCookie(token, request.url, SESSION_TTL_SECONDS) },
   );
+  // The clock outlives the session (sign-out leaves it), so the next sign-in here continues it.
+  if (session.clock) {
+    response.headers.append(
+      "set-cookie",
+      clockCookie(await signClock(session.clock, config.sessionSecret), request.url),
+    );
+  }
+  return response;
 }

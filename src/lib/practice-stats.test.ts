@@ -65,6 +65,23 @@ describe("toPracticeVisits", () => {
     expect(v!.consult).toBe(9);
   });
 
+  it("clamps at 0 when two devices' demo clocks put the call-in before the arrival (spec 13)", () => {
+    const e = encounter("p1", "2026-11-29", "11:06", 10, 5);
+    const h = e.statusHistory!;
+    e.statusHistory = [
+      h[0]!,
+      h[1]!,
+      {
+        status: "in-progress",
+        period: { start: at("2026-11-29", "11:02"), end: at("2026-11-29", "11:00") },
+      },
+      { status: "finished", period: { start: at("2026-11-29", "11:00") } },
+    ];
+    const [v] = toPracticeVisits([e]);
+    expect(waitOf(v!)).toBe(0);
+    expect(v!.consult).toBe(0);
+  });
+
   it("adds up every stretch with the doctor when the patient was sent out and came back", () => {
     const e = encounter("p1", "2026-11-16", "10:00", 10, 5);
     const h = e.statusHistory!;

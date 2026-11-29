@@ -115,7 +115,7 @@ export function toPracticeVisits(encounters: PracticeEncounter[]): PracticeVisit
         const s = parseInstant(h.period?.start);
         const end = parseInstant(h.period?.end);
         if (!s || !end) complete = false;
-        else total += (end.getTime() - s.getTime()) / MINUTE;
+        else total += Math.max(0, (end.getTime() - s.getTime()) / MINUTE);
       }
       consult = complete ? Math.round(total) : null;
     }
@@ -131,9 +131,11 @@ export function toPracticeVisits(encounters: PracticeEncounter[]): PracticeVisit
   return out.sort((a, b) => a.arrived.getTime() - b.arrived.getTime());
 }
 
-/** Minutes from arrival to being called in; null when not called in. */
+/** Minutes from arrival to being called in (never negative); null when not called in. */
 export const waitOf = (v: PracticeVisit) =>
-  v.calledIn ? Math.round((v.calledIn.getTime() - v.arrived.getTime()) / MINUTE) : null;
+  v.calledIn
+    ? Math.max(0, Math.round((v.calledIn.getTime() - v.arrived.getTime()) / MINUTE))
+    : null;
 
 /** The `q` quantile (0–1) of numbers, nearest rank; null for none. */
 export function quantile(values: number[], q: number): number | null {
