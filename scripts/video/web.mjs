@@ -1,8 +1,9 @@
 #!/usr/bin/env node
-// Spec 12 A7: the in-app "Show me" videos. Takes recorder runs (~/phoenix-videos/<run>/), the
-// later run winning for a video recorded twice, and writes web encodes to public/videos/:
-// <id>.mp4 (1280×720, H.264 CRF 26, no audio, fast start), <id>.webp (the poster, 1280×720) and
-// <id>.vtt (the captions, from the .srt). Swapping in the final takes is the same command with
+// Spec 12 A7 / spec 13 Part 3: the in-app "Show me" videos. Takes recorder runs
+// (~/phoenix-videos/<run>/), the later run winning for a video recorded twice, and writes web
+// encodes to public/videos/: <id>.mp4 (the voiced take <id>.voiced.mp4: 1280×720, H.264 CRF 26,
+// AAC 96 kb/s, fast start), <id>.webp (the poster, 1280×720) and <id>.vtt (the captions, from the
+// .srt). A run without a voiced take doesn't count for that video. Swapping in the final takes is the same command with
 // the new run — see scripts/video/README.md.
 //
 //   node scripts/video/web.mjs ~/phoenix-videos/2026-11-25-2110 ~/phoenix-videos/2026-11-25-2151
@@ -38,7 +39,7 @@ mkdirSync(out, { recursive: true });
 const ff = (args) => execFileSync("ffmpeg", ["-hide_banner", "-loglevel", "error", "-y", ...args]);
 let missing = 0;
 for (const id of WEB_VIDEOS) {
-  const run = [...runs].reverse().find((r) => existsSync(path.join(r, `${id}.mp4`)));
+  const run = [...runs].reverse().find((r) => existsSync(path.join(r, `${id}.voiced.mp4`)));
   if (!run) {
     console.error(`missing ${id}`);
     missing += 1;
@@ -47,7 +48,7 @@ for (const id of WEB_VIDEOS) {
   const src = (ext) => path.join(run, `${id}${ext}`);
   ff([
     "-i",
-    src(".mp4"),
+    src(".voiced.mp4"),
     "-vf",
     "scale=1280:720:flags=lanczos",
     "-c:v",
@@ -58,9 +59,12 @@ for (const id of WEB_VIDEOS) {
     "26",
     "-pix_fmt",
     "yuv420p",
+    "-c:a",
+    "aac",
+    "-b:a",
+    "96k",
     "-movflags",
     "+faststart",
-    "-an",
     path.join(out, `${id}.mp4`),
   ]);
   ff([
