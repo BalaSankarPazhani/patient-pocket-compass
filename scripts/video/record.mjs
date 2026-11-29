@@ -21,6 +21,7 @@ import path from "node:path";
 
 import { FLOWS, words } from "./flows.mjs";
 import { connect, launch, leftoverChromium } from "./lib/cdp.mjs";
+import { runMux } from "./lib/mux.mjs";
 import { Page, sleep } from "./lib/page.mjs";
 
 const BASE = "http://localhost:8080"; // the only place CLAUDE.md allows --no-sandbox
@@ -223,42 +224,6 @@ function loadVoice(flow) {
     }
   }
   return byKey;
-}
-
-/** The voiced take: the silent MP4 with each line at its step's start (no stretching). */
-function muxVoice(mp4, voicedMp4, cues, voice) {
-  const voiced = cues.filter((c) => voice.has(c.key));
-  const inputs = voiced.flatMap((c) => ["-i", path.join(VOICE_LINES, voice.get(c.key).file)]);
-  const delays = voiced.map((c, i) => {
-    const ms = Math.max(0, Math.round(c.start * 1000));
-    return `[${i + 1}:a]adelay=${ms}:all=1[a${i}]`;
-  });
-  const mix = `${voiced.map((_, i) => `[a${i}]`).join("")}amix=inputs=${voiced.length}:normalize=0:duration=longest,apad[aout]`;
-  execFileSync("ffmpeg", [
-    "-hide_banner",
-    "-loglevel",
-    "error",
-    "-y",
-    "-i",
-    mp4,
-    ...inputs,
-    "-filter_complex",
-    [...delays, mix].join(";"),
-    "-map",
-    "0:v",
-    "-map",
-    "[aout]",
-    "-c:v",
-    "copy",
-    "-c:a",
-    "aac",
-    "-b:a",
-    "128k",
-    "-ar",
-    "48000",
-    "-shortest",
-    voicedMp4,
-  ]);
 }
 
 function probe(mp4) {
@@ -610,7 +575,20 @@ async function main() {
         .map((c, i) => `${i + 1}\n${srtTime(c.start)} --> ${srtTime(c.end)}\n${c.line}\n`)
         .join("\n");
       await writeFile(`${base}.srt`, srt);
-      if (voice) muxVoice(`${base}.mp4`, `${base}.voiced.mp4`, rel, voice);
+      if (voice) {
+        // Bounded and watched (lib/mux.mjs): the audio ends with the take, by its ffprobe length.
+        await runMux({
+          silent: `${base}.mp4`,
+          out: `${base}.voiced.mp4`,
+          seconds: probe(`${base}.mp4`).duration,
+          lines: rel
+            .filter((c) => voice.has(c.key))
+            .map((c) => ({
+              file: path.join(VOICE_LINES, voice.get(c.key).file),
+              startMs: c.start * 1000,
+            })),
+        });
+      }
       const info = probe(`${base}.mp4`);
       await writeFile(
         `${base}.cues.json`,
