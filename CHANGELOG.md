@@ -5,6 +5,8 @@ Versions are per stage (0.x while in the challenge). Dates are IST.
 
 ## [Unreleased]
 
+## [0.20.0] — 2026-11-29 — Hardening: polish
+
 Stage 12 Part C (spec 12): C1, C2, C4 and the rename guard.
 
 ### Changed
