@@ -12,7 +12,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Button } from "@/components/ui/button";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { useIsMobile } from "@/hooks/use-mobile";
-import { BP_PANEL_LOINCS, SINGLE_VITALS, extractVitalSeries } from "@/lib/clinical";
+import { BP_PANEL_LOINCS, SINGLE_VITALS, extractVitalSeries, hasAnyReading } from "@/lib/clinical";
 import { vitalsQuery } from "@/lib/patient-queries";
 
 interface Props {
@@ -21,13 +21,18 @@ interface Props {
   onViewChange: (view: VitalsView) => void;
 }
 
-/** The full vital-sign charts (or tables). Collapsed by default at phone width. */
+/**
+ * The full vital-sign charts (or tables). Collapsed by default at phone width. A chart shows only
+ * once it has a reading, and the whole section only once any has (spec 12 C1): a new patient's
+ * page has no wall of empty charts.
+ */
 export function VitalsSection({ patientId, view, onViewChange }: Props) {
   const query = useQuery(vitalsQuery(patientId));
   const series = query.data ? extractVitalSeries(query.data.resources) : null;
   const isMobile = useIsMobile();
   const [expanded, setExpanded] = useState<boolean | null>(null);
   const open = expanded ?? !isMobile;
+  if (series && !hasAnyReading(series)) return null;
 
   return (
     <section>
@@ -86,34 +91,37 @@ export function VitalsSection({ patientId, view, onViewChange }: Props) {
             </div>
           ) : (
             <div className="grid gap-5 md:grid-cols-2">
-              <VitalCard
-                title="Blood pressure"
-                loinc={`${BP_PANEL_LOINCS.join(" / ")} · 8480-6, 8462-4`}
-                unit={series.bloodPressure[0]?.unit ?? "mm[Hg]"}
-                view={view}
-                points={series.bloodPressure.map<VitalPoint>((r) => ({
-                  date: r.date,
-                  time: r.time,
-                  systolic: r.systolic,
-                  diastolic: r.diastolic,
-                }))}
-                series={[
-                  {
-                    key: "systolic",
-                    label: "Systolic",
-                    color: "var(--chart-1)",
-                    rangeKey: "systolic",
-                  },
-                  {
-                    key: "diastolic",
-                    label: "Diastolic",
-                    color: "var(--chart-2)",
-                    rangeKey: "diastolic",
-                  },
-                ]}
-              />
+              {series.bloodPressure.length > 0 && (
+                <VitalCard
+                  title="Blood pressure"
+                  loinc={`${BP_PANEL_LOINCS.join(" / ")} · 8480-6, 8462-4`}
+                  unit={series.bloodPressure[0]?.unit ?? "mm[Hg]"}
+                  view={view}
+                  points={series.bloodPressure.map<VitalPoint>((r) => ({
+                    date: r.date,
+                    time: r.time,
+                    systolic: r.systolic,
+                    diastolic: r.diastolic,
+                  }))}
+                  series={[
+                    {
+                      key: "systolic",
+                      label: "Systolic",
+                      color: "var(--chart-1)",
+                      rangeKey: "systolic",
+                    },
+                    {
+                      key: "diastolic",
+                      label: "Diastolic",
+                      color: "var(--chart-2)",
+                      rangeKey: "diastolic",
+                    },
+                  ]}
+                />
+              )}
               {SINGLE_VITALS.map((def) => {
                 const readings = series.single[def.key];
+                if (readings.length === 0) return null;
                 return (
                   <VitalCard
                     key={def.key}

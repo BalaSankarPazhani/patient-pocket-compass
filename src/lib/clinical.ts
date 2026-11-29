@@ -270,6 +270,14 @@ export function extractVitalSeries(observations: FhirObservation[]): VitalSeries
   return { single, bloodPressure };
 }
 
+/** True when any vital sign has at least one reading: the trend charts show only then (spec 12 C1). */
+export function hasAnyReading(series: ReturnType<typeof extractVitalSeries>): boolean {
+  return (
+    series.bloodPressure.length > 0 ||
+    SINGLE_VITALS.some((def) => series.single[def.key].length > 0)
+  );
+}
+
 export function conceptName(concept: FhirCodeableConcept | undefined): string | null {
   if (!concept) return null;
   const text = concept.text?.trim();

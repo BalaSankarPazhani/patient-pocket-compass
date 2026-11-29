@@ -21,7 +21,9 @@
 //                                                        # top the closed days after the history
 //                                                        # up to a history-like volume (spec 12
 //                                                        # C-1); --from defaults to 14 days back
-//   node scripts/seed-demo-history.mjs --rename [--dry-run]
+//   node scripts/seed-demo-history.mjs --rename --force [--dry-run]
+//                                                        # (refuses without --force: names are
+//                                                        # final since 28 Nov, see below)
 //                                                        # give history patients their dealt
 //                                                        # names (spec 12 A3): name (+ email)
 //                                                        # only, If-Match; dry run: before → after
@@ -74,7 +76,15 @@ async function searchEvery(path) {
 
 function parseArgs() {
   const args = process.argv.slice(2);
-  const known = ["--clear", "--dry-run", "--add-mobiles", "--rename", "--fill-to", "--from"];
+  const known = [
+    "--clear",
+    "--dry-run",
+    "--add-mobiles",
+    "--rename",
+    "--force",
+    "--fill-to",
+    "--from",
+  ];
   const value = (flag) => {
     const i = args.indexOf(flag);
     if (i < 0) return null;
@@ -91,6 +101,7 @@ function parseArgs() {
     dryRun: args.includes("--dry-run"),
     addMobiles: args.includes("--add-mobiles"),
     rename: args.includes("--rename"),
+    force: args.includes("--force"),
     fillTo,
     fillFrom,
   };
@@ -403,6 +414,7 @@ async function main() {
     dryRun,
     addMobiles: wantMobiles,
     rename: wantRename,
+    force,
     fillTo,
     fillFrom,
   } = parseArgs();
@@ -415,8 +427,18 @@ async function main() {
       dryRun,
       call,
     });
-  } else if (wantRename) await rename({ dryRun });
-  else if (wantMobiles) await addMobiles({ dryRun });
+  } else if (wantRename) {
+    // The rename ran once (28 Nov). It deals every history name from scratch, so running it again
+    // would also rename the patients the fill has added since (spec 12 C-1).
+    if (!force) {
+      throw new Error(
+        "--rename refuses to run: names are final; re-dealing could rename patients added since " +
+          "(the history fill and the nightly add history patients). Pass --force only to rename " +
+          "every history patient again.",
+      );
+    }
+    await rename({ dryRun });
+  } else if (wantMobiles) await addMobiles({ dryRun });
   else if (wantClear) await clear({ dryRun });
   else await seed({ dryRun });
   console.log(`${requests} requests, ${Math.round((Date.now() - started) / 1000)} s`);

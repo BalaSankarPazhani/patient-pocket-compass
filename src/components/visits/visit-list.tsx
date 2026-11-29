@@ -20,10 +20,15 @@ import { cn } from "@/lib/utils";
 
 type Variant = "queue" | "appointments";
 
+/**
+ * The table's columns from 1280 px (spec 12 C2): below that, the fixed columns (token, arrived,
+ * waiting, status, the action) leave the patient and the reason too little room, so each visit is
+ * a stacked row instead. Names wrap; they are never cut.
+ */
 const GRID: Record<Variant, string> = {
-  queue: "md:grid-cols-[4.5rem_minmax(0,2.2fr)_minmax(0,2fr)_6.5rem_6rem_10rem_minmax(10rem,auto)]",
+  queue: "xl:grid-cols-[4.5rem_minmax(0,2.2fr)_minmax(0,2fr)_6.5rem_6rem_10rem_minmax(10rem,auto)]",
   appointments:
-    "md:grid-cols-[4.5rem_6.5rem_minmax(0,2.2fr)_minmax(0,2fr)_6rem_10rem_minmax(10rem,auto)]",
+    "xl:grid-cols-[4.5rem_6.5rem_minmax(0,2.2fr)_minmax(0,2fr)_6rem_10rem_minmax(10rem,auto)]",
 };
 
 const HEADERS: Record<Variant, string[]> = {
@@ -54,12 +59,14 @@ function PatientCell({ visit, from }: { visit: Visit; from: Variant }) {
               // A visit with the doctor opens with its "Finish visit" bar.
               ...(visit.stage === "with-doctor" ? { visit: visit.id } : {}),
             }}
-            className="block truncate text-base font-medium text-foreground underline-offset-4 hover:text-primary hover:underline"
+            className="block text-base font-medium leading-snug text-foreground underline-offset-4 [overflow-wrap:anywhere] hover:text-primary hover:underline"
           >
             {name}
           </Link>
         ) : (
-          <span className="block truncate text-base font-medium">{name}</span>
+          <span className="block text-base font-medium leading-snug [overflow-wrap:anywhere]">
+            {name}
+          </span>
         )}
         <span className="block text-sm text-muted-foreground">{ageSex(visit)}</span>
       </div>
@@ -100,7 +107,7 @@ function TokenCell({ visit }: { visit: Visit }) {
   const initials = visit.token !== null && visit.patient ? tokenInitials(visit.patient) : "";
   return (
     <span
-      className="self-start leading-none md:self-center"
+      className="self-start leading-none xl:self-center"
       aria-label={
         visit.token !== null ? `Token ${visit.token}${initials ? `, ${initials}` : ""}` : "No token"
       }
@@ -117,7 +124,7 @@ function TokenCell({ visit }: { visit: Visit }) {
 
 /** Small label shown before a value only in the stacked (phone) layout. */
 function MobileLabel({ children }: { children: string }) {
-  return <span className="mr-1.5 text-sm text-muted-foreground md:hidden">{children}</span>;
+  return <span className="mr-1.5 text-sm text-muted-foreground xl:hidden">{children}</span>;
 }
 
 export function VisitList({
@@ -140,7 +147,7 @@ export function VisitList({
       <div
         aria-hidden="true"
         className={cn(
-          "hidden gap-4 border-b border-border px-6 py-3 text-sm font-medium text-muted-foreground md:grid",
+          "hidden gap-4 border-b border-border px-6 py-3 text-sm font-medium text-muted-foreground xl:grid",
           GRID[variant],
         )}
       >
@@ -158,7 +165,7 @@ export function VisitList({
             <li
               key={v.id}
               className={cn(
-                "grid grid-cols-[3.5rem_minmax(0,1fr)] items-center gap-x-4 gap-y-2 border-b border-border px-4 py-3 last:border-b-0 sm:px-6 md:gap-y-0",
+                "grid grid-cols-[3.5rem_minmax(0,1fr)] items-center gap-x-4 gap-y-2 border-b border-border px-4 py-3 last:border-b-0 sm:px-6 xl:gap-y-0",
                 GRID[variant],
                 v.stage === "with-doctor" && "bg-primary/5",
                 (v.stage === "ready" || isRecallDue(v, now)) && "bg-signal/10",
@@ -171,11 +178,11 @@ export function VisitList({
                 <span className="text-base text-foreground">{formatClinicTime(v.start)}</span>
               )}
 
-              <div className="col-start-2 md:col-start-auto">
+              <div className="col-start-2 xl:col-start-auto">
                 <PatientCell visit={v} from={variant} />
               </div>
 
-              <div className="col-start-2 min-w-0 md:col-start-auto">
+              <div className="col-start-2 min-w-0 xl:col-start-auto">
                 <p
                   className={cn(
                     "line-clamp-2 text-base",
@@ -199,11 +206,11 @@ export function VisitList({
 
               {variant === "queue" ? (
                 <>
-                  <span className="col-start-2 text-base md:col-start-auto">
+                  <span className="col-start-2 text-base xl:col-start-auto">
                     <MobileLabel>Arrived</MobileLabel>
                     <span>{v.arrivedAt ? formatClinicTime(v.arrivedAt) : "—"}</span>
                   </span>
-                  <span className="col-start-2 text-base md:col-start-auto">
+                  <span className="col-start-2 text-base xl:col-start-auto">
                     {waiting !== null ? (
                       <>
                         <MobileLabel>Waiting</MobileLabel>
@@ -212,21 +219,21 @@ export function VisitList({
                         </span>
                       </>
                     ) : (
-                      <span className="hidden text-muted-foreground md:inline">—</span>
+                      <span className="hidden text-muted-foreground xl:inline">—</span>
                     )}
                   </span>
                 </>
               ) : (
-                <span className="col-start-2 text-base md:col-start-auto">
+                <span className="col-start-2 text-base xl:col-start-auto">
                   {v.type === "walk-in" ? "Walk-in" : "Booked"}
                 </span>
               )}
 
-              <span className="col-start-2 md:col-start-auto">
+              <span className="col-start-2 xl:col-start-auto">
                 <StageChip stage={v.stage} due={isRecallDue(v, now)} />
               </span>
 
-              <div className="col-span-2 md:col-span-1">
+              <div className="col-span-2 xl:col-span-1">
                 <VisitActions visit={v} role={role} now={now} actions={actions} />
               </div>
             </li>

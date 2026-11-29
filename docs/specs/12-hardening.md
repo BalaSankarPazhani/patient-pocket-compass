@@ -945,9 +945,10 @@ request).
   | 90 days | 1,869 | "no earlier data" | the history covers only 60 days, so the 90 before are empty; as before the fill, not a new cliff |
 
   "Follow-ups kept" for 7 days is 48% (▼ 11 pts), because the fill proposes no follow-ups.
-- **Note:** `--rename --dry-run` would now list the 38 fill patients. It deals all history names from scratch in MRN
-  order, while the fill dealt them around the existing names. Their names already follow every A3 rule, so don't
-  run the rename again.
+- **Note (corrected later the same day, see C0 below):** I wrote here that `--rename --dry-run` would now list the 38
+  fill patients. It doesn't: a forced dry run finds **0 to rename** across all 490 history patients. The fill dealt
+  each new patient, in MRN order after the history, the same name the rename deals. `--rename` now refuses without
+  `--force` anyway (names are final).
 
 #### C-2 `/practice?range=7`
 
@@ -967,3 +968,80 @@ request).
 
 - **Both browsers:** the buttons write `/practice?range=90`, `/practice` and `/practice?range=7`; a reload keeps
   the period; the console is clean.
+
+### Part C — C0, C1, C2, C4 and the rename guard (Codio, 28 Nov)
+
+**Status: ready to merge.**
+- Checks: 835 tests, `tsc`, lint 22, build OK.
+- Browser checks in Chromium and Firefox.
+- C3 not started (see the end).
+
+#### C0 The queue's date line — could not reproduce
+
+- **How I looked:** production build, cold load of the queue at **CPU 4×** (Chromium). A watcher injected into the
+  new document records every state of the date line from the first script on; Firefox the same via
+  `script.addPreloadScript` (WebDriver BiDi has no CPU throttling).
+- **Result:** both roles, both browsers, real time 23:44 IST. The line shows the date alone (the server's HTML: the
+  time renders only after mount, by design), then **"Friday, 27 November · 11:00 am IST" at ~300 ms**. No real time
+  is ever painted.
+- **Why:** `ClinicDayLine`'s mount effect, `useNow`'s first tick and the root's `setClinicClock` run in the same
+  effect flush. React batches them, so the first time drawn is already the clinic time. **Nothing changed.**
+- **Known edge (not fixed):** the *date* in the server's HTML is the real clinic date. A session started before
+  midnight IST would show tomorrow's date for an instant after midnight, until hydration.
+
+#### Rename guard
+
+- `seed-demo-history.mjs --rename` now refuses without `--force` and exits 1:
+
+  > --rename refuses to run: names are final; re-dealing could rename patients added since (the history fill and
+  > the nightly add history patients). Pass --force only to rename every history patient again.
+
+  One line in operations.md.
+- **Correction to my C-1 note:** `--rename --force --dry-run` finds **0 to rename** across all 490 history
+  patients. The fill dealt each new patient, in MRN order after the history, the same name the rename deals. The
+  guard stays, because later nightly fills may not line up so neatly.
+
+#### Follow-ups kept
+
+▼ 11 pts on the 7-day view, because the fill proposes no follow-ups: accepted as is (your call).
+
+#### C1 Vital-sign trend charts
+
+- **Change:** `hasAnyReading` (`src/lib/clinical.ts`, tested). A chart without readings isn't drawn, and with no
+  readings at all the section, heading included, isn't rendered. Loading and errors look as before.
+- **Checked** (both browsers, both roles):
+  - **SWC-0111** (history patient, no vitals): no trends section and no "No readings recorded".
+  - **Fathima:** only the charts with readings.
+
+#### C2 Queue names at narrow widths
+
+- **Found:**
+  - The lanes already wrapped names.
+  - The **list** (the doctor's queue, the desk's List, Appointments) is a 7-column grid from 768 px. Its fixed
+    columns need ~37rem plus gaps, so at **768 px** the patient and reason columns got ~0 px: names invisible,
+    headers overlapping ("PatReaArrived"). At **1024 px** they got ~120 px each.
+  - Measured on today's queue: 12 names cut at 768 px, 10 at 1024 px.
+- **Change:** the table starts at 1280 px (`xl`); below it each visit is the stacked row the phones already use.
+  Names wrap (`overflow-wrap: anywhere`) instead of `truncate`.
+- **After:** **0 names cut** at 360, 390, 640, 768, 1024 and 1280 px, for the doctor's list and the desk's lanes and
+  list. Screens `chromium-C2-*`.
+
+#### C4 "Share recent records only" pre-selected?
+
+- **In the code, nothing is pre-selected:** `selected` starts `null` on the desk's screen and the patient's.
+- **It does look selected, though:** after a **real pointer click** on **Check the code** (CDP `Input`, BiDi
+  `input.performActions`), the consent step replaces the code step and the element under the pointer is
+  **"2. Share recent records only"**, in both browsers.
+  - Its hover fill, `bg-muted` = `#f3eadb`, is nearly the selected tint (`bg-primary/10` over the card ≈
+    `#f2e7e4`). Any mouse movement made it look chosen.
+  - I couldn't capture the hover itself headless: forcing `:hover` didn't show on a control button either, so I
+    don't count that as evidence.
+- **Change:** an unchosen choice only darkens its border on hover (no fill). A chosen one is outlined (border +
+  ring), tinted and says **✓ Selected**.
+- **Checked:** pressing choice 1 shows it in both browsers (`…C4-selected-after.png`).
+- **Test data:** two ZZTest patients (with wilfredo.fritsch / rosario.ortiz), cancelled before any consent. Deleted
+  with their 10 AuditEvents by id (410); 0 ZZTest patients left.
+
+#### C3
+
+**Not done, by choice** (Bala, 28 Nov): sorting and filtering the register is dropped from Stage 12.
