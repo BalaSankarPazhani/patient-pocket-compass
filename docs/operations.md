@@ -121,6 +121,25 @@ Memory rules (CT110 once took the Proxmox host down): check `free -m` first; **o
 and on SIGINT/SIGTERM, never with `pkill -f`; after a run confirm `ps -eo pid,args | grep -E '[c]hromium|[c]rashpad'`
 is empty. Retake = cleanup → prepare → record.
 
+### Making the demo video (spec 13)
+
+Everything stays outside the repo (`~/phoenix-videos/`); the demo video is never committed — Bala uploads it.
+
+1. **Voice files** — Bala's recordings in `~/phoenix-videos/voice/`: `01.mp3`…`07c.mp3` (one per Show me video, a
+   long pause between lines, no titles) and `part1`, `part5`, `part6` (any common format) for the demo's own parts.
+   `node scripts/video/voice.mjs` splits each video's file at its pauses ≥ 0.7 s (exactly lines − 1, else it stops)
+   into `voice/lines/`.
+2. **Record** — prepare, then `record.mjs` with `DEMO_CLOCK_START=11:00` on the dev server: each take is voiced
+   (`<id>.voiced.mp4`, every step held for its line + 0.3 s; the mux is bounded by the take's length and killed by
+   PID past 60 s). Clean up by manifest. Show me: `node scripts/video/web.mjs <run>` → `public/videos/`.
+3. **Assemble** — `node --experimental-websocket scripts/video/demo.mjs [--run <final takes>]`:
+   `--plan` first prints each part's trimmed length and numbered pauses; the card changes are pause numbers in
+   `TIMING` at the top of `demo.mjs`. It trims each part's silence, renders the cards (one Chromium, a page on
+   127.0.0.1), matches every segment's loudness (two-pass `loudnorm`, −16 LUFS), joins part1 → clips 01, 03, 04, 05,
+   07b, 07c, 06 → part5 → part6 with 0.5 s crossfades (video and audio in separate passes, then muxed: one graph for
+   both stalled) and writes `~/phoenix-videos/demo/phoenix-demo.mp4` (1920×1080, 30 fps, H.264 + AAC). About 8 min
+   on CT110; every ffmpeg call has a time limit.
+
 ## 4. Demo-day runbook (2026-12-03, demo 20:30 IST)
 
 - **T-7 (Nov 25):** demo-ready build live. After this only fixes.
