@@ -1,7 +1,9 @@
 #!/usr/bin/env node
 // The nightly job (spec 12 0.2, D-049 / D-050). Run by cron on CT110 as `dev` at 00:05 IST, with
 // an hourly `--if-needed` retry. In order:
-//   1. close yesterday (and any open day up to 7 days back): no-shows, open visits finished at
+//   1. remove the demo scene of each past day up to 7 back (spec 13: the cast mustn't gain an
+//      identical visit every day); then close yesterday (and any open day up to 7 back) —
+//      judges' own visits: no-shows, open visits finished at
 //      the close of their session, checkouts paid the way the desk records them — those days
 //      become history in Practice; then top each closed day up to a history-like volume
 //      (spec 12 C-1: same generator as the history, deterministic per date, idempotent);
@@ -29,6 +31,7 @@ import { clinicRefs } from "./lib/clinic.mjs";
 import { sensitiveCodes, toClinicIso } from "./lib/consent.mjs";
 import { castPatientResource, loadCast } from "./lib/demo-cast.mjs";
 import { seedDemoDay } from "./lib/demo-day.mjs";
+import { removeDemoDay } from "./lib/demo-day-remove.mjs";
 import { addDays } from "./lib/demo-history.mjs";
 import { fillDates, fillHistory } from "./lib/history-fill.mjs";
 import { ID_SYSTEM, fhir, scrub } from "./lib/fhir.mjs";
@@ -105,6 +108,36 @@ async function commit(entries, what) {
 }
 
 const resources = (bundle) => (bundle?.entry ?? []).map((e) => e.resource).filter(Boolean);
+
+// --- 1a. Remove past days' demo scenes (spec 13) -------------------------------------------
+
+/**
+ * A past day's demo scene (what that morning's seed created, and everything reached from it, with
+ * its signatures and slip AuditEvents) is deleted, not kept as history: kept, the cast would get an
+ * identical visit every day and "today vs last visit" would never change. Judges' own (untagged)
+ * visits stay and are closed below; the fill then tops the day up with history patients.
+ */
+async function removePastScenes() {
+  const removed = {};
+  for (let back = CLOSE_DAYS_BACK; back >= 1; back--) {
+    const date = addDays(today, -back);
+    const r = await removeDemoDay(date, { dryRun });
+    if (!r.ok) {
+      await log(`${date}: demo scene NOT removed — ${r.problems.join("; ")}`);
+      continue;
+    }
+    if (!r.total) continue;
+    removed[date] = r.total;
+    const counts = Object.entries(r.deleted)
+      .map(([type, n]) => `${n} ${type}`)
+      .join(", ");
+    await log(`${date}: ${dryRun ? "would remove" : "removed"} the demo scene — ${counts}`);
+  }
+  await log(
+    `step 1a scenes: ${Object.keys(removed).length} days, ${Object.values(removed).reduce((a, b) => a + b, 0)} resources`,
+  );
+  return removed;
+}
 
 // --- 1. Close open days --------------------------------------------------------------------
 
@@ -405,6 +438,7 @@ async function run() {
   await log(`nightly for ${today} (real ${clock(realNow)} IST)`);
   const previous = await readStatus();
   const ctx = await context();
+  const scenes = await removePastScenes();
   const closed = await closeDays(ctx);
   const filled = await fillClosedDays();
   const freed = await freeAbhas(ctx);
@@ -426,6 +460,7 @@ async function run() {
     visits: seeded.created || seeded.existing || seeded.wouldCreate || 0,
     demoClockStart: seeded.start,
     abhas,
+    scenes,
     closed,
     filled,
     freed,

@@ -8,7 +8,7 @@ import {
   scrubFhirText,
   tenantSegments,
 } from "./fhir-proxy";
-import { newSession, signSession, type SessionRole } from "./session";
+import { newSession, signSession, signSignedOut, type SessionRole } from "./session";
 
 const SECRET = "proxy-test-secret";
 const cookies: Record<SessionRole, string> = { doctor: "", frontdesk: "" };
@@ -353,6 +353,12 @@ describe("FHIR proxy", () => {
         headers: { cookie: "phoenix_session=e30.AAAA" },
       });
       expect((await proxyFhirRequest(forged, "Patient")).status).toBe(401);
+      // A signed-out cookie (the demo clock's anchor only, D-048a) is not a session.
+      const out = await signSignedOut({ at: 1, start: 2 }, SECRET);
+      const signedOut = new Request("http://app/api/fhir/Patient", {
+        headers: { cookie: `phoenix_session=${out}` },
+      });
+      expect((await proxyFhirRequest(signedOut, "Patient")).status).toBe(401);
       expect(fetchMock).not.toHaveBeenCalled();
     });
 

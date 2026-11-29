@@ -110,7 +110,11 @@ describe("reading a Consent back (spec 10 F1, G2)", () => {
     expect(terms.dataFrom).toBe("2025-11-26");
     expect(consentInForce(terms, NOW)).toBe(true);
     expect(consentInForce(terms, new Date("2026-12-26T05:00:00Z"))).toBe(false);
-    expect(consentInForce(terms, new Date("2026-11-26T04:59:00Z"))).toBe(false);
+    // Starting later the same clinic day counts (two devices' demo clocks differ, spec 13)…
+    expect(consentInForce(terms, new Date("2026-11-26T04:59:00Z"))).toBe(true);
+    expect(consentInForce(terms, new Date("2026-11-25T18:31:00Z"))).toBe(true); // 00:01 IST
+    // …a start on a later clinic day does not.
+    expect(consentInForce(terms, new Date("2026-11-25T18:29:00Z"))).toBe(false); // 23:59 the day before
     expect(consentInForce(readConsent({ ...stored, status: "inactive" }), NOW)).toBe(false);
   });
 });

@@ -602,6 +602,7 @@ export function planFill({
   today,
   existing,
   already,
+  busyOn = {},
   newMrns,
   names,
   newShare = 0.24,
@@ -624,7 +625,8 @@ export function planFill({
       continue;
     }
     const todays = [];
-    const busy = new Set();
+    // Patients who already have a visit that day (an earlier top-up, the demo, a judge).
+    const busy = new Set(busyOn[date] ?? []);
     const visit = (patient, type) => {
       busy.add(patient.key);
       const v = {

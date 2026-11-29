@@ -8,7 +8,10 @@ import { fileURLToPath } from "node:url";
 import { clinicRefs } from "../../lib/clinic.mjs";
 import { MRN_SYSTEM } from "../../lib/demo-cast.mjs";
 import { describe, resourceDate } from "../../lib/demo-day-clear.mjs";
+import { auditTrailFor, referencing } from "../../lib/demo-day-remove.mjs";
 import { fhir, searchAll } from "../../lib/fhir.mjs";
+
+export { auditTrailFor, referencing };
 
 export const ABHA_SYSTEM = "https://phoenix-clinic.lovable.app/id/abha-demo";
 export const OFFSET_MIN = 330; // Asia/Kolkata, no DST
@@ -41,41 +44,10 @@ export async function networkIds() {
 }
 
 /** Resources of `type` whose `param` points at any of `refs` (chunked, every page). */
-export async function referencing(type, param, refs, headers = {}) {
-  const out = [];
-  for (let i = 0; i < refs.length; i += CHUNK) {
-    const part = refs.slice(i, i + CHUNK).join(",");
-    out.push(...(await searchAll(`${type}?${param}=${q(part)}&_count=200`, 20, headers)));
-  }
-  return out;
-}
-
 /** GET a resource by id, or null when it is gone (404/410). */
 export async function readOrNull(type, id) {
   const { status, body } = await fhir("GET", `${type}/${id}`, { allowStatus: [404, 410] });
   return status === 200 ? body : null;
-}
-
-/**
- * The signature Provenances and AuditEvents that point at any of `resources` — what the app
- * writes at Finish visit (Provenance rx-…), when the slip opens (AuditEvent 110106) and in the
- * consent flow. seed-demo-day --clear doesn't delete these.
- */
-export async function auditTrailFor(resources) {
-  const refs = resources.map((r) => `${r.resourceType}/${r.id}`);
-  if (!refs.length) return [];
-  const noCache = { "cache-control": "no-cache" };
-  const [prov, audit] = await Promise.all([
-    referencing("Provenance", "target", refs, noCache),
-    referencing("AuditEvent", "entity", refs, noCache),
-  ]);
-  const seen = new Set();
-  return [...prov, ...audit].filter((r) => {
-    const key = `${r.resourceType}/${r.id}`;
-    if (seen.has(key)) return false;
-    seen.add(key);
-    return true;
-  });
 }
 
 /** The resources that reference `type/id` (HAPI `_revinclude=*`), excluding itself. */

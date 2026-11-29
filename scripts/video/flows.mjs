@@ -196,7 +196,7 @@ export const FLOWS = [
     steps: [
       {
         key: "open",
-        line: "Dr. Anu opens Fathima Beevi, here for her sugar follow-up.",
+        line: "Dr. Anu opens Fathima Beevi, here for her diabetes follow-up.",
         hold: 900,
         run: async (ui) => {
           await openFromQueue(ui, "Fathima Beevi");
@@ -452,7 +452,7 @@ export const FLOWS = [
     steps: [
       {
         key: "open",
-        line: "A walk-in who's new to the clinic? Register him right from the booking screen.",
+        line: "A walk-in who's new to the clinic? Register them right from the booking screen.",
         hold: 600,
         run: async (ui) => {
           await ui.click({ role: "button", name: "Book appointment" });
@@ -463,7 +463,7 @@ export const FLOWS = [
       },
       {
         key: "details",
-        line: "Name, sex, date of birth, address — and his ABHA, the national health ID, if he has one.",
+        line: "Name, sex, date of birth, address — and their ABHA ID, the Indian national health ID, if they have one.",
         hold: 900,
         run: async (ui) => {
           await ui.fill({ role: "textbox", name: "Given name", within: "@dialog" }, "Eliseo");
@@ -487,7 +487,7 @@ export const FLOWS = [
       },
       {
         key: "created",
-        line: "Book and check in, and he joins the queue with a token.",
+        line: "Book and check in, and they join the queue with a token.",
         hold: 1500,
         run: async (ui) => {
           await ui.click({ role: "button", name: "Create patient", within: "@dialog" });
@@ -525,7 +525,7 @@ export const FLOWS = [
     steps: [
       {
         key: "found",
-        line: "His ABHA shows he has records at another hospital — Phoenix shows only that they exist.",
+        line: "The ABHA ID shows they have records at another hospital — Phoenix shows only that they exist.",
         hold: 1000,
         run: async (ui) => {
           await ui.click({ role: "button", name: "Look for records at other facilities" });
@@ -535,7 +535,7 @@ export const FLOWS = [
       },
       {
         key: "code",
-        line: "To share them, he needs a code sent to his phone.",
+        line: "To share them, the patient needs a code sent to their phone.",
         hold: 300,
         run: async (ui) => {
           await ui.click({ role: "button", name: "Confirm it's the patient" });
@@ -563,7 +563,7 @@ export const FLOWS = [
       },
       {
         key: "choices",
-        line: "He chooses what to share — everything, recent only, or just his details.",
+        line: "They then choose what to share — everything, recent only, or just their basic details.",
         hold: 600,
         run: async (ui) => {
           await ui.click({ role: "button", name: /^1\. Share all my records/ });
@@ -572,8 +572,8 @@ export const FLOWS = [
       },
       {
         key: "agreed",
-        line: "He agrees. Sharing is time-limited, for treatment only.",
-        hold: 1000,
+        line: "The patient then agrees. Sharing is time-limited, for treatment only.",
+        hold: 800,
         run: async (ui) => {
           await ui.click({ role: "button", name: "Patient agreed" });
           await ui.waitText(/Shared by the patient · for treatment · until/);
@@ -596,7 +596,7 @@ export const FLOWS = [
     steps: [
       {
         key: "panel",
-        line: "The doctor sees his hospital records in their own panel, kept apart from the clinic's notes.",
+        line: "The doctor sees their hospital records in their own panel, kept apart from the clinic's notes.",
         hold: 600,
         run: async (ui) => {
           await openFromQueue(ui, ELISEO);
@@ -611,7 +611,7 @@ export const FLOWS = [
       },
       {
         key: "withdraw",
-        line: "He can withdraw sharing at any time.",
+        line: "The patient can withdraw sharing at any time.",
         hold: 900,
         run: async (ui) => {
           await ui.click({ role: "button", name: "Withdraw sharing" });

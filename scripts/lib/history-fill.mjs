@@ -19,6 +19,11 @@ import { ID_SYSTEM, TOKEN_SYSTEM, fhir, searchAll } from "./fhir.mjs";
 import { MRN_SYSTEM, allocateMrns } from "./mrn.mjs";
 
 const DEFAULT_FEE = 250;
+/**
+ * The first day after the original 60-day history (which ends Fri 20 Nov): only from here on are
+ * days topped up. The history's own days are never touched.
+ */
+export const FILL_FROM = "2026-11-21";
 const CLINIC = "https://phoenix-clinic.lovable.app/id|swasthya-clinic";
 const q = encodeURIComponent;
 const fresh = { "cache-control": "no-cache" };
@@ -66,28 +71,33 @@ export async function fillHistory({
   // What the days already have: every visit counts toward the target; tokens continue after them.
   const appts = await searchAll(
     `Appointment?date=ge${q(`${first}T00:00:00+05:30`)}&date=lt${q(`${end}T00:00:00+05:30`)}` +
-      `&_elements=status,start,identifier,meta&_count=1000`,
+      `&_elements=status,start,identifier,meta,participant&_count=1000`,
     20,
     fresh,
   );
   const already = {};
   const tokenOffset = {};
-  const historyOn = new Set();
+  const busyOn = {};
   for (const a of appts) {
     if (!a.start) continue;
     const d = clinicDay(a.start);
     if (["fulfilled", "noshow", "arrived", "checked-in"].includes(a.status))
       already[d] = (already[d] ?? 0) + 1;
-    if (a.meta?.tag?.some((t) => t.code === HISTORY_TAG.code)) historyOn.add(d);
+    // Nobody visits twice in a day: whoever already has a visit that day is left out of the top-up.
+    for (const p of a.participant ?? []) {
+      const id = p.actor?.reference?.match(/^Patient\/(.+)$/)?.[1];
+      if (id) (busyOn[d] ??= new Set()).add(`e-${id}`);
+    }
     const m = /^(\d{4}-\d{2}-\d{2})\/(\d+)$/.exec(
       a.identifier?.find((i) => i.system === TOKEN_SYSTEM)?.value ?? "",
     );
     if (m) tokenOffset[m[1]] = Math.max(tokenOffset[m[1]] ?? 0, Number(m[2]));
   }
-  // A day that already has history (the seed's, or an earlier fill's) is left alone: that is
-  // what makes a second run change nothing.
+  // From FILL_FROM on, every closed day is topped up to its target, counting every visit already
+  // there (demo, judges', an earlier top-up): a day at its target gets nothing, so a second run
+  // adds nothing. A Sunday counts only if the clinic opened (it has visits).
   const open = closed.filter(
-    (d) => !historyOn.has(d) && (weekdayOf(d) !== "sun" || (already[d] ?? 0) > 0),
+    (d) => d >= FILL_FROM && (weekdayOf(d) !== "sun" || (already[d] ?? 0) > 0),
   );
 
   // Returning patients: the history's, with their chronic problems and last visit.
@@ -141,7 +151,7 @@ export async function fillHistory({
 
   // Plan once with placeholder numbers to learn how many new patients; the draw doesn't depend on
   // the numbers, so the second plan (with real MRNs from the counter) has the same visits.
-  const args = { dates: open, sessions, today, existing, already };
+  const args = { dates: open, sessions, today, existing, already, busyOn };
   const placeholders = Array.from({ length: 400 }, (_, i) => `SWC-P${String(i).padStart(4, "0")}`);
   const dry = planFill({ ...args, newMrns: placeholders, names: nameDealer(taken, takenFirst) });
   for (const d of dry.perDay) {
@@ -154,8 +164,8 @@ export async function fillHistory({
   }
   for (const d of closed.filter((x) => !open.includes(x))) {
     log(
-      historyOn.has(d)
-        ? `${d} ${weekdayOf(d)}: already has history; left as it is`
+      d < FILL_FROM
+        ? `${d} ${weekdayOf(d)}: the original history; left as it is`
         : `${d} sun: the clinic didn't open; left as it is`,
     );
   }

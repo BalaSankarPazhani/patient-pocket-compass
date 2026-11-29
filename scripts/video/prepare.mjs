@@ -162,7 +162,16 @@ async function stepToday() {
     for (const a of tokened) console.error(`  ${line(a)}`);
     throw new Error("today still has app-made visits: run cleanup.mjs for the last run first");
   }
-  await seedDemoDay([today]);
+  // The same fixed scene as the nightly job: "now" is DEMO_CLOCK_START (default 11:00) clinic time,
+  // which is what the dev server's demo clock shows when the recorder signs in (spec 13 Part 2).
+  await seedDemoDay([today, "--at", demoClockStart()]);
+}
+
+function demoClockStart() {
+  const raw = (process.env.DEMO_CLOCK_START ?? "").trim() || "11:00";
+  const m = /^(\d{1,2}):(\d{2})$/.exec(raw);
+  if (!m) throw new Error(`DEMO_CLOCK_START "${raw}"`);
+  return `${m[1].padStart(2, "0")}:${m[2]}`;
 }
 
 // ---------------------------------------------------------------------------------------------

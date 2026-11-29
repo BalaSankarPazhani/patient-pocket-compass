@@ -16,7 +16,8 @@ Pick what you want to do.
 1. Open the clinic's Phoenix address, type your **Username** and **Password**, then press **Sign in**.
 2. You stay signed in for 12 hours on this device. Use **Sign out** (top right) on a shared computer.
    In the demo, **Clinic clock · 11:00 am · demo** at the top right means the clinic's clock starts at the same
-   working morning each time you sign in and then runs at real speed; the queue and every time you record use it.
+   working morning when you first sign in each day and then runs at real speed; signing out and in again on the
+   same device keeps it running. The queue and every time you record use it.
 3. What you see depends on who you are: the doctor sees everything; the front desk sees patients' details, the queue,
    appointments and payments, but not diagnoses, medicines or notes.
 

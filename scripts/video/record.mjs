@@ -3,23 +3,32 @@
 // SRT and cues for the voice-over, a poster PNG and a manifest of what the run wrote.
 //
 //   bun run dev --host 0.0.0.0                  # with .env.local sourced, in another shell
-//   node --experimental-websocket scripts/video/record.mjs [flow…|all] [--out DIR]
+//   node scripts/video/voice.mjs                 # first: split the voice files into lines
+//   node --experimental-websocket scripts/video/record.mjs [flow…|all] [--out DIR] [--silent]
+//
+// Voiced by default (spec 13): each step lasts at least its line's real length + 0.3 s, action
+// included, and the take gets <id>.voiced.mp4 (H.264 + AAC) next to the silent <id>.mp4, each line
+// starting when its step starts. --silent records without voice (words ÷ 2.6 s as before).
 //
 // Flows by id or number prefix: `all`, `01`, `05-checkout-print-verify`, `07a`, `07` (all three) …
 // Default output: ~/phoenix-videos/<YYYY-MM-DD-HHMM>/ (clinic time), outside the repo.
 // Node built-ins only; needs `ffmpeg` and Debian `chromium` on PATH.
 import { execFileSync, spawn } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 
 import { FLOWS, words } from "./flows.mjs";
 import { connect, launch, leftoverChromium } from "./lib/cdp.mjs";
+import { runMux } from "./lib/mux.mjs";
 import { Page, sleep } from "./lib/page.mjs";
 
 const BASE = "http://localhost:8080"; // the only place CLAUDE.md allows --no-sandbox
 const WORDS_PER_SECOND = 2.6;
+/** The screen stays on a step at least this long after its line ends (spec 13). */
+const AFTER_LINE_MS = 300;
+const VOICE_LINES = path.join(os.homedir(), "phoenix-videos", "voice", "lines");
 const MAX_SECONDS = 29.5;
 const LEAD_IN_MS = 700;
 const TAIL_MS = 900;
@@ -43,9 +52,11 @@ function clinicStamp(d = new Date()) {
 function parseArgs() {
   const args = process.argv.slice(2);
   let out = null;
+  let silent = false;
   const picks = [];
   for (let i = 0; i < args.length; i++) {
     if (args[i] === "--out") out = args[++i];
+    else if (args[i] === "--silent") silent = true;
     else picks.push(args[i]);
   }
   const wanted =
@@ -63,6 +74,7 @@ function parseArgs() {
         });
   return {
     flows: wanted,
+    silent,
     out: path.resolve(out ?? path.join(os.homedir(), "phoenix-videos", clinicStamp())),
   };
 }
@@ -191,6 +203,29 @@ function srtTime(s) {
   return `${pad(Math.floor(ms / 3_600_000))}:${pad(Math.floor(ms / 60_000) % 60)}:${pad(Math.floor(ms / 1000) % 60)},${pad(ms % 1000, 3)}`;
 }
 
+/**
+ * A flow's voice lines (voice/lines/NN.json, from voice.mjs), by step key. Refuses a split made
+ * from other caption text: the take's captions and voice must be the same lines.
+ */
+function loadVoice(flow) {
+  const nn = flow.id.split("-")[0];
+  const file = path.join(VOICE_LINES, `${nn}.json`);
+  if (!existsSync(file))
+    throw new Error(`${flow.id}: no ${file} — run scripts/video/voice.mjs first`);
+  const { lines } = JSON.parse(readFileSync(file, "utf8"));
+  const byKey = new Map(lines.map((l) => [l.key, l]));
+  for (const step of flow.steps.filter((s) => s.line)) {
+    const v = byKey.get(step.key);
+    if (!v) throw new Error(`${flow.id}: no voice for step "${step.key}"`);
+    if (v.line !== step.line) {
+      throw new Error(
+        `${flow.id}: step "${step.key}" was split from other text — run voice.mjs again`,
+      );
+    }
+  }
+  return byKey;
+}
+
 function probe(mp4) {
   const out = execFileSync(
     "ffprobe",
@@ -219,7 +254,9 @@ function probe(mp4) {
 // ---------------------------------------------------------------------------------------------
 
 async function main() {
-  const { flows, out } = parseArgs();
+  const { flows, out, silent } = parseArgs();
+  // Every flow's voice is checked before anything is recorded.
+  if (!silent) for (const flow of flows) loadVoice(flow);
   console.log(`free -m before:\n${freeM()}`);
   // --lang=en-GB needs Debian's chromium-l10n, or date fields fall back to mm/dd/yyyy.
   if (!existsSync("/usr/lib/chromium/locales/en-GB.pak")) {
@@ -474,6 +511,7 @@ async function main() {
       await rm(frameDir, { recursive: true, force: true });
       await mkdir(frameDir, { recursive: true });
 
+      const voice = silent ? null : loadVoice(flow);
       await flow.setup(ui);
       await ui.helper();
       await ui.eval(`__rec.cursor()`);
@@ -491,7 +529,13 @@ async function main() {
         await step.run(ui);
         await ui.settle({ ms: 250 });
         const settled = Date.now();
-        const minMs = step.line ? (words(step.line) / WORDS_PER_SECOND) * 1000 : 0;
+        // Voiced: the step's whole time, action included, covers its line + 0.3 s.
+        const lineMs = !step.line
+          ? 0
+          : voice
+            ? voice.get(step.key).seconds * 1000 + AFTER_LINE_MS
+            : (words(step.line) / WORDS_PER_SECOND) * 1000;
+        const minMs = lineMs;
         const holdUntil = Math.max(settled + (step.hold ?? 0), start + minMs);
         const extended = Math.max(0, start + minMs - (settled + (step.hold ?? 0)));
         await sleep(Math.max(0, holdUntil - Date.now()));
@@ -505,6 +549,7 @@ async function main() {
           end: end / 1000,
           actionSeconds: (settled - start) / 1000,
           minSeconds: minMs / 1000,
+          ...(voice && step.line ? { voiceSeconds: voice.get(step.key).seconds } : {}),
           holdExtendedSeconds: extended / 1000,
         });
         console.log(
@@ -530,6 +575,20 @@ async function main() {
         .map((c, i) => `${i + 1}\n${srtTime(c.start)} --> ${srtTime(c.end)}\n${c.line}\n`)
         .join("\n");
       await writeFile(`${base}.srt`, srt);
+      if (voice) {
+        // Bounded and watched (lib/mux.mjs): the audio ends with the take, by its ffprobe length.
+        await runMux({
+          silent: `${base}.mp4`,
+          out: `${base}.voiced.mp4`,
+          seconds: probe(`${base}.mp4`).duration,
+          lines: rel
+            .filter((c) => voice.has(c.key))
+            .map((c) => ({
+              file: path.join(VOICE_LINES, voice.get(c.key).file),
+              startMs: c.start * 1000,
+            })),
+        });
+      }
       const info = probe(`${base}.mp4`);
       await writeFile(
         `${base}.cues.json`,

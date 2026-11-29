@@ -345,14 +345,17 @@ export function readConsent(consent: unknown): ConsentTerms {
   };
 }
 
-/** Whether a Consent lets Swasthya see records now: active, for treatment, inside its period. */
+/**
+ * Whether a Consent lets Swasthya see records now: active, for treatment, inside its period. A
+ * period that starts later today (clinic date) counts as started: two devices' demo clocks can
+ * differ by minutes, and a consent recorded at the desk must show to the doctor at once (spec 13).
+ */
 export function consentInForce(terms: ConsentTerms, now: Date): boolean {
   if (terms.status !== "active" || !terms.purposeTreat) return false;
   const start = terms.start ? Date.parse(terms.start) : NaN;
   const end = terms.end ? Date.parse(terms.end) : NaN;
-  return (
-    !Number.isNaN(start) && !Number.isNaN(end) && start <= now.getTime() && now.getTime() < end
-  );
+  if (Number.isNaN(start) || Number.isNaN(end) || now.getTime() >= end) return false;
+  return start <= now.getTime() || clinicDate(new Date(start)) === clinicDate(now);
 }
 
 /** "23 Dec 2026" for a FHIR instant, in clinic time. */

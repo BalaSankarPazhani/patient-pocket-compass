@@ -6,6 +6,7 @@ import {
   readAuthConfig,
   requestSession,
   signInResponse,
+  signOutResponse,
 } from "@/lib/auth-server";
 import { jsonResponse } from "@/lib/fhir-server";
 import { ROLE_PEOPLE, clearSessionCookie } from "@/lib/session";
@@ -36,14 +37,19 @@ export const Route = createFileRoute("/api/session")({
         if (!config) return jsonResponse(503, { error: NOT_CONFIGURED });
         return signInResponse(request, config);
       },
-      DELETE: ({ request }) => {
-        if (!isSameOrigin(request))
-          return jsonResponse(403, { error: "Cross-site request refused" });
-        return jsonResponse(
-          200,
-          { signedOut: true },
-          { "set-cookie": clearSessionCookie(request.url) },
-        );
+      DELETE: async ({ request }) => {
+        const config = readAuthConfig();
+        if (!config) {
+          if (!isSameOrigin(request))
+            return jsonResponse(403, { error: "Cross-site request refused" });
+          return jsonResponse(
+            200,
+            { signedOut: true },
+            { "set-cookie": clearSessionCookie(request.url) },
+          );
+        }
+        // One Set-Cookie: the cleared session, or (demo clock) the anchor alone (D-048a).
+        return signOutResponse(request, config);
       },
     },
   },

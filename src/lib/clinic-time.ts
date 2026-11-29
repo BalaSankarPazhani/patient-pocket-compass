@@ -228,6 +228,18 @@ export function demoClockAnchor(start: string, now: Date): ClockAnchor {
   };
 }
 
+/**
+ * The anchor a sign-in at real `now` reuses: the browser's earlier one when it is for today's
+ * clinic date (its clock keeps running across sign-out and sign-in), else null (start afresh).
+ */
+export function reusableClockAnchor(
+  previous: ClockAnchor | null | undefined,
+  now: Date,
+): ClockAnchor | null {
+  if (!previous) return null;
+  return clinicDate(new Date(previous.start)) === clinicDate(now) ? previous : null;
+}
+
 /** The clinic time for an anchor at real `real` (real time itself without an anchor). */
 export function clinicNowFrom(anchor: ClockAnchor | null | undefined, real: Date = new Date()) {
   return anchor ? new Date(real.getTime() + anchor.start - anchor.at) : real;

@@ -23,51 +23,53 @@
 // It does nothing if the day already has Phoenix appointments. For today, "now" is the real
 // time; for another day it is 11:30 clinic time.
 import { clinicDate, seedDemoDay } from "./lib/demo-day.mjs";
-import { describe, planClear } from "./lib/demo-day-clear.mjs";
-import { fhir, scrub, searchAll } from "./lib/fhir.mjs";
+import { removeDemoDay } from "./lib/demo-day-remove.mjs";
+import { scrub } from "./lib/fhir.mjs";
 
 function parseArgs() {
   const args = process.argv.slice(2);
   const clear = args.includes("--clear");
   const dryRun = args.includes("--dry-run");
   const date = args.find((a) => /^\d{4}-\d{2}-\d{2}$/.test(a)) ?? clinicDate(new Date());
-  const unknown = args.filter((a) => !["--clear", "--dry-run"].includes(a) && a !== date);
+  // --at HH:MM: the scene's "now" is that clinic time on the date (the nightly's fixed 11:00 scene,
+  // spec 12 0.2 / spec 13 Part 2), not the real clock.
+  const atIndex = args.indexOf("--at");
+  const at = atIndex >= 0 ? args[atIndex + 1] : null;
+  if (at !== null && !/^\d{2}:\d{2}$/.test(at ?? ""))
+    throw new Error("--at needs a clinic time, HH:MM");
+  const unknown = args.filter(
+    (a, i) => !["--clear", "--dry-run", "--at"].includes(a) && a !== date && i !== atIndex + 1,
+  );
   if (unknown.length) throw new Error(`unknown argument ${unknown[0]}`);
   if (dryRun && !clear) throw new Error("--dry-run goes with --clear");
-  return { date, clear, dryRun };
+  return { date, clear, dryRun, at };
 }
 
-/** Deletes a demo day as planned by planClear (see lib/demo-day-clear.mjs); --dry-run only lists. */
+/**
+ * Deletes a demo day's scene as planned by planClear (see lib/demo-day-clear.mjs), with the
+ * signature Provenances and slip AuditEvents that point at it (lib/demo-day-remove.mjs);
+ * --dry-run only lists.
+ */
 async function clear(date, { dryRun }) {
-  const { problems, order } = await planClear(date, searchAll);
-  if (problems.length) {
+  const r = await removeDemoDay(date, { dryRun });
+  if (!r.ok) {
     console.error(`refusing to clear ${date}: nothing deleted.`);
-    for (const p of problems) console.error(`  ${p}`);
+    for (const p of r.problems) console.error(`  ${p}`);
     process.exit(1);
   }
-  if (dryRun) {
-    for (const r of order) console.log(describe(r));
-  } else {
-    for (const r of order) await fhir("DELETE", `${r.resourceType}/${r.id}`);
-  }
-  const count = (type) => order.filter((r) => r.resourceType === type).length;
-  const followUps = order.filter(
-    (r) => r.resourceType === "Appointment" && r.supportingInformation?.length,
-  );
+  if (dryRun) for (const line of r.lines) console.log(line);
+  const counts = Object.entries(r.deleted)
+    .map(([type, n]) => `${n} ${type}`)
+    .join(", ");
   console.log(
-    `${dryRun ? "would clear" : "cleared"} ${date}: ${count("Appointment")} appointments (${followUps.length} follow-ups), ` +
-      `${count("Encounter")} encounters, ${count("Observation")} observations, ` +
-      `${count("DocumentReference")} notes, ${count("Condition")} conditions, ` +
-      `${count("ServiceRequest")} service requests, ` +
-      `${count("MedicationRequest")} medication requests, ${count("Invoice")} invoices ` +
-      `(${order.length} ${dryRun ? "to delete" : "deleted"})`,
+    `${dryRun ? "would clear" : "cleared"} ${date}: ${counts || "nothing"} (${r.total} ${dryRun ? "to delete" : "deleted"})`,
   );
 }
 
 async function main() {
-  const { date, clear: wantClear, dryRun } = parseArgs();
+  const { date, clear: wantClear, dryRun, at } = parseArgs();
   if (wantClear) await clear(date, { dryRun });
-  else await seedDemoDay(date);
+  else await seedDemoDay(date, at ? { now: new Date(`${date}T${at}:00+05:30`) } : {});
 }
 
 main().catch((error) => {
