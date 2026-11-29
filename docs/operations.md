@@ -98,9 +98,9 @@ the next hourly retry); it closes every open day up to 7 back and seeds today.
 
 ### Recording the help videos (spec 11)
 
-`scripts/video/` records the silent help videos from the **local dev server** (`http://localhost:8080`, the only
+`scripts/video/` records the voiced help videos from the **local dev server** (`http://localhost:8080`, the only
 place an unsandboxed Chromium may point) at real speed, with Debian `chromium`, `chromium-l10n` (dd/mm/yyyy date
-fields via `LANGUAGE=en_GB`) and `ffmpeg`; Bala adds the voice-over from each video's `.srt`. Full
+fields via `LANGUAGE=en_GB`) and `ffmpeg`, voiced with Bala's recordings split into lines (`voice.mjs`, spec 13). Full
 detail in `scripts/video/README.md`.
 
 1. **Prepare** — `node scripts/video/prepare.mjs --dry-run`, then without `--dry-run`: removes leftovers by exact

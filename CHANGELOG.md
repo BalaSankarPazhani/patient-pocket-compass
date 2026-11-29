@@ -5,6 +5,14 @@ Versions are per stage (0.x while in the challenge). Dates are IST.
 
 ## [Unreleased]
 
+Stage 13 (spec 13): final videos, continued.
+
+### Changed
+- **Show me videos with voice-over**: the nine Show me videos are the final voiced takes (`web.mjs` encodes each
+  `<id>.voiced.mp4` with its sound, AAC 96 kb/s; shipped in 0.20.1's `public/videos/`). Still nothing loads until
+  the panel opens and nothing plays until the viewer presses play; then the sound is on and the captions show
+  (checked in Firefox and Chromium).
+
 ## [0.20.1] — 2026-11-29 — Demo clock across sign-in, consent fix
 
 Stage 13 (spec 13): final videos.

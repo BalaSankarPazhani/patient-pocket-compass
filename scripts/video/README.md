@@ -1,7 +1,8 @@
 # Help videos — scripted screen recorder (spec 11)
 
-Short silent videos of the key help flows, recorded from the real app at real speed, with an SRT per video
-for the voice-over. Node built-ins only; no npm packages.
+Short videos of the key help flows, recorded from the real app at real speed and voiced with Bala's recordings
+(spec 13: `voice.mjs` splits them into lines, `record.mjs` holds each step for its line and writes
+`<id>.voiced.mp4` beside the silent take), with an SRT per video. Node built-ins only; no npm packages.
 
 | File          | Does                                                                                                                                                                          |
 | ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -85,20 +86,19 @@ web encodes from `public/videos/`, not the recorder's 1080p masters:
 
 | File | What |
 |---|---|
-| `<id>.mp4` | 1280×720, H.264 CRF 26, no audio, fast start (~0.3–0.7 MB) |
+| `<id>.mp4` | the voiced take: 1280×720, H.264 CRF 26, AAC 96 kb/s, fast start (~0.5–0.9 MB) |
 | `<id>.webp` | the poster, 1280×720 |
-| `<id>.vtt` | the captions, converted from the run's `.srt` (on by default: the videos are silent) |
+| `<id>.vtt` | the captions, converted from the run's `.srt` (on by default) |
 
-Nothing is fetched until the panel opens (`preload="none"`; the panel's content and the posters mount on open).
+Nothing is fetched until the panel opens (`preload="none"`; the panel's content and the posters mount on open), and
+nothing plays until the viewer presses play; the sound is on when they do.
 
 **Swapping in new takes** (the final voice-over takes, or a re-recorded flow) is one command — later runs win for a
 video recorded more than once — then commit `public/videos/`:
 
 ```bash
-node scripts/video/web.mjs ~/phoenix-videos/2026-11-25-2110 ~/phoenix-videos/2026-11-25-2151   # the draft takes now in the app
-node scripts/video/web.mjs ~/phoenix-videos/<final-run>                                          # e.g. the final takes
+node scripts/video/web.mjs ~/phoenix-videos/final-2026-11-29   # the voiced final takes now in the app (0.20.1)
 ```
 
-A take with a voice-over: add its audio before encoding (`web.mjs` drops audio with `-an`; change that flag to
-`-c:a aac -b:a 96k` for takes that have sound). The ids are `WEB_VIDEOS` in `web.mjs`; `src/lib/show-me.test.ts`
+`web.mjs` takes each video's `<id>.voiced.mp4`; a run without one doesn't count for that video. The ids are `WEB_VIDEOS` in `web.mjs`; `src/lib/show-me.test.ts`
 fails if one is missing.
