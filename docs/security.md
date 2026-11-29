@@ -28,9 +28,10 @@ and what is knowingly not — so nobody mistakes the prototype for a production 
   `HttpOnly; Secure; SameSite=Lax` cookie, `base64url(payload).base64url(HMAC-SHA-256)` with `SESSION_SECRET`,
   valid 12 h (`Secure` is dropped only for plain `http://` on localhost, CT110 dev). With `DEMO_CLOCK_START` the
   signed payload also carries the demo clock's anchor (D-048); it is covered by the same HMAC, so it can't be moved
-  by the browser, and expiry stays on real time. The anchor is also kept in `phoenix_clock` (`HttpOnly; Secure;
-  SameSite=Lax`, 30 days, D-048a), signed with `SESSION_SECRET` over a `clock.` prefix so a session token never
-  passes as one; it grants nothing — it only lets the next sign-in in that browser continue today's clock. **Fails closed:** without
+  by the browser, and expiry stays on real time. Sign-out (with the demo clock) replaces the session with a
+  signed-out cookie, same name and flags, 24 h, holding only the anchor under the same HMAC and no role: it grants
+  nothing (every route answers as signed out) and only lets the next sign-in in that browser continue today's clock
+  (D-048a). A tampered anchor fails the HMAC and is ignored. **Fails closed:** without
   `SESSION_SECRET` or either password the login page says sign-in isn't configured and the proxy answers 503.
 - **The proxy enforces each role (allow-list, `access-policy.ts`).** No session → 401. A POST/PUT/DELETE must
   carry an `Origin` equal to the site's own (else 403; cross-site request forgery, on top of `SameSite=Lax`).

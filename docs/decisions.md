@@ -400,8 +400,12 @@ at different times see different clocks on one queue.
 ## D-048a — The demo clock survives sign-out; consent tolerates other devices' clocks (2026-11-29)
 With a new clock at every sign-in, the desk recorded a consent at 11:06, the doctor signed in on the same browser at
 "11:00", and the panel said "Sharing ended" (the consent hadn't started yet by the doctor's clock). **Decision (spec
-13, approved by Bala):** the anchor also lives in its own `HttpOnly`, signed, 30-day `phoenix_clock` cookie; a
-sign-in reuses it when it is for today's clinic date, else starts at `DEMO_CLOCK_START`; sign-out doesn't clear it.
+13, approved by Bala):** one cookie, `phoenix_session`, carries the anchor. Sign-out replaces the session with a
+signed-out cookie holding only the anchor (HMAC-signed, no role, so every route treats it as not signed in); a
+sign-in reads the anchor from whatever `phoenix_session` the browser has, reuses it when it is for today's clinic
+date, else starts at `DEMO_CLOCK_START`. Every response sets at most one cookie: a second `Set-Cookie` is dropped by
+the Node dev server (Node 20 `writeHead` after Vite's CORS `setHeader`), so two cookies would behave differently in
+dev and on Workers.
 Across devices the clocks still differ, so a consent whose period starts later the same clinic day counts as in
 force (`/api/shared`, the consent panel, the sharing status), and Practice's waits and consult lengths clamp at 0.
 Unset env: real time, unchanged.

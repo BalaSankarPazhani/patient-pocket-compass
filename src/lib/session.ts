@@ -15,11 +15,10 @@ import {
 
 export const SESSION_COOKIE = "phoenix_session";
 /**
- * The demo clinic clock's anchor, kept apart from the session so it survives sign-out and
- * sign-in in the same browser (spec 13): HttpOnly, signed, long-lived.
+ * After sign-out the same cookie carries only the demo clock's anchor (no role: nobody is signed
+ * in), so the next sign-in in this browser continues today's clock (spec 13, D-048a).
  */
-export const CLOCK_COOKIE = "phoenix_clock";
-export const CLOCK_TTL_SECONDS = 30 * 24 * 60 * 60;
+export const SIGNED_OUT_TTL_SECONDS = 24 * 60 * 60;
 /** Sessions last one clinic day. */
 export const SESSION_TTL_SECONDS = 12 * 60 * 60;
 
@@ -160,45 +159,55 @@ export function newSession(
   return session;
 }
 
-/** The clock cookie's signature covers this prefix, so a session token never passes as one. */
-const CLOCK_SIGNING_PREFIX = "clock.";
-
-export async function signClock(anchor: ClockAnchor, secret: string): Promise<string> {
-  if (!secret) throw new Error("SESSION_SECRET is not configured.");
-  const body = base64UrlEncode(
-    encoder.encode(JSON.stringify({ at: anchor.at, start: anchor.start })),
-  );
-  const sig = base64UrlEncode(await hmacSha256(secret, CLOCK_SIGNING_PREFIX + body));
-  return `${body}.${sig}`;
-}
-
-/** The anchor in a clock cookie value, or null when it is malformed or its signature is wrong. */
-export async function verifyClock(
-  token: string | null | undefined,
-  secret: string,
-): Promise<ClockAnchor | null> {
-  if (!token || !secret || token.length > 512) return null;
-  const parts = token.split(".");
-  if (parts.length !== 2) return null;
-  const [body, sig] = parts as [string, string];
-  const given = base64UrlDecode(sig);
-  if (!given || !body) return null;
-  const expected = await hmacSha256(secret, CLOCK_SIGNING_PREFIX + body);
-  if (!constantTimeEqual(given, expected)) return null;
-  const raw = base64UrlDecode(body);
-  if (!raw) return null;
-  try {
-    return readClockAnchor(JSON.parse(new TextDecoder().decode(raw)));
-  } catch {
-    return null;
-  }
-}
-
 export async function signSession(payload: SessionPayload, secret: string): Promise<string> {
   if (!secret) throw new Error("SESSION_SECRET is not configured.");
   const body = base64UrlEncode(encoder.encode(JSON.stringify(payload)));
   const sig = base64UrlEncode(await hmacSha256(secret, body));
   return `${body}.${sig}`;
+}
+
+/**
+ * The signed-out cookie's value: the anchor alone, signed like a session. It has no role, so
+ * verifySession rejects it and every route treats the browser as not signed in.
+ */
+export async function signSignedOut(clock: ClockAnchor, secret: string): Promise<string> {
+  if (!secret) throw new Error("SESSION_SECRET is not configured.");
+  const body = base64UrlEncode(
+    encoder.encode(JSON.stringify({ out: true, clock: { at: clock.at, start: clock.start } })),
+  );
+  const sig = base64UrlEncode(await hmacSha256(secret, body));
+  return `${body}.${sig}`;
+}
+
+/**
+ * The demo clock's anchor in this browser's session cookie — a session (even an expired one) or
+ * a signed-out cookie — when its signature is ours; else null. Grants nothing.
+ */
+export async function readCookieClock(
+  token: string | null | undefined,
+  secret: string,
+): Promise<ClockAnchor | null> {
+  const payload = await verifiedPayload(token, secret);
+  return readClockAnchor((payload as { clock?: unknown } | null)?.clock);
+}
+
+/** The JSON payload of a cookie value whose HMAC matches, or null. */
+async function verifiedPayload(token: string | null | undefined, secret: string): Promise<unknown> {
+  if (!token || !secret || token.length > 1024) return null;
+  const parts = token.split(".");
+  if (parts.length !== 2) return null;
+  const [body, sig] = parts as [string, string];
+  const given = base64UrlDecode(sig);
+  if (!given || !body) return null;
+  const expected = await hmacSha256(secret, body);
+  if (!constantTimeEqual(given, expected)) return null;
+  const raw = base64UrlDecode(body);
+  if (!raw) return null;
+  try {
+    return JSON.parse(new TextDecoder().decode(raw));
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -210,22 +219,7 @@ export async function verifySession(
   secret: string,
   now: Date = new Date(),
 ): Promise<SessionPayload | null> {
-  if (!token || !secret || token.length > 1024) return null;
-  const parts = token.split(".");
-  if (parts.length !== 2) return null;
-  const [body, sig] = parts as [string, string];
-  const given = base64UrlDecode(sig);
-  if (!given || !body) return null;
-  const expected = await hmacSha256(secret, body);
-  if (!constantTimeEqual(given, expected)) return null;
-  const raw = base64UrlDecode(body);
-  if (!raw) return null;
-  let payload: unknown;
-  try {
-    payload = JSON.parse(new TextDecoder().decode(raw));
-  } catch {
-    return null;
-  }
+  const payload = await verifiedPayload(token, secret);
   const p = payload as Partial<SessionPayload> | null;
   if (!p || typeof p !== "object" || !isSessionRole(p.role)) return null;
   if (typeof p.iat !== "number" || typeof p.exp !== "number") return null;
@@ -284,11 +278,6 @@ export function allowsInsecureCookie(requestUrl: string): boolean {
 export function sessionCookie(value: string, requestUrl: string, maxAgeSeconds: number): string {
   const secure = allowsInsecureCookie(requestUrl) ? "" : "; Secure";
   return `${SESSION_COOKIE}=${value}; Max-Age=${maxAgeSeconds}; Path=/; HttpOnly; SameSite=Lax${secure}`;
-}
-
-export function clockCookie(value: string, requestUrl: string): string {
-  const secure = allowsInsecureCookie(requestUrl) ? "" : "; Secure";
-  return `${CLOCK_COOKIE}=${value}; Max-Age=${CLOCK_TTL_SECONDS}; Path=/; HttpOnly; SameSite=Lax${secure}`;
 }
 
 export function clearSessionCookie(requestUrl: string): string {

@@ -180,9 +180,10 @@ The clinic runs on **Asia/Kolkata**. "Today", day boundaries and displayed times
 **The clinic clock (D-048).** Everything that means "now in the clinic" reads one clock: `clinicNow()` in the
 browser, `sessionClinicNow(session)` on the server. With `DEMO_CLOCK_START` set (e.g. `11:00`), the first sign-in of
 the clinic day in a browser starts an anchor — the real sign-in instant and that clinic time on the day's clinic
-date — and the clock runs from there at real speed. The anchor goes in the signed session and in its own long-lived
-`phoenix_clock` cookie, which sign-out leaves, so a later sign-in in the same browser that day continues the clock
-instead of restarting it (D-048a); `GET /api/session` hands the anchor to the browser, which sets it before any
+date — and the clock runs from there at real speed. The anchor lives in the one `phoenix_session` cookie: sign-out
+replaces the session with a signed-out cookie carrying only the anchor (no role), and a sign-in reuses whatever
+anchor the browser's cookie holds when it is for today's clinic date, so the clock continues instead of restarting
+(D-048a). Every response sets at most one cookie; `GET /api/session` hands the anchor to the browser, which sets it before any
 screen reads the session (`setClinicClock`; `useNow` re-renders when it changes). The server never keeps a clock of
 its own: each request's session carries it. Without the env the clock is real time. Session and token expiry and
 cache ages stay on real time. Two browsers signed in at different moments see different clinic times on the same

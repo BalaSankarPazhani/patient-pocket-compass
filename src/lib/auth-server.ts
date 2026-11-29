@@ -6,18 +6,18 @@
 import { clinicNowFrom, parseDemoClockStart } from "./clinic-time";
 import { jsonResponse } from "./fhir-server";
 import {
-  CLOCK_COOKIE,
   ROLE_PEOPLE,
   SESSION_TTL_SECONDS,
+  SIGNED_OUT_TTL_SECONDS,
   authenticate,
-  clockCookie,
+  clearSessionCookie,
   isSameOrigin,
   newSession,
   readCookie,
+  readCookieClock,
   sessionCookie,
-  signClock,
   signSession,
-  verifyClock,
+  signSignedOut,
   verifySession,
   type SessionPayload,
   type SessionRole,
@@ -30,7 +30,7 @@ export interface AuthConfig {
   showPasswords: boolean;
   /**
    * DEMO_CLOCK_START ("11:00"): a browser's clinic clock starts there on its first sign-in of the
-   * clinic day and keeps running across sign-out and sign-in (spec 12 0.1, spec 13).
+   * clinic day and keeps running across sign-out and sign-in (spec 12 0.1, spec 13, D-048a).
    */
   demoClockStart: string | null;
 }
@@ -100,15 +100,13 @@ export async function signInResponse(
     await sleep(failureDelayMs);
     return jsonResponse(401, { error: SIGN_IN_FAILED });
   }
+  // The browser's earlier anchor, from its session or signed-out cookie (one cookie, spec 13).
   const previous = config.demoClockStart
-    ? await verifyClock(
-        readCookie(request.headers.get("cookie"), CLOCK_COOKIE),
-        config.sessionSecret,
-      )
+    ? await readCookieClock(readCookie(request.headers.get("cookie")), config.sessionSecret)
     : null;
   const session = newSession(role, new Date(), config.demoClockStart, previous);
   const token = await signSession(session, config.sessionSecret);
-  const response = jsonResponse(
+  return jsonResponse(
     200,
     {
       role,
@@ -119,12 +117,24 @@ export async function signInResponse(
     },
     { "set-cookie": sessionCookie(token, request.url, SESSION_TTL_SECONDS) },
   );
-  // The clock outlives the session (sign-out leaves it), so the next sign-in here continues it.
-  if (session.clock) {
-    response.headers.append(
-      "set-cookie",
-      clockCookie(await signClock(session.clock, config.sessionSecret), request.url),
-    );
-  }
-  return response;
+}
+
+/**
+ * DELETE /api/session: signs out with one Set-Cookie. With a demo clock the session becomes a
+ * signed-out cookie carrying only the anchor (no role), so a sign-in here later today continues
+ * the clock; otherwise the cookie is cleared.
+ */
+export async function signOutResponse(request: Request, config: AuthConfig): Promise<Response> {
+  if (!isSameOrigin(request)) return jsonResponse(403, { error: "Cross-site request refused" });
+  const clock = config.demoClockStart
+    ? await readCookieClock(readCookie(request.headers.get("cookie")), config.sessionSecret)
+    : null;
+  const cookie = clock
+    ? sessionCookie(
+        await signSignedOut(clock, config.sessionSecret),
+        request.url,
+        SIGNED_OUT_TTL_SECONDS,
+      )
+    : clearSessionCookie(request.url);
+  return jsonResponse(200, { signedOut: true }, { "set-cookie": cookie });
 }
