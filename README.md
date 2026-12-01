@@ -1,43 +1,66 @@
-# Phoenix — clinic EHR on FHIR R4
+# Phoenix — a clinic EHR on FHIR R4
 
-> **Working assumption for the demo:** the challenge's Synthea patients stand for records held at another facility in
-> India's health network (ABDM), and Swasthya Clinic sees them only through the precise consent the patient gives —
-> for treatment, for a limited time. **Their records appear only with consent — the
-> [tour](https://phoenix-clinic.lovable.app/tour) shows how (2 minutes).**
+**One doctor. One front desk. A paper register.** Phoenix runs the whole day of a single-doctor family clinic —
+the front desk, the doctor, the prescription, the follow-up and the owner's view of the practice — with every
+record stored as plain FHIR R4 on the Medblocks challenge server. No other database.
 
-Phoenix runs the outpatient day of **Swasthya Clinic, Pondicherry**: a queue home page, appointments and walk-ins
-with daily tokens, check-in through to the doctor, and an at-a-glance patient view — all stored as FHIR R4
-resources (Patient, Appointment, Encounter, Observation, Condition, MedicationRequest) on the Medblocks challenge
-server. Built for the Medblocks FHIR challenge; all patient data is synthetic.
+**[Live app](https://phoenix-clinic.lovable.app)** · **[Tour and demo video](https://phoenix-clinic.lovable.app/tour)**
+(no sign-in needed) · **[Documentation](docs/README.md)** · **[Changelog](CHANGELOG.md)**
 
-- **Live app:** https://phoenix-clinic.lovable.app
-- **New here? [Take the 10-minute tour →](https://phoenix-clinic.lovable.app/tour)** (no sign-in needed)
-- **Documentation:** [docs/](docs/README.md) — requirements, architecture, FHIR API, security, operations, decisions
-- **Changes:** [CHANGELOG.md](CHANGELOG.md)
-- The original Week 1 brief given to Lovable is kept in [docs/requirements.md](docs/requirements.md#7-original-week-1-brief-as-given-to-lovable).
+> All data is synthetic. The demo clinic is **Swasthya Clinic, Puducherry**, with Dr. Anu Darshini and
+> Mr. Sheikh Rahman at the front desk. The challenge's ten Synthea patients play "another hospital" in India's
+> health network (ABDM): the clinic sees their records only with the patient's consent.
 
-This project was built with [Lovable](https://lovable.dev).
+## Who it is for
 
-**Live app**: https://phoenix-clinic.lovable.app
+Small clinics in tier-2 India and in Liberia: one doctor, one person at the desk, a paper register and a
+prescription pad. The queue is shouted across the room, follow-ups are forgotten, there is no history across
+visits, and a prescription slip is easy to fake.
 
-## Build with Lovable
+## What it does
 
-Continue developing this project in the [Lovable editor](https://lovable.dev/projects/cf8d0562-8565-45c6-9818-ee1cd0dc467c).
+| Who | What Phoenix gives them |
+| --- | --- |
+| **Front desk** | Register and check in, vitals with out-of-range flags (Asian BMI cut-offs), a live queue in lanes, checkout and printing, follow-up calls |
+| **Doctor** | Today's vitals beside the last visit, simple rule-based reminders, the whole visit finished in one panel (Indian 1-0-1 dosing), a signed prescription |
+| **Pharmacist** | Checks the code on any slip at `/verify` — a changed slip fails |
+| **Owner** | Practice: visits, new patients, waits, no-shows, follow-ups kept and collections, against the period before |
+| **Patient** | Records from another hospital through their ABHA ID, a code sent to their phone and a time-limited consent they can withdraw |
 
-- **Ship faster**: describe what you want to build and Lovable handles the code.
-- **Stay in sync**: every change made in Lovable is committed straight to this repository.
-- **Full ownership**: this code is yours. Push to `main` on GitHub and your changes sync back into Lovable, ready for your next prompt.
+## How it uses FHIR
+
+- **The queue is one search:** Appointments with their Patients, Encounters and vitals through `_include` and
+  `_revinclude` — about 10 KB on the wire.
+- **Finishing a visit is one transaction Bundle:** Encounter, Conditions, MedicationRequests, ServiceRequests and a
+  DocumentReference note save together or not at all.
+- **Prescriptions are signed:** a Provenance with a server-side HMAC; `/verify` checks the code on the slip.
+- **Sharing is a FHIR Consent:** purpose of use, a 30-day period and a deny list of sensitive codes, checked on the
+  server on every read; every access is an AuditEvent.
+- **The FHIR token never reaches the browser:** a server proxy (`/api/fhir/*`) adds it and decides what each role
+  may see. The front desk never receives a diagnosis.
+
+Resources: Patient, Practitioner, PractitionerRole, Organization, Location, Appointment, Encounter, Observation
+(LOINC vitals), Condition, Medication, MedicationRequest, ServiceRequest, DocumentReference, Provenance, Consent,
+AuditEvent.
+
+## Stack
+
+TanStack Start, React and React Query, built with [Lovable](https://lovable.dev) and served from a Cloudflare
+Worker; HAPI FHIR R4 on the Medblocks challenge server. Specs and reviews were written with Claude, the code was
+implemented with Claude Code, and every change was tested and merged by hand.
 
 ## Development
 
-Prefer working locally? You need Node.js and npm — [install with nvm](https://github.com/nvm-sh/nvm#installing-and-updating).
-
 ```sh
-git clone <this-repository-url>
-cd <repository-name>
-npm i
-npm run dev
+bun install --frozen-lockfile --ignore-scripts
+# .env.local (never .env): FHIR_BASE_URL and FHIR_AUTH_TOKEN
+set -a; source .env.local; set +a
+bun run dev
+bun run test && bun run build
 ```
+
+Continue in the [Lovable editor](https://lovable.dev/projects/cf8d0562-8565-45c6-9818-ee1cd0dc467c): changes on
+`main` sync both ways.
 
 ## Operator scripts
 
