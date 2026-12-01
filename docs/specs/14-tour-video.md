@@ -56,6 +56,19 @@ Do not start Part A until both exist. If the export is still V2, stop and ask.
 
 Do not change `docs/help/help.md` text; the tour copy stays as it is.
 
+## Part C — the withdraw dialog wording
+
+There is no button that copies clinical records into the clinic's record: consent copies only the ticked
+details (name, date of birth, sex, optionally address and phone), and the doctor types anything else into her
+own note. The Withdraw sharing dialog (`src/components/network/other-facilities.tsx`) currently says
+"Anything already copied into the clinic's own notes stays", which suggests a copy feature. Change the
+description to exactly:
+
+> The clinic stops seeing the patient's records from other facilities now. Details already copied to the
+> patient's record, and anything the doctor wrote in her notes, stay. The patient can share again later.
+
+Update any test that asserts the old text. Do **not** change the 07c video, its captions or the demo video.
+
 ## Acceptance criteria
 
 - [ ] `public/videos/demo.mp4` ≤ 20 MB, plays in Firefox and Chromium, starts playing before it has fully
@@ -67,12 +80,13 @@ Do not change `docs/help/help.md` text; the tour copy stays as it is.
 - [ ] Captions turn on from the player's menu and read correctly (ABHA, Rahman).
 - [ ] `/videos/demo.mp4` is served without `private, no-store` (it's a public asset, like the Show me
       videos; `cache-headers.test.ts` already covers `/videos/*` — add a `demo.mp4` case).
+- [ ] The Withdraw sharing dialog shows the Part C wording.
 - [ ] `test`, `tsc`, `build` pass; lint ≤ baseline; changed code prettier-clean.
 - [ ] Verified on the deployed preview is not possible before merge: verify on the dev server, and say so.
 
 ## Docs
 
-- `CHANGELOG.md` under Unreleased: "The demo video on /tour".
+- `CHANGELOG.md` under Unreleased: "The demo video on /tour" and the withdraw dialog wording.
 - `docs/operations.md`: how to replace `demo.mp4` (re-encode settings, the 20 MB limit).
 - Codio report below.
 
