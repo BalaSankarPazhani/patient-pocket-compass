@@ -5,6 +5,8 @@ Versions are per stage (0.x while in the challenge). Dates are IST.
 
 ## [Unreleased]
 
+## [0.21.0] — 2026-12-01 — Demo video on /tour, README
+
 Stage 14 (spec 14): the demo video on /tour.
 
 ### Added
