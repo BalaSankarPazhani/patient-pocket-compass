@@ -186,20 +186,20 @@ And the browser never holds the FHIR token.
 00:04:10.726 --> 00:04:14.186
 A server proxy decides what the front desk and the doctor may see.
 
-00:04:14.446 --> 00:04:18.586
+00:04:15.407 --> 00:04:19.547
 Try it yourself at phoenix-clinic.lovable.app.
 
-00:04:20.366 --> 00:04:23.086
+00:04:21.327 --> 00:04:24.047
 The sign-in page shows both demo passwords.
 
-00:04:23.626 --> 00:04:26.426
+00:04:24.587 --> 00:04:27.387
 Every page has a Show me button with a short video,
 
-00:04:26.866 --> 00:04:31.046
+00:04:27.827 --> 00:04:32.007
 and Help lists seven demo ABHA IDs to try record sharing.
 
-00:04:31.606 --> 00:04:34.586
+00:04:32.567 --> 00:04:35.547
 The clinic clock starts at eleven every time you sign in.
 
-00:04:35.066 --> 00:04:35.506
+00:04:36.027 --> 00:04:36.467
 Thank you.
