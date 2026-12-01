@@ -121,6 +121,25 @@ Memory rules (CT110 once took the Proxmox host down): check `free -m` first; **o
 and on SIGINT/SIGTERM, never with `pkill -f`; after a run confirm `ps -eo pid,args | grep -E '[c]hromium|[c]rashpad'`
 is empty. Retake = cleanup → prepare → record.
 
+### Replacing the demo video on /tour (spec 14)
+
+`/tour` plays `public/videos/demo.mp4` with poster `demo.webp` and opt-in captions `demo.vtt`. To replace it,
+re-encode the final export (ffmpeg only; bounded with `-t`, no bare `apad`):
+
+```bash
+ffmpeg -i phoenix-demo.mp4 -t <duration from ffprobe> -map 0:v:0 -map 0:a:0 \
+  -c:v libx264 -profile:v high -preset slow -crf 28 -pix_fmt yuv420p -movflags +faststart \
+  -c:a aac -b:a 128k -ac 2 public/videos/demo.mp4
+```
+
+- **The file must be ≤ 20 MB** (Cloudflare's static asset limit is 25 MiB per file; keep headroom). If CRF 28
+  at 1080p is over, scale to 1280×720 (`-vf scale=1280:-2`) before raising the CRF.
+- Poster: a frame of the Phoenix title card, WebP, 1280 wide, ≤ 60 KB
+  (`ffmpeg -ss 32 -i … -frames:v 1 -vf scale=1280:-2 -c:v libwebp -quality 80 demo.webp`). It is the only
+  request the video adds to a fresh load of `/tour` (`preload="none"`).
+- Captions: the export's SRT as WebVTT, with the auto-transcript read against the narration (ABHA, Rahman,
+  FHIR) before committing.
+
 ## 4. Demo-day runbook (2026-12-03, demo 20:30 IST)
 
 - **T-7 (Nov 25):** demo-ready build live. After this only fixes.

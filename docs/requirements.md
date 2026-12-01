@@ -96,6 +96,7 @@ accessible · visual design and UX · business use case. Submission includes a d
 | CL-54 | Before linking records from another facility the desk sees what differs (name, birth year, sex) and, after the code, each detail's old → new; the clinic's phone and address stay unless the patient asks | Done (unreleased) | 12 |
 | CL-55 | The register shows each patient's MRN, sex · age, mobile and last visit (and, for the desk, a follow-up to call) | Done (unreleased) | 12 |
 | CL-56 | In demo mode every page offers "Show me": its help video with captions and its tour steps | Done (unreleased) | 12 |
+| CL-57 | The judges' tour plays the 4½-minute demo video beside the text, loading only its poster until played | Done (unreleased) | 14 |
 
 ## 5. Non-functional requirements
 

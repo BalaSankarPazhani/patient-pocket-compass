@@ -5,6 +5,18 @@ Versions are per stage (0.x while in the challenge). Dates are IST.
 
 ## [Unreleased]
 
+Stage 14 (spec 14): the demo video on /tour.
+
+### Added
+- **The demo video on /tour**: the 4½-minute demo beside the written tour (two columns from 1024 px, the video
+  on the right and sticky; above the tour below that). `preload="none"`, so a fresh load adds only its poster;
+  English captions are opt-in. `public/videos/demo.mp4` (H.264 + AAC, `+faststart`, ≤ 20 MB), `demo.webp`,
+  `demo.vtt`.
+
+### Changed
+- **Withdraw sharing dialog wording**: "Details already copied to the patient's record, and anything the doctor
+  wrote in her notes, stay." — no longer suggests a feature that copies records into the clinic's notes.
+
 ## [0.20.1] — 2026-11-29 — Demo clock across sign-in, consent fix
 
 Stage 13 (spec 13): final videos.
