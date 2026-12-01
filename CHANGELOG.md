@@ -16,6 +16,9 @@ Stage 14 (spec 14): the demo video on /tour.
 ### Changed
 - **Withdraw sharing dialog wording**: "Details already copied to the patient's record, and anything the doctor
   wrote in her notes, stay." — no longer suggests a feature that copies records into the clinic's notes.
+- **README front page** (judges may open the repo): who Phoenix is for, what it does per role, how it uses FHIR,
+  the stack and lockfile-only development, with links to the live app, the tour and demo video, the docs and the
+  changelog. Lovable's boilerplate, `npm i` and the old "Pondicherry" / "2 minutes" wording are gone.
 
 ## [0.20.1] — 2026-11-29 — Demo clock across sign-in, consent fix
 

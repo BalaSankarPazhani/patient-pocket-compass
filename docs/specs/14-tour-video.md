@@ -174,7 +174,7 @@ The "Tour and demo video" link assumes Part B has shipped. Commit Part D as `sta
 `demo.mjs` renders). Nothing in the file marks V2 or final, so I took it as the final export. **Bala: please
 confirm it is the final.**
 
-### What changed (5 commits)
+### What changed
 
 - `6eefca1 stage14(dialog)`: the Withdraw sharing description is now exactly the Part C text. No test asserted
   the old text. The 07c video line in `scripts/video/flows.mjs` and the demo video narration are unchanged, as
@@ -207,6 +207,11 @@ confirm it is the final.**
     fallback, the poster and the captions.
   - requirements CL-57.
   - architecture routes row and security.md: `/tour` now also carries a bundled video of the synthetic clinic.
+- `b6f8e8f stage14(readme)`: Part D. Everything above `## Operator scripts` is the spec's text, copied
+  byte for byte from the spec file. From `## Operator scripts` on it is identical to before (checked with `diff`).
+  No links needed fixing. The CHANGELOG has a README line (in the report commit).
+- Part D arrived on `github/stage14-tour-video` while I was working (`be1ccda`), after my commits had already
+  reached Forgejo. I merged it in (merge commit, no rebase) instead of rewriting pushed history.
 
 ### Acceptance criteria
 
@@ -240,6 +245,12 @@ preview, which is not possible before merge.**
 - **Withdraw dialog:** signed in as the doctor, opened Clarinda O'Connell (SWC-0901) → Withdraw sharing. The
   description reads exactly the Part C text. I closed it with Keep sharing; the only non-GET request in the pass
   was the sign-in `POST /api/session`. No tenant writes and no test data created, so nothing to clean up.
+- **README (Part D):**
+  - Relative links: `docs/README.md` and `CHANGELOG.md` exist.
+  - Live links: `https://phoenix-clinic.lovable.app` and `/tour` → 200.
+  - `lovable.dev` and the project link answer curl with 403 and `cf-mitigated: challenge` (Cloudflare's bot
+    check), not a broken link. It's the same project id the old README had. **Please open it once in a browser.**
+  - The "Tour and demo video" link shows the video only once Part B is merged and published.
 - **Checks:** `test` 846/846, `tsc`, `build` pass (`.output/public/videos/demo.*` present). Lint 28 problems
   (22 errors, 6 warnings) before and after (baseline). `tour.tsx`, `cache-headers.test.ts` and
   `other-facilities.tsx` are prettier-clean. The Markdown docs weren't prettier-formatted on `main` either and
