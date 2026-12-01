@@ -105,8 +105,8 @@ and what is knowingly not — so nobody mistakes the prototype for a production 
   The counter never fetches; data travels only over a same-origin `BroadcastChannel`, never in URLs; incoming messages
   are shape-checked and images must be same-origin paths. It remembers nothing (no storage) and clears to a Welcome
   screen after 60 s.
-- **Help and the tour carry no data.** `/help` and `/tour` render bundled text only and make no FHIR requests;
-  `/tour` is public (like `/login` and `/verify`) and names only the fictional clinic, its demo staff and a cast
+- **Help and the tour carry no data.** `/help` and `/tour` render bundled text (and `/tour` a bundled demo
+  video of the synthetic clinic) and make no FHIR requests; `/tour` is public (like `/login` and `/verify`) and names only the fictional clinic, its demo staff and a cast
   patient. The other role's help is text, so showing it reveals nothing the role can't already see.
 - **The counter screen is for one patient at the desk.** It sits on the desk, facing the patient being served; a
   waiting-room display must never show it: it shows one patient's details to whoever can see the screen. That is

@@ -461,8 +461,9 @@ function WithdrawButton({ consentId, patientId }: { consentId: string; patientId
           <AlertDialogHeader>
             <AlertDialogTitle>Withdraw sharing?</AlertDialogTitle>
             <AlertDialogDescription>
-              The clinic stops seeing the patient's records from other facilities now. Anything
-              already copied into the clinic's own notes stays. The patient can share again later.
+              The clinic stops seeing the patient's records from other facilities now. Details
+              already copied to the patient's record, and anything the doctor wrote in her notes,
+              stay. The patient can share again later.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
