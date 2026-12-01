@@ -38,6 +38,11 @@ describe("pages rendered for one person are never cached (spec 12 B3)", () => {
     );
     const image = new Response("x", { headers: { "content-type": "image/webp" } });
     expect(needsPrivateCaching(req("/videos/01-desk-day.webp"), image)).toBe(false);
+    const demo = new Response("x", { headers: { "content-type": "video/mp4" } });
+    expect(needsPrivateCaching(req("/videos/demo.mp4"), demo)).toBe(false);
+    expect(withPrivateCaching(req("/videos/demo.mp4"), demo).headers.get("cache-control")).toBe(
+      null,
+    );
   });
 
   it("keeps the status and the body", async () => {
