@@ -1,0 +1,205 @@
+WEBVTT
+
+00:00:00.120 --> 00:00:04.640
+Small clinics in tier two India and in Liberia run on very little.
+
+00:00:05.240 --> 00:00:08.840
+One doctor, one person at the front desk, a paper register,
+
+00:00:09.200 --> 00:00:10.280
+and a prescription pad.
+
+00:00:10.960 --> 00:00:15.760
+Bala, as a business analyst, has worked on software for exactly these clinics.
+
+00:00:17.680 --> 00:00:19.740
+The desk juggles the queue out loud.
+
+00:00:20.300 --> 00:00:21.540
+Follow-ups get forgotten.
+
+00:00:22.060 --> 00:00:25.920
+The doctor can't see last month's numbers, let alone a hospital's records,
+
+00:00:26.440 --> 00:00:28.760
+and a prescription slip is easy to fake.
+
+00:00:30.260 --> 00:00:33.300
+Phoenix is a clinic system for exactly that clinic,
+
+00:00:33.700 --> 00:00:36.980
+built on FHIR so the records can travel with the patient.
+
+00:00:38.140 --> 00:00:40.260
+Meet Swasthya Clinic in Puducherry.
+
+00:00:41.260 --> 00:00:43.720
+Mr. Rahman at the front desk signs in.
+
+00:00:45.560 --> 00:00:48.480
+The queue shows the whole day in lanes: booked,
+
+00:00:48.860 --> 00:00:51.020
+waiting for vitals, ready for the doctor.
+
+00:00:51.380 --> 00:00:53.120
+Mrs. Maragatham has arrived.
+
+00:00:53.600 --> 00:00:54.800
+One tap checks her in.
+
+00:00:55.140 --> 00:00:57.300
+Mr. Joseph's vitals go in at the desk.
+
+00:00:57.720 --> 00:01:02.700
+Anything out of range is flagged as you type, and BMI uses Asian cutoffs.
+
+00:01:05.180 --> 00:01:07.220
+Save, and he's ready for the doctor.
+
+00:01:09.493 --> 00:01:13.753
+Dr. Anu opens Fathima Beevi here for her diabetes follow-up.
+
+00:01:14.093 --> 00:01:18.353
+Today's vitals sit next to her last visit, so changes stand out.
+
+00:01:18.693 --> 00:01:21.053
+Her HbA1c has been rising.
+
+00:01:22.613 --> 00:01:25.533
+Simple reminders suggest what to check during this visit.
+
+00:01:26.053 --> 00:01:27.693
+Always for the doctor to decide.
+
+00:01:29.733 --> 00:01:31.653
+Finishing the visit is one panel.
+
+00:01:32.393 --> 00:01:40.413
+Type a few letters: metformin. 1-0-1, morning and night after food, for thirty days.
+
+00:01:40.813 --> 00:01:44.253
+Add the HbA1c test the reminder suggested.
+
+00:01:44.633 --> 00:01:46.613
+Ask to see her again in about a month.
+
+00:01:47.673 --> 00:01:48.073
+Finish.
+
+00:01:48.593 --> 00:01:51.033
+The prescription is signed, and she moves to checkout.
+
+00:01:53.266 --> 00:01:55.726
+At checkout, the desk prints her prescription.
+
+00:02:00.026 --> 00:02:03.446
+The clinic's letterhead, her medicines, the doctor's signature,
+
+00:02:03.966 --> 00:02:05.486
+and a verification code.
+
+00:02:05.946 --> 00:02:09.426
+Anyone holding the slip, like a pharmacist, can check that code.
+
+00:02:09.826 --> 00:02:10.206
+Valid.
+
+00:02:10.606 --> 00:02:13.086
+Issued by Dr. Anu Darshini today.
+
+00:02:13.446 --> 00:02:14.126
+One medicine.
+
+00:02:14.606 --> 00:02:16.166
+A changed slip would fail.
+
+00:02:18.193 --> 00:02:21.553
+The ABHA ID shows they have records at another hospital.
+
+00:02:22.093 --> 00:02:24.273
+Phoenix shows only that they exist.
+
+00:02:24.613 --> 00:02:27.713
+To share them, the patient needs a code sent to their phone.
+
+00:02:35.373 --> 00:02:38.993
+They then choose what to share: everything, recent only,
+
+00:02:39.373 --> 00:02:40.953
+or just their basic details.
+
+00:02:41.313 --> 00:02:42.693
+The patient then agrees.
+
+00:02:43.213 --> 00:02:45.813
+Sharing is time-limited for treatment only.
+
+00:02:48.993 --> 00:02:51.913
+The doctor sees their hospital records in their own panel,
+
+00:02:52.272 --> 00:02:53.933
+kept apart from the clinic's notes.
+
+00:02:59.453 --> 00:03:02.033
+The patient can withdraw sharing at any time.
+
+00:03:02.433 --> 00:03:03.753
+Access ends at once.
+
+00:03:04.213 --> 00:03:06.873
+Anything already copied into the notes stays.
+
+00:03:08.853 --> 00:03:10.953
+Practice shows how the clinic is doing.
+
+00:03:14.693 --> 00:03:19.693
+Visits, new patients, waiting times, and money against the period before.
+
+00:03:26.993 --> 00:03:30.893
+Sixty days of clinic history from the same records the clinic works in.
+
+00:03:33.226 --> 00:03:39.426
+Under the hood, everything is plain FHIR R4, on the challenge server, with no other database.
+
+00:03:41.166 --> 00:03:44.806
+The whole queue is one search, appointments with their patients,
+
+00:03:45.086 --> 00:03:49.046
+visits, and vitals pulled in together, about ten kilobytes on the wire.
+
+00:03:50.506 --> 00:03:55.026
+Finishing a visit is one transaction, so it all saves or none of it does.
+
+00:03:56.386 --> 00:04:00.966
+Every prescription is signed with a provenance that anyone can check at /verify.
+
+00:04:02.306 --> 00:04:04.806
+Sharing from another hospital is a FHIR consent,
+
+00:04:05.106 --> 00:04:06.906
+checked on the server at every read.
+
+00:04:08.086 --> 00:04:10.346
+And the browser never holds the FHIR token.
+
+00:04:10.726 --> 00:04:14.186
+A server proxy decides what the front desk and the doctor may see.
+
+00:04:14.446 --> 00:04:18.586
+Try it yourself at phoenix-clinic.lovable.app.
+
+00:04:20.366 --> 00:04:23.086
+The sign-in page shows both demo passwords.
+
+00:04:23.626 --> 00:04:26.426
+Every page has a Show me button with a short video,
+
+00:04:26.866 --> 00:04:31.046
+and Help lists seven demo ABHA IDs to try record sharing.
+
+00:04:31.606 --> 00:04:34.586
+The clinic clock starts at eleven every time you sign in.
+
+00:04:35.066 --> 00:04:35.506
+Thank you.
