@@ -92,4 +92,88 @@ Update any test that asserts the old text. Do **not** change the 07c video, its 
 
 ## Codio report
 
-_(to fill in)_
+**Input.** `~/phoenix-videos/demo/final/` did not exist. On Bala's message in the session, I used
+`~/phoenix-videos/demo/phoenix-demo.mp4` and `.srt` (copied 2026-12-01 09:19). H.264 1920×1080 + AAC stereo,
+276.7 s, 36.4 MB, encoder `Lavf60.16` (not CT110's ffmpeg 7.1, so it's an outside export, not one of our
+`demo.mjs` renders). Nothing in the file marks V2 or final, so I took it as the final export. **Bala: please
+confirm it is the final.**
+
+### What changed (5 commits)
+
+- `6eefca1 stage14(dialog)`: the Withdraw sharing description is now exactly the Part C text. No test asserted
+  the old text. The 07c video line in `scripts/video/flows.mjs` and the demo video narration are unchanged, as
+  the spec asks.
+- `b22303e stage14(asset)`:
+  - `public/videos/demo.mp4`: `-c:v libx264 -profile:v high -preset slow -crf 28 -pix_fmt yuv420p -movflags
+    +faststart -c:a aac -b:a 128k -ac 2 -t 276.706`, 1920×1080 kept. **11,986,625 bytes (12.0 MB)**, under 20 MB
+    on the first try, so no 720p fallback was needed. Video runs at ~205 kbps. A crop of UI text at 1:17 looks the
+    same as the source.
+  - `demo.webp`: the card 1c frame at 0:32, 1280×720, quality 80, 25,486 bytes.
+  - `demo.vtt`: 68 cues. Corrections, each read against the narration:
+    - `AHBA` → `ABHA` and `Rehman` → `Rahman`.
+    - `Puducherry.` gets its full stop; full stops also added after "…may see." and "Thank you.".
+    - "FHIR, R4, on the challenge server with no other database" → "FHIR R4, on the challenge server, with no
+      other database".
+    - "metformin one zero one" → "metformin. 1-0-1, …" (the dosing pattern, as the tour writes it).
+    - "60 days" at the start of a sentence → "Sixty days".
+    - "Show Me button" → "Show me button" (the app's label).
+    - Cue 50 ("Anything already copied into the notes stays.") is what the narration says, so it stays.
+- `605a63b stage14(tour)`:
+  - `src/routes/tour.tsx`: header and main are `max-w-6xl`. From `lg`, main is a grid
+    `lg:grid-cols-[minmax(0,38rem)_minmax(0,1fr)]`: tour text and Sign in on the left, `DemoVideo` on the right
+    (`lg:sticky lg:top-6`).
+  - Below `lg`, the video comes first in source order, so it sits above the text. The heading, `<video>`
+    attributes, source, a non-`default` captions track and the muted line follow B3.
+  - `cache-headers.test.ts`: added a `/videos/demo.mp4` case (no `private, no-store`).
+- `2aa45a0 stage14(docs)`:
+  - CHANGELOG (Unreleased).
+  - operations.md: "Replacing the demo video on /tour", with the encode command, the 20 MB limit, the 720p
+    fallback, the poster and the captions.
+  - requirements CL-57.
+  - architecture routes row and security.md: `/tour` now also carries a bundled video of the synthetic clinic.
+
+### Acceptance criteria
+
+All checks ran on the dev server (`http://localhost:8080`) with headless Debian Chromium and Node built-ins only.
+Each run used one Chromium, which was closed by PID, and no orphans were left. **Not verified on the deployed
+preview, which is not possible before merge.**
+
+- **≤ 20 MB, faststart, plays:** 12.0 MB. `moov` is at byte 36 (before `mdat`), and a full `ffmpeg -f null`
+  decode is clean.
+  - Chromium: `canPlayType` → "probably". After `play()` it was at 3.97 s with 96.8 s buffered, from one
+    `206` range response of 4,194,304 bytes (of 12.0 MB). It starts before the file has fully downloaded.
+  - **Firefox: not tested**; there is no Firefox on CT110. H.264 High + AAC-LC in MP4 is a format Firefox
+    plays. Please check once on the preview.
+- **1280 px:** two columns. The text column is at x=88, 608 px wide (38rem); the video column is at x=744,
+  448 px wide. After scrolling 1185 px the video section is still at top=24 (sticky). Sign in is in the left
+  column, at the end of the text. Screenshots were checked.
+- **375 px:** one column. The video is at top=138, the text at top=434, both 343 px wide. `scrollWidth` 375 =
+  `innerWidth`, so there is no horizontal scroll.
+- **Network, fresh load of `/tour`** (cache cleared, after a warm-up visit):
+  - Document, styles, Google Fonts (css2 + 5 woff2, already there before this change), `/favicon.ico`,
+    `/favicon.svg`, `/docs/help/help.md`, `/api/login-info`, and dev-only module requests (182, Vite).
+  - Plus **`/videos/demo.webp` (25,486 B), the only new request**.
+  - Zero requests for `demo.mp4` or `demo.vtt` until play. No iframe, no new third-party request, no new
+    dependency. No console errors.
+- **Captions:** the track is `disabled` until it is turned on. Turned on, all 68 cues load, and "Meet Swasthya
+  Clinic in Puducherry.", "Mr. Rahman…" and "…seven demo ABHA IDs…" are among them. They render over the
+  video (screenshot at 0:42).
+- **Caching:** the unit test covers `/videos/demo.mp4` (video/mp4: no `private, no-store`, no Cache-Control
+  added). The dev server itself answered the mp4 with Vite's `no-cache`; production headers come from the
+  static host.
+- **Withdraw dialog:** signed in as the doctor, opened Clarinda O'Connell (SWC-0901) → Withdraw sharing. The
+  description reads exactly the Part C text. I closed it with Keep sharing; the only non-GET request in the pass
+  was the sign-in `POST /api/session`. No tenant writes and no test data created, so nothing to clean up.
+- **Checks:** `test` 846/846, `tsc`, `build` pass (`.output/public/videos/demo.*` present). Lint 28 problems
+  (22 errors, 6 warnings) before and after (baseline). `tour.tsx`, `cache-headers.test.ts` and
+  `other-facilities.tsx` are prettier-clean. The Markdown docs weren't prettier-formatted on `main` either and
+  were left hand-wrapped.
+
+### Deviations
+
+- Input folder `demo/` instead of `demo/final/` (see Input). Caption fixes beyond the three named ones are
+  listed above.
+
+### Proposed scar-tissue entry
+
+None. Nothing non-obvious came up.
